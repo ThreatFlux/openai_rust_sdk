@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
-      RUST_VERSION: 1.100.0
+      RUST_VERSION: 1.100.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,7 +100,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
-      RUST_VERSION: 1.100.0
+      RUST_VERSION: 1.100.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,7 +167,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
-      RUST_VERSION: 1.100.0
+      RUST_VERSION: 1.100.1
     permissions:
       security-events: write
       actions: read
@@ -246,7 +246,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
-      RUST_VERSION: 1.100.0
+      RUST_VERSION: 1.100.1
       BINARY_NAME: openai_rust_sdk
       SBOM_MANIFEST_PATH: Cargo.toml
     steps:
