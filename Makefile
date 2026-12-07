@@ -182,7 +182,7 @@ coverage-summary: ## Show coverage summary
 	@cargo llvm-cov --all-features --workspace --summary-only
 
 .PHONY: yara-security-check
-yara-security-check: ## Verify optional YARA-X advisory exception scope
+yara-security-check: ## Verify the optional YARA-X dependency graph and advisory policies
 	@python3 scripts/check_yara_security.py
 
 .PHONY: audit
