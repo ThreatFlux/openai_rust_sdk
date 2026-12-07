@@ -18,7 +18,7 @@
 # Refresh trust data and its package provenance together. Distroless currently
 # has fixed CA data but stale package metadata; never globally dismiss the
 # advisory while older published images still trust the distrusted roots.
-FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS trust-store
+FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS trust-store
 
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && \
@@ -26,16 +26,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     dpkg-query -s ca-certificates > /ca-certificates.status && \
     rm -rf /var/lib/apt/lists/*
 
-# Verified Rust 1.100.0 on Alpine 3.24 (musl); multi-arch index digest
-FROM rust:1.100.0-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS rust-base
+# Verified Rust 1.100.1 on Alpine 3.24 (musl); multi-arch index digest
+FROM rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS rust-base
 
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
 # Install the source-requested components as root before unprivileged builds.
-ENV RUST_VERSION=1.100.0
-RUN rustup component add --toolchain 1.100.0 clippy rustfmt llvm-tools-preview \
-    && rustup default 1.100.0 \
-    && test "$(rustc --version | cut -d ' ' -f 2)" = "1.100.0"
+ENV RUST_VERSION=1.100.1
+RUN rustup component add --toolchain 1.100.1 clippy rustfmt llvm-tools-preview \
+    && rustup default 1.100.1 \
+    && test "$(rustc --version | cut -d ' ' -f 2)" = "1.100.1"
 
 ARG VERSION=0.0.0
 ARG BUILD_DATE=unknown
@@ -158,7 +158,7 @@ LABEL org.opencontainers.image.title="${OCI_IMAGE_TITLE}" \
       org.opencontainers.image.source="${OCI_IMAGE_SOURCE}" \
       org.opencontainers.image.licenses="${OCI_IMAGE_LICENSES}" \
       org.opencontainers.image.documentation="${OCI_IMAGE_DOCUMENTATION}" \
-      com.threatflux.rust.version="1.100.0" \
+      com.threatflux.rust.version="1.100.1" \
       com.threatflux.rust.edition="2024"
 
 # These are the only CA trust files in the pinned static base. Copy the fixed

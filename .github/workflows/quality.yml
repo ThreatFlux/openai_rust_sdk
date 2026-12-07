@@ -22,7 +22,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  RUST_VERSION: 1.100.0
+  RUST_VERSION: 1.100.1
 
 jobs:
   # Comprehensive linting
@@ -180,9 +180,9 @@ jobs:
           sudo apt-get install -y libssl-dev pkg-config
       
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.4
       
       - name: Generate coverage report
         run: |
@@ -326,9 +326,9 @@ jobs:
       
       - name: Install analysis tools
         run: |
-          cargo install cargo-outdated --locked --version 0.19.0
+          cargo install cargo-outdated --locked --version 0.20.0
           cargo install cargo-udeps --locked --version 0.1.61
-          cargo install cargo-machete --locked --version 0.9.2
+          cargo install cargo-machete --locked --version 0.10.1
       
       - name: Check for outdated dependencies
         run: |

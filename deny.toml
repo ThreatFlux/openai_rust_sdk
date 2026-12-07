@@ -63,17 +63,16 @@ feature-depth = 1
 # More documentation for the advisories section can be found here:
 # https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html
 [advisories]
+# Keep the full dependency graph in scope across cargo-deny versions.
+unmaintained = "all"
 # The path where the advisory databases are cloned/fetched into
 #db-path = "$CARGO_HOME/advisory-dbs"
 # The url(s) of the advisory databases to use
 #db-urls = ["https://github.com/rustsec/advisory-db"]
 # A list of advisory IDs to ignore. Note that ignored advisories will still
 # output a note when they are encountered.
-# These exceptions are guarded by scripts/check_yara_security.py.
-# They describe this repository's graph, not every downstream feature union.
-ignore = [
-    { id = "RUSTSEC-2025-0141", reason = "YARA-X 1.24.0 uses unmaintained Bincode for internal globals; SDK does not deserialize externally supplied compiled rules" },
-]
+# Keep in sync with .cargo/audit.toml and scripts/check_yara_security.py.
+ignore = []
 # If this is true, then cargo deny will use the git executable to fetch advisory database.
 # If this is false, then it uses a built-in git library.
 # Setting this to true can be helpful if you have special authentication requirements that cargo-deny does not support.

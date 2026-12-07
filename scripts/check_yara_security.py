@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the optional YARA-X advisory exceptions within their reviewed scope."""
+"""Verify the optional YARA-X dependency graph and advisory policy."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REVIEWED_VERSIONS = {
-    "yara-x": "1.24.0",
-    "wasmtime": "48.0.10",
+    "yara-x": "1.25.0",
+    "wasmtime": "48.0.11",
     "rsa": "0.10.0",
-    "bincode": "2.0.1",
+    "postcard": "1.2.0",
 }
 REVIEWED_WASMTIME_FEATURES = {
     "cranelift",
@@ -24,11 +24,9 @@ REVIEWED_WASMTIME_FEATURES = {
     "std",
     "wasmtime-jit-icache-coherence",
 }
-REVIEWED_ADVISORIES = {
-    "RUSTSEC-2025-0141",
-}
-RESIDUAL_PACKAGES = {"yara-x", "rsa", "bincode"}
-# Keep every default runtime module and optimization. Upstream 1.24.0 ships
+REVIEWED_ADVISORIES: set[str] = set()
+RESIDUAL_PACKAGES = {"yara-x", "rsa", "postcard"}
+# Keep every default runtime module and optimization. Upstream 1.25.0 ships
 # generated protobuf Rust, so generate-proto-code (and its chrono-based build
 # dependency yara-x-proto) is deliberately absent. Neither is a runtime API.
 REVIEWED_YARA_FEATURES = {
@@ -78,7 +76,7 @@ def graph_errors(metadata: dict) -> list[str]:
     for name, version in REVIEWED_VERSIONS.items():
         matches = [package for package in packages if package["name"] == name]
         if len(matches) != 1 or matches[0]["version"] != version:
-            errors.append(f"Re-review the {name} exception before changing {version}")
+            errors.append(f"Review the {name} dependency before changing {version}")
             continue
         errors.extend(package_scope_errors(matches[0], nodes, names))
     for package in packages:
@@ -94,6 +92,8 @@ def feature_scope_errors(profiles: dict[str, dict]) -> list[str]:
     for profile, metadata in profiles.items():
         packages = {package["id"]: package for package in metadata["packages"]}
         active = {packages[node["id"]]["name"] for node in metadata["resolve"]["nodes"]}
+        if "bincode" in active:
+            errors.append(f"{profile} must not reintroduce Bincode")
         if active & {"chrono", "yara-x-proto"}:
             errors.append(
                 f"{profile} must use maintained timestamps and shipped protobuf Rust"
@@ -128,9 +128,13 @@ def package_scope_errors(package: dict, nodes: dict, names: dict) -> list[str]:
     if package["source"] != "registry+https://github.com/rust-lang/crates.io-index":
         errors.append(f"{name} must use the reviewed crates.io release")
     allowed_parents = {"openai_rust_sdk"} if name == "yara-x" else {"yara-x"}
+    if name == "postcard":
+        # Wasmtime already uses Postcard internally. YARA-X 1.25 adds
+        # its compiler-globals serialization as a separate caller.
+        allowed_parents.update({"cranelift-codegen", "wasmtime", "wasmtime-environ"})
     if name == "rsa":
-        # The SDK enables the upstream public-signature feature omitted by
-        # YARA-X when rsa 0.10 made PKCS#1 v1.5 opt-in. No SDK RSA API is exposed.
+        # The SDK explicitly enables the public-signature feature.
+        # No SDK RSA API is exposed.
         allowed_parents.add("openai_rust_sdk")
     parents = {
         names[node["id"]]

@@ -25,7 +25,7 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_NET_RETRY: 10
   RUSTUP_MAX_RETRIES: 10
-  RUST_STABLE_VERSION: 1.100.0
+  RUST_STABLE_VERSION: 1.100.1
   RUST_MSRV_VERSION: 1.97.1
   # Reduce debug info and optimize for smaller binaries
   CARGO_PROFILE_TEST_DEBUG: 1
@@ -91,7 +91,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.rust == 'nightly' }}
     env:
-      RUSTUP_TOOLCHAIN: ${{ matrix.rust == 'stable' && '1.100.0' || matrix.rust }}
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust == 'stable' && '1.100.1' || matrix.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -214,9 +214,9 @@ jobs:
           sudo apt-get install -y libssl-dev pkg-config
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.4
 
       - name: Generate coverage
         run: cargo llvm-cov --locked --workspace --lcov --output-path lcov.info

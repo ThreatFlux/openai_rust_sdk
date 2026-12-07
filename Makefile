@@ -3,7 +3,7 @@
 
 CARGO ?= cargo
 RUST_MSRV ?= 1.97.1
-RUST_TOOLCHAIN ?= 1.100.0
+RUST_TOOLCHAIN ?= 1.100.1
 
 DOCKER_IMAGE ?= openai-rust-sdk
 DOCKER_TAG ?= latest
@@ -56,11 +56,11 @@ dev-setup: ## Install development tools
 	@echo "$(CYAN)Installing development tools...$(NC)"
 	@rustup toolchain install $(RUST_TOOLCHAIN) --profile minimal
 	@rustup component add rustfmt clippy llvm-tools-preview
-	@cargo install cargo-llvm-cov --locked --version 0.9.1
+	@cargo install cargo-llvm-cov --locked --version 0.9.4
 	@cargo install cargo-audit --locked --version 0.23.0
-	@cargo install cargo-deny --locked --version 0.20.2
+	@cargo install cargo-deny --locked --version 0.22.3
 	@cargo install cargo-cyclonedx --locked --version 0.5.10
-	@cargo install cargo-hack --locked --version 0.6.46
+	@cargo install cargo-hack --locked --version 0.6.47
 	@python3 -m pip install --user pre-commit==4.7.0
 	@echo "$(GREEN)Development tools installed!$(NC)"
 
@@ -182,7 +182,7 @@ coverage-summary: ## Show coverage summary
 	@cargo llvm-cov --all-features --workspace --summary-only
 
 .PHONY: yara-security-check
-yara-security-check: ## Verify optional YARA-X advisory exception scope
+yara-security-check: ## Verify the optional YARA-X dependency graph and advisory policies
 	@python3 scripts/check_yara_security.py
 
 .PHONY: audit

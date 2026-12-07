@@ -2,7 +2,7 @@
 
 Reviewed on **2026-10-03**. Version **2.0.0** is a major release because the
 stable `webrtc` and `rtc` upgrades change types exposed by the SDK's public
-Realtime API. Development uses Rust **1.100.0**; the consumer MSRV remains
+Realtime API. Development uses Rust **1.100.1**; the consumer MSRV remains
 **1.97.1** and is checked separately with all features.
 
 ## Align direct WebRTC dependencies
@@ -87,5 +87,5 @@ events in the application; resource-specific payloads remain JSON objects.
 
 For implemented and deferred surfaces, see the
 [feature evidence](sdk-feature-plan.md) and [coverage matrix](api-coverage.md).
-The optional YARA-X exceptions remain conditional and are described in
+The optional YARA-X feature and its resolved dependency checks are described in
 [configuration](configuration.md#optional-yara-x-dependency-security-review).
