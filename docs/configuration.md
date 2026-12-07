@@ -246,7 +246,7 @@ rather than only when opening the stream.
 The crate declares `rust-version = 1.97.1`. Version **2.0.0** introduced a
 breaking WebRTC dependency-type migration; see the
 [migration guide](migration-2.0.md).
-Development and CI use the pinned **1.100.0** toolchain; the separate MSRV check
+Development and CI use the pinned **1.100.1** toolchain; the separate MSRV check
 uses **1.97.1** with all features.
 After publication, the release tag, packaged crate, and matching docs.rs page
 should describe the same source.
@@ -262,25 +262,12 @@ registry dependency.
 
 ## Optional YARA-X dependency security review
 
-Reviewed on **2026-11-21** against the locked all-feature graph and the published
-YARA-X **1.24.0** source: Wasmtime **48.0.10**, RSA **0.10.0**, and Bincode
-**2.0.1**. The reviewed
-[YARA-X manifest](https://github.com/VirusTotal/yara-x/blob/v1.24.0/Cargo.toml)
-permits this repository's locked Wasmtime 48.0.10. The following remaining
-exceptions apply to the inspected feature graph and SDK operations. They do not
-patch dependencies or clear the Scorecard finding.
+The locked all-feature graph uses YARA-X **1.25.0**, Wasmtime **48.0.11**,
+RSA **0.10.0**, and Postcard **1.2.0**. YARA-X 1.25.0 replaces Bincode with
+Postcard for compiler globals. The Bincode exception is removed from both
+advisory policies. See the
+[published YARA-X manifest](https://docs.rs/crate/yara-x/1.25.0/source/Cargo.toml).
 
-| Advisory | Reviewed applicability |
-| --- | --- |
-| [RUSTSEC-2025-0141](https://rustsec.org/advisories/RUSTSEC-2025-0141) | Bincode 2.0.1 is unmaintained and is an unconditional YARA-X dependency. The SDK's optional validator exercises Bincode when YARA-X encodes compiler globals and decodes them while creating a scanner. The SDK does not call `Rules::deserialize` on externally supplied compiled rules. The maintenance finding remains valid. |
-
-The source evidence is YARA-X's
-[public-key verification](https://github.com/VirusTotal/yara-x/blob/v1.24.0/lib/src/modules/utils/crypto.rs),
-[compiler globals encoding](https://github.com/VirusTotal/yara-x/blob/v1.24.0/lib/src/compiler/mod.rs),
-[scanner globals decoding](https://github.com/VirusTotal/yara-x/blob/v1.24.0/lib/src/compiler/rules.rs),
-[global engine](https://github.com/VirusTotal/yara-x/blob/v1.24.0/lib/src/wasm/mod.rs),
-[compiler module creation](https://github.com/VirusTotal/yara-x/blob/v1.24.0/lib/src/compiler/mod.rs),
-and [scanner store creation](https://github.com/VirusTotal/yara-x/blob/v1.24.0/lib/src/scanner/context.rs).
 The resolved Wasmtime feature union is limited to core compilation/runtime and
 support features; it contains neither component-model feature.
 
@@ -288,25 +275,20 @@ support features; it contains neither component-model feature.
 `python3 scripts/check_yara_security.py`. The guard rejects changed reviewed
 versions, non-registry replacements, changed YARA-X or Wasmtime features,
 YARA-X exposure in ordinary SDK or fuzz builds, WASI/cap-std packages,
-additional callers of the reviewed dependencies, mismatched exception
-policies, and direct SDK exposure of the
+additional callers of the reviewed dependencies, a return of Bincode,
+changes to the empty advisory exception policies, and direct SDK exposure of the
 excluded Wasmtime or compiled-rule APIs. New advisory IDs still fail the normal
 security checks. Hosted CI runs the optional validator's synthetic valid,
 invalid, and scan cases. The Security Audit job retains policy-filtered and
 unfiltered reports for both root and fuzz lockfiles.
 
-**Decision owner:** ThreatFlux SDK security maintainers, reachable at
-[security@threatflux.ai](mailto:security@threatflux.ai). **Next review due:**
-**2026-11-30**, or earlier when YARA-X publishes a new release, either advisory
-changes, or the SDK's YARA feature/API changes. At review, compare published
-source and feature graphs, inspect both unfiltered and filtered hosted reports,
-and remove the exceptions only when the resolved dependencies or evidence
-justify it. A missed review date makes this acceptance stale.
+The ThreatFlux SDK security maintainers own review of future changes to the
+YARA-X feature graph and APIs. A downstream application that combines features
+must assess its own resolved graph.
 
 Cargo unifies features across dependencies. A downstream application that adds
 Wasmtime component APIs, WASI, or new YARA-X entry points must perform its own
-applicability review; these repository exceptions do not establish safety for
-that application's feature graph. The YARA-X feature remains optional and is
+applicability review. The YARA-X feature remains optional and is
 unnecessary for ordinary OpenAI SDK use.
 
 The 2026-10-21 dependency refresh upgraded Wasmtime to 48.0.7 and removed four
@@ -316,8 +298,7 @@ The 2026-11-12 refresh selects stable RSA 0.10.0, which RustSec lists as patched
 for RUSTSEC-2023-0071, and removes that exception from both advisory policies.
 The optional `yara` feature explicitly enables RSA's `pkcs1v15` feature because
 the stable RSA release makes the public-signature scheme used by YARA-X opt-in.
-The SDK exposes no RSA operations. The Bincode maintenance exception remains
-scoped to the unchanged internal-globals path described above.
+The SDK exposes no RSA operations.
 
 The 2026-11-21 refresh updates Wasmtime to 48.0.10 for
 RUSTSEC-2026-0566 through RUSTSEC-2026-0573. The resolved SDK features and
