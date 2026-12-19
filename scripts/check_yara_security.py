@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REVIEWED_VERSIONS = {
     "yara-x": "1.25.0",
-    "wasmtime": "48.0.11",
+    "wasmtime": "48.0.12",
     "rsa": "0.10.0",
     "postcard": "1.2.0",
 }
