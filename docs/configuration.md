@@ -262,7 +262,7 @@ registry dependency.
 
 ## Optional YARA-X dependency security review
 
-The locked all-feature graph uses YARA-X **1.25.0**, Wasmtime **48.0.11**,
+The locked all-feature graph uses YARA-X **1.25.0**, Wasmtime **48.0.12**,
 RSA **0.10.0**, and Postcard **1.2.0**. YARA-X 1.25.0 replaces Bincode with
 Postcard for compiler globals. The Bincode exception is removed from both
 advisory policies. See the
