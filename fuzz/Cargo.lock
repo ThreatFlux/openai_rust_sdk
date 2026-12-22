@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "openai_rust_sdk"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "anyhow",
  "async-stream",
