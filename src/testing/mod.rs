@@ -14,7 +14,7 @@
 //!
 //! ## Sub-modules
 //!
-//! - [`batch_generator`](crate::testing::batch_generator): `OpenAI` Batch API job generation
+//! - [`batch_generator`]: `OpenAI` Batch API job generation
 
 pub mod batch_generator;
 pub mod prompts;
