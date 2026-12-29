@@ -52,7 +52,7 @@ tool_config! {
             /// Service to connect to
             connector_id: McpConnector => with_connector_id,
             /// HTTP headers to send to the server
-            headers: HashMap<String, String> => with_headers,
+            headers: HashMap<String, Secret> => with_headers,
             /// Which calls need approval. The API defaults to all.
             require_approval: McpApproval => with_require_approval,
             /// Who may call the tools

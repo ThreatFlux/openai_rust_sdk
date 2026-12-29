@@ -45,7 +45,7 @@ impl McpBuilder {
         self.config
             .headers
             .get_or_insert_default()
-            .insert(key.into(), value.into());
+            .insert(key.into(), Secret::from(value));
         self
     }
 }
