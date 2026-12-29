@@ -59,6 +59,7 @@ def run(command):
     """Run a command, return its output and turn any failure into a ScanError."""
     try:
         # Arguments come from the workflow and are never parsed by a shell.
+        # nosemgrep
         done = subprocess.run(  # nosec B603
             command, check=True, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT
         )

@@ -3,7 +3,6 @@
 import contextlib
 import io
 import json
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -59,7 +58,7 @@ class ScanGateTests(unittest.TestCase):
             architecture = command[command.index("--platform") + 1].split("/")[1]
             self.scanned.append(command[-1])
             if architecture in broken:
-                raise subprocess.CalledProcessError(1, command)
+                raise SCAN.subprocess.CalledProcessError(1, command)
             report = {
                 "ArtifactType": "container_image",
                 "Results": [
