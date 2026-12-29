@@ -1,17 +1,13 @@
-//! # Real-time Audio API
+//! # Realtime over WebRTC
 //!
-//! This module provides WebRTC-based real-time audio streaming capabilities
-//! for OpenAI's real-time audio API, supporting bidirectional audio streaming,
-//! voice activity detection, and low-latency communication.
+//! [`RealtimeAudioApi`] opens Realtime sessions over WebRTC, with typed events on the
+//! `oai-events` data channel and audio in both directions. The module also has local
+//! helpers for voice activity detection and audio processing.
 //!
-//! This module has been restructured for better organization:
-//! - `client` - Core client functionality
-//! - `config` - Configuration structures
-//! - `session` - Session management
-//! - `webrtc` - WebRTC connection management
-//! - `vad` - Voice activity detection
-//! - `audio_processor` - Audio processing and effects
-//! - `builders` - Builder patterns for session creation
+//! The SDK includes G.711 but no Opus codec, so by default audio has telephone quality; see
+//! [`RealtimeWebRtcCodec`]. On a server, the WebSocket of
+//! [`RealtimeApi`](crate::api::realtime::RealtimeApi) with 24 kHz PCM is usually the better
+//! choice.
 
 #[path = "realtime_audio_impl/mod.rs"]
 mod realtime_audio_impl;

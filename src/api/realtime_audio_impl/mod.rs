@@ -1,8 +1,6 @@
-//! # Real-time Audio API
+//! # Realtime over WebRTC
 //!
-//! This module provides WebRTC-based real-time audio streaming capabilities
-//! for OpenAI's real-time audio API, supporting bidirectional audio streaming,
-//! voice activity detection, and low-latency communication.
+//! WebRTC sessions, and local helpers for audio processing and voice activity detection.
 
 /// Audio processing and effects
 pub mod audio_processor;
@@ -12,12 +10,14 @@ pub mod builders;
 pub mod client;
 /// Configuration structures
 pub mod config;
-/// Session management
+/// G.711 codec
+mod g711;
+/// Events and audio of a session
 pub mod session;
 /// Voice activity detection
 pub mod vad;
-/// WebRTC connection management
-pub mod webrtc;
+/// Peer connection setup and SDP exchange
+mod webrtc;
 
 // Re-export all public items to maintain API compatibility
 pub use audio_processor::*;
@@ -26,15 +26,14 @@ pub use client::*;
 pub use config::*;
 pub use session::*;
 pub use vad::*;
-pub use webrtc::*;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::realtime::{RealtimeMaxOutputTokens, RealtimeVoice};
     use crate::models::realtime_audio::{
-        RealtimeEvent, RealtimeSessionConfig, RealtimeVoice, VoiceActivityDetectionConfig,
+        AudioBuffer, RealtimeAudioModels, VoiceActivityDetectionConfig, WebRtcConnectionState,
     };
-    use tokio::sync::mpsc;
 
     #[test]
     fn test_realtime_audio_api_creation() {
@@ -56,24 +55,28 @@ mod tests {
 
     #[test]
     fn test_session_builder() {
-        let request = RealtimeSessionBuilder::gpt_realtime()
+        let config = RealtimeSessionBuilder::gpt_realtime()
             .instructions("You are a helpful assistant")
             .voice(RealtimeVoice::Alloy)
-            .temperature(0.8)
             .max_response_tokens(4096)
             .build();
 
         assert_eq!(
-            request.model,
-            crate::models::realtime_audio::RealtimeAudioModels::GPT_REALTIME_2_1
+            config.model.as_deref(),
+            Some(RealtimeAudioModels::GPT_REALTIME_2_1)
         );
         assert_eq!(
-            request.instructions,
-            Some("You are a helpful assistant".to_string())
+            config.instructions.as_deref(),
+            Some("You are a helpful assistant")
         );
-        assert_eq!(request.voice, Some(RealtimeVoice::Alloy));
-        assert_eq!(request.temperature, Some(0.8));
-        assert_eq!(request.max_response_output_tokens, Some(4096));
+        assert_eq!(
+            config.audio.unwrap().output.unwrap().voice,
+            Some(RealtimeVoice::Alloy)
+        );
+        assert_eq!(
+            config.max_output_tokens,
+            Some(RealtimeMaxOutputTokens::Limit(4096))
+        );
     }
 
     #[test]
@@ -82,14 +85,13 @@ mod tests {
         let mut vad = VoiceActivityDetector::new(config, 24000);
 
         // Test with silence
-        let silence = crate::models::realtime_audio::AudioBuffer::new(vec![0; 480], 24000, 1); // 20ms of silence
+        let silence = AudioBuffer::new(vec![0; 480], 24000, 1); // 20ms of silence
         let result = vad.process(&silence);
         assert!(!result.is_speech);
         assert_eq!(result.confidence, 0.0);
 
         // Test with loud audio (process twice to build history)
-        let loud_audio =
-            crate::models::realtime_audio::AudioBuffer::new(vec![10000; 480], 24000, 1);
+        let loud_audio = AudioBuffer::new(vec![10000; 480], 24000, 1);
         // First process builds history
         let _ = vad.process(&silence);
         // Second process should detect speech against silence baseline
@@ -101,8 +103,7 @@ mod tests {
     #[test]
     fn test_audio_processor() {
         let mut processor = AudioProcessor::new(24000, 1, true, true, true);
-        let mut audio =
-            crate::models::realtime_audio::AudioBuffer::new(vec![50, 2000, -50, -2000], 24000, 1);
+        let mut audio = AudioBuffer::new(vec![50, 2000, -50, -2000], 24000, 1);
 
         processor.process(&mut audio);
 
@@ -112,28 +113,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_session_lifecycle() {
-        let _session_id = "test-session".to_string();
+    async fn a_prepared_session_is_not_connected() {
+        let api = RealtimeAudioApi::new("test-key").unwrap();
+        let config = RealtimeSessionBuilder::gpt_realtime().build();
+        let session = api.create_session(&config).await.unwrap();
+        assert_eq!(session.connection_state(), WebRtcConnectionState::New);
+        assert_eq!(session.call_id(), None);
+        assert_eq!(api.list_sessions().await, std::slice::from_ref(&session.id));
 
-        // Create mock session components
-        let (event_sender, mut event_receiver) = mpsc::unbounded_channel::<RealtimeEvent>();
-        let (_audio_sender, _audio_receiver) =
-            mpsc::unbounded_channel::<crate::models::realtime_audio::AudioBuffer>();
+        let event = crate::models::realtime::RealtimeClientEvent::create_response();
+        assert!(session.send_event(&event).await.is_err());
+        let audio = AudioBuffer::new(vec![0; 480], 24000, 1);
+        assert!(session.send_audio(audio).await.is_err());
 
-        // Test that channels work
-        let test_event = RealtimeEvent::SessionUpdate {
-            event_id: "test-123".to_string(),
-            session: RealtimeSessionConfig::default(),
-        };
-
-        event_sender.send(test_event).unwrap();
-        let received = event_receiver.recv().await.unwrap();
-
-        match received {
-            RealtimeEvent::SessionUpdate { event_id, .. } => {
-                assert_eq!(event_id, "test-123");
-            }
-            _ => panic!("Unexpected event type"),
-        }
+        api.close_session(&session.id).await.unwrap();
+        assert!(!session.is_active());
+        assert!(api.get_session(&session.id).await.is_none());
     }
 }

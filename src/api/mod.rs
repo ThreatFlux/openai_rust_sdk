@@ -52,7 +52,9 @@ pub mod models;
 pub mod moderations;
 /// File parts and form fields for multipart uploads
 pub mod multipart;
-/// Real-time Audio API for WebRTC-based audio streaming
+/// Realtime API: client secrets, calls and WebSocket sessions
+pub mod realtime;
+/// Realtime over WebRTC, and local audio helpers
 pub mod realtime_audio;
 /// Response API implementation
 pub mod responses;
@@ -112,6 +114,7 @@ pub use images::*;
 // Models exports - be explicit to avoid conflicts
 pub use models::ModelsApi;
 pub use moderations::ModerationsApi;
+pub use realtime::RealtimeApi;
 pub use realtime_audio::*;
 pub use responses::*;
 pub use responses_v2::{

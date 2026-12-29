@@ -1,0 +1,371 @@
+//! # Realtime Session over WebRTC
+//!
+//! Typed events and audio of one peer connection.
+
+use super::config::RealtimeWebRtcCodec;
+use super::g711;
+use crate::Timestamp;
+use crate::error::{OpenAIError, Result};
+use crate::models::realtime::{RealtimeClientEvent, RealtimeServerEvent, RealtimeSessionConfig};
+use crate::models::realtime_audio::{AudioBuffer, WebRtcConnectionState, WebRtcStats};
+use bytes::Bytes;
+use rtc::media::Sample;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+use tokio::sync::{mpsc, watch};
+use tokio::task::AbortHandle;
+use webrtc::data_channel::DataChannel;
+use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
+use webrtc::peer_connection::PeerConnection;
+
+/// Length of one audio packet
+const FRAME: Duration = Duration::from_millis(20);
+
+/// Samples in one G.711 packet
+const G711_FRAME_SAMPLES: usize = 160;
+
+/// Event queue of a session
+pub(super) type EventReceiver = mpsc::UnboundedReceiver<Result<RealtimeServerEvent>>;
+
+/// One audio packet as received, for decoding it yourself
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RealtimeAudioPacket {
+    /// Encoded audio: one Opus frame, or G.711 bytes
+    pub payload: Bytes,
+    /// RTP sequence number. Packets can get lost or arrive out of order.
+    pub sequence_number: u16,
+    /// RTP timestamp, in units of the codec's clock (48 kHz for Opus, 8 kHz for G.711)
+    pub timestamp: u32,
+}
+
+/// What the WebRTC callbacks and the session share
+pub(super) struct Shared {
+    /// Codec of the connection
+    codec: RealtimeWebRtcCodec,
+    /// State of the peer connection as WebRTC reports it
+    pub(super) state: watch::Sender<WebRtcConnectionState>,
+    /// Whether all ICE candidates are known
+    pub(super) gathered: watch::Sender<bool>,
+    /// Whether the event channel is open
+    pub(super) channel_open: watch::Sender<bool>,
+    /// Receiver of decoded audio, if someone listens
+    audio: Mutex<Option<mpsc::UnboundedSender<AudioBuffer>>>,
+    /// Receiver of undecoded audio, if someone listens
+    packets: Mutex<Option<mpsc::UnboundedSender<RealtimeAudioPacket>>>,
+    /// Counters, with the highest sequence number received
+    stats: Mutex<(WebRtcStats, Option<u16>)>,
+}
+
+/// Lock a mutex, even if another thread panicked while it held it
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Shared {
+    /// Start in the state of a new peer connection
+    pub(super) fn new(codec: RealtimeWebRtcCodec) -> Self {
+        Self {
+            codec,
+            state: watch::Sender::new(WebRtcConnectionState::New),
+            gathered: watch::Sender::new(false),
+            channel_open: watch::Sender::new(false),
+            audio: Mutex::default(),
+            packets: Mutex::default(),
+            stats: Mutex::default(),
+        }
+    }
+
+    /// Record the state of the peer connection
+    pub(super) fn set_state(&self, state: WebRtcConnectionState) {
+        if state == WebRtcConnectionState::Connected {
+            lock(&self.stats)
+                .0
+                .connected_at
+                .get_or_insert_with(Timestamp::now);
+        }
+        self.state.send_replace(state);
+    }
+
+    /// Hand a received audio packet to whoever listens
+    pub(super) fn receive_audio(&self, packet: RealtimeAudioPacket) {
+        {
+            let mut guard = lock(&self.stats);
+            let (stats, highest) = &mut *guard;
+            stats.audio_bytes_received += packet.payload.len() as u64;
+            stats.audio_packets_received += 1;
+            let ahead = highest.map_or(1, |highest| packet.sequence_number.wrapping_sub(highest));
+            if (1..0x8000).contains(&ahead) {
+                *highest = Some(packet.sequence_number);
+                stats.audio_packets_lost += u64::from(ahead - 1);
+            } else {
+                // A packet that was counted as lost has arrived late.
+                stats.audio_packets_lost = stats.audio_packets_lost.saturating_sub(1);
+            }
+        }
+        let mut audio = lock(&self.audio);
+        if let Some(listener) = audio.as_ref()
+            && let Some(samples) = g711::decode(self.codec, &packet.payload)
+            && listener
+                .send(AudioBuffer::new(samples, g711::G711_SAMPLE_RATE, 1))
+                .is_err()
+        {
+            *audio = None;
+        }
+        drop(audio);
+        let mut packets = lock(&self.packets);
+        if packets
+            .as_ref()
+            .is_some_and(|listener| listener.send(packet).is_err())
+        {
+            *packets = None;
+        }
+    }
+
+    /// End the audio streams
+    pub(super) fn end_audio(&self) {
+        *lock(&self.audio) = None;
+        *lock(&self.packets) = None;
+    }
+}
+
+/// The local audio track
+pub(super) struct AudioTrack {
+    /// Track that packets are written to
+    pub(super) track: Arc<TrackLocalStaticSample>,
+    /// Its synchronization source
+    pub(super) ssrc: u32,
+    /// Payload type of the codec
+    pub(super) payload_type: u8,
+    /// Samples that didn't fill a packet yet
+    pub(super) pending: tokio::sync::Mutex<Vec<i16>>,
+}
+
+/// A Realtime session over WebRTC.
+///
+/// [`RealtimeAudioApi::connect`](super::client::RealtimeAudioApi::connect) opens one.
+/// Dropping the last reference closes the connection.
+pub struct RealtimeSession {
+    /// Local ID of the session. [`call_id`](Self::call_id) is the one the API knows.
+    pub id: String,
+    /// Configuration to start the call with, or `None` if a client secret holds it
+    pub(super) config: Option<RealtimeSessionConfig>,
+    /// Whether connecting was tried, which works once
+    pub(super) used: AtomicBool,
+    /// ID of the call, once connected
+    pub(super) call_id: OnceLock<String>,
+    /// WebRTC peer connection
+    pub(super) peer_connection: Arc<dyn PeerConnection>,
+    /// Channel for events
+    pub(super) data_channel: Arc<dyn DataChannel>,
+    /// Outgoing audio
+    pub(super) audio_track: AudioTrack,
+    /// Incoming events, until someone takes them
+    pub(super) events: Mutex<Option<EventReceiver>>,
+    /// Task that reads the event channel
+    pub(super) event_task: AbortHandle,
+    /// State shared with the WebRTC callbacks
+    pub(super) shared: Arc<Shared>,
+    /// When the session was created
+    pub(super) started_at: Timestamp,
+}
+
+impl std::fmt::Debug for RealtimeSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RealtimeSession")
+            .field("id", &self.id)
+            .field("call_id", &self.call_id.get())
+            .field("state", &*self.shared.state.borrow())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for RealtimeSession {
+    fn drop(&mut self) {
+        self.event_task.abort();
+    }
+}
+
+impl RealtimeSession {
+    /// ID of the call, for hanging up or for a WebSocket to the same call. Known once the
+    /// session is connected.
+    #[must_use]
+    pub fn call_id(&self) -> Option<&str> {
+        self.call_id.get().map(String::as_str)
+    }
+
+    /// Send an event to the server
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the session isn't connected or the event can't be sent.
+    pub async fn send_event(&self, event: &RealtimeClientEvent) -> Result<()> {
+        if !*self.shared.channel_open.borrow() {
+            return Err(OpenAIError::invalid_request(
+                "The Realtime session is not connected",
+            ));
+        }
+        self.data_channel
+            .send_text(&serde_json::to_string(event)?)
+            .await
+            .map_err(crate::streaming_err!("Failed to send event: {}"))
+    }
+
+    /// Take the stream of the server's events. `None` if it was already taken.
+    ///
+    /// Events that arrived before are kept. The stream ends when the connection does. An
+    /// event that can't be decoded is an error, after which reading can go on.
+    #[must_use]
+    pub fn event_stream(&self) -> Option<EventReceiver> {
+        lock(&self.events).take()
+    }
+
+    /// Speak to the model.
+    ///
+    /// The audio is converted to mono at 8 kHz and sent in packets of 20 ms, at the pace it
+    /// plays, so the call takes about as long as the audio. What doesn't fill a packet goes
+    /// out with the next call.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the session isn't connected or uses Opus, which the SDK can't
+    /// encode.
+    pub async fn send_audio(&self, audio: AudioBuffer) -> Result<()> {
+        let codec = self.shared.codec;
+        let mut pending = self.audio_track.pending.lock().await;
+        pending.extend(g711::to_8khz(&audio.to_mono(), audio.sample_rate));
+        let complete = pending.len() / G711_FRAME_SAMPLES * G711_FRAME_SAMPLES;
+        let ready: Vec<i16> = pending.drain(..complete).collect();
+        let mut pace = tokio::time::interval(FRAME);
+        for frame in ready.chunks(G711_FRAME_SAMPLES) {
+            let payload = g711::encode(codec, frame).ok_or_else(|| {
+                OpenAIError::invalid_request(
+                    "The SDK can't encode Opus; use send_encoded_audio or another codec",
+                )
+            })?;
+            pace.tick().await;
+            self.send_encoded_audio(payload, FRAME).await?;
+        }
+        drop(pending);
+        Ok(())
+    }
+
+    /// Send one packet of audio that is already encoded with the session's codec.
+    ///
+    /// `duration` is the length of the audio in it, usually 20 ms. Send packets at the pace
+    /// they play.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the session isn't connected or the packet can't be sent.
+    pub async fn send_encoded_audio(
+        &self,
+        payload: impl Into<Bytes> + Send,
+        duration: Duration,
+    ) -> Result<()> {
+        if self.connection_state() != WebRtcConnectionState::Connected {
+            return Err(OpenAIError::invalid_request(
+                "The Realtime session is not connected",
+            ));
+        }
+        let data = payload.into();
+        let bytes = data.len() as u64;
+        let sample = Sample {
+            data,
+            duration,
+            ..Sample::new(Instant::now())
+        };
+        self.audio_track
+            .track
+            .sample_writer(self.audio_track.ssrc, self.audio_track.payload_type)
+            .write_sample(&sample)
+            .await
+            .map_err(crate::streaming_err!("Failed to send audio: {}"))?;
+        let mut stats = lock(&self.shared.stats);
+        stats.0.audio_bytes_sent += bytes;
+        stats.0.audio_packets_sent += 1;
+        drop(stats);
+        Ok(())
+    }
+
+    /// Listen to the model, as mono samples at 8 kHz.
+    ///
+    /// Only audio that arrives after the call is delivered, so call this before connecting.
+    /// `None` if the session uses Opus, which the SDK can't decode. Another call replaces the
+    /// earlier stream.
+    #[must_use]
+    pub fn audio_stream(&self) -> Option<mpsc::UnboundedReceiver<AudioBuffer>> {
+        if self.shared.codec == RealtimeWebRtcCodec::Opus {
+            return None;
+        }
+        let (sender, receiver) = mpsc::unbounded_channel();
+        *lock(&self.shared.audio) = Some(sender);
+        Some(receiver)
+    }
+
+    /// Receive the model's audio packets without decoding them.
+    ///
+    /// Only audio that arrives after the call is delivered, so call this before connecting.
+    /// Another call replaces the earlier stream.
+    #[must_use]
+    pub fn encoded_audio_stream(&self) -> mpsc::UnboundedReceiver<RealtimeAudioPacket> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        *lock(&self.shared.packets) = Some(sender);
+        receiver
+    }
+
+    /// Get the audio counters and connection state. Round-trip time and jitter aren't measured.
+    #[must_use]
+    pub fn get_stats(&self) -> WebRtcStats {
+        let stats = lock(&self.shared.stats).0.clone();
+        WebRtcStats {
+            connection_state: *self.shared.state.borrow(),
+            ..stats
+        }
+    }
+
+    /// State of the peer connection as WebRTC reports it
+    #[must_use]
+    pub fn connection_state(&self) -> WebRtcConnectionState {
+        *self.shared.state.borrow()
+    }
+
+    /// Whether the session is connected or can still become so
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        !matches!(
+            *self.shared.state.borrow(),
+            WebRtcConnectionState::Failed | WebRtcConnectionState::Closed
+        )
+    }
+
+    /// Get session start time
+    #[must_use]
+    pub const fn started_at(&self) -> Timestamp {
+        self.started_at
+    }
+
+    /// Get the underlying WebRTC peer connection
+    #[must_use]
+    pub fn peer_connection(&self) -> &Arc<dyn PeerConnection> {
+        &self.peer_connection
+    }
+
+    /// Close the connection, which ends the call
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the peer connection can't be closed.
+    pub async fn close(&self) -> Result<()> {
+        self.shared.channel_open.send_replace(false);
+        self.peer_connection
+            .close()
+            .await
+            .map_err(crate::streaming_err!("Failed to close peer connection: {}"))?;
+        self.shared.set_state(WebRtcConnectionState::Closed);
+        self.shared.end_audio();
+        self.event_task.abort();
+        Ok(())
+    }
+}

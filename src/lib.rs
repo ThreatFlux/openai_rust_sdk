@@ -121,7 +121,7 @@
 #[macro_use]
 pub mod macros;
 
-/// Maintained UTC timestamps used by Realtime sessions, events and statistics.
+/// Maintained UTC timestamps used by Realtime audio buffers and statistics.
 pub use jiff::Timestamp;
 
 // Re-export shortened serde traits for use across the codebase
@@ -156,9 +156,9 @@ pub use api::streaming::StreamingApi;
 #[allow(deprecated)] // Closed APIs stay exported until they are removed.
 pub use api::{
     AdminApi, AgentsApi, AssistantsApi, ChatKitApi, CompletionsApi, ConversationsApi,
-    CustomToolsApi, DecisionsApi, EvalsApi, FineTuningApi, FunctionsApi, RealtimeAudioApi,
-    ResponsesApi, RunsApi, SkillsApi, StoredChatCompletionsApi, ThreadsApi, UploadsApi, VaultsApi,
-    VectorStoresApi, VideosApi,
+    CustomToolsApi, DecisionsApi, EvalsApi, FineTuningApi, FunctionsApi, RealtimeApi,
+    RealtimeAudioApi, ResponsesApi, RunsApi, SkillsApi, StoredChatCompletionsApi, ThreadsApi,
+    UploadsApi, VaultsApi, VectorStoresApi, VideosApi,
 };
 pub use builders::{FunctionBuilder, ObjectSchemaBuilder};
 pub use client::{ChatBuilder, OpenAIClient, from_env, from_env_with_base_url};

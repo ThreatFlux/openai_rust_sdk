@@ -53,9 +53,9 @@ pub mod models;
 pub mod moderations;
 /// Modular moderations models for content policy classification
 pub mod moderations_modular;
-/// Current REST models for ephemeral Realtime sessions
+/// Realtime API models: sessions, items, events, client secrets and translation
 pub mod realtime;
-/// Real-time audio models for WebRTC streaming
+/// Local audio buffers and statistics for Realtime
 pub mod realtime_audio;
 /// Response models and data structures
 pub mod responses;
