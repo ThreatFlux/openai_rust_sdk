@@ -331,11 +331,19 @@ async fn compaction_and_counting_send_the_conversation_settings() {
             openai_rust_sdk::models::tools::EnhancedTool::WebSearchPreview,
         ]);
     request.reasoning = Some(ReasoningConfig::high());
+    // Compaction has no `prewarm` and `comparison_response_id`.
+    request.prompt_cache_options = Some(
+        PromptCacheOptions::default()
+            .with_ttl(PromptCacheTtl::ThirtyMinutes)
+            .with_prewarm(true)
+            .with_comparison_response_id("resp_0"),
+    );
     let compaction = CompactResponseRequest::try_from(&request).unwrap();
     assert_eq!(
         compaction.to_payload().unwrap(),
         json!({"model": "gpt-6.2-sol", "input": "Hello", "safety_identifier": "user_1",
-            "tools": [{"type": "web_search_preview"}], "reasoning": {"effort": "high"}})
+            "tools": [{"type": "web_search_preview"}], "reasoning": {"effort": "high"},
+            "prompt_cache_options": {"ttl": "30m"}})
     );
 }
 

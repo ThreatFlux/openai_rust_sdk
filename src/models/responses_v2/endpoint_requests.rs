@@ -101,13 +101,20 @@ impl TryFrom<&CreateResponseRequest> for CompactResponseRequest {
             Some(Value::Array(tools)) => Some(tools),
             _ => None,
         };
+        // Compaction doesn't have the options that only concern the creation of a response.
+        let prompt_cache_options = request.prompt_cache_options.as_ref();
+        let prompt_cache_options = prompt_cache_options.map(|options| PromptCacheOptions {
+            prewarm: None,
+            comparison_response_id: None,
+            ..options.clone()
+        });
         Ok(Self {
             model: request.model.clone(),
             input: Some(request.input.clone()),
             instructions: plain_instructions(request.instructions.as_ref())?,
             previous_response_id: request.previous_response_id.clone(),
             prompt_cache_key: request.prompt_cache_key.clone(),
-            prompt_cache_options: request.prompt_cache_options.clone(),
+            prompt_cache_options,
             service_tier: request.service_tier,
             prompt_cache_retention: None,
             safety_identifier: request.safety_identifier.clone(),
