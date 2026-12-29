@@ -13,16 +13,27 @@ use crate::schema::SchemaBuilder;
 mod current_options;
 mod endpoint_requests;
 mod legacy;
+mod multi_agent;
 mod stream_envelope;
 mod stream_events;
 mod tool_payload;
 
+pub use crate::models::conversations::ConversationInclude as ResponseInclude;
 use crate::{De, Ser};
-pub use current_options::{ContextManagement, PromptCacheRetention, ResponseCreateOptions};
+pub use current_options::{
+    AccessPrograms, BackgroundOptions, CompletionWindow, ContextManagement, CyberAccessProgram,
+    ImageContextCompression, ModerationMode, ModerationOptions, ModerationPolicy, ModerationRule,
+    PromptCacheRetention, ResponseCreateOptions, ResponseImageOptions, StorageRouting,
+};
 pub use endpoint_requests::{
     CompactResponseRequest, CompactedResponse, CompactionTokenDetails, CompactionUsage,
+    RetrieveResponseOptions,
 };
 pub use legacy::{from_legacy_request, to_legacy_response};
+pub use multi_agent::{
+    AgentMessage, MultiAgentAction, MultiAgentCall, MultiAgentCallOutput, MultiAgentConfig,
+    MultiAgentItem,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -211,7 +222,7 @@ impl ResponseObject {
 }
 
 /// Generic output or input item that is part of a response payload
-#[derive(Debug, Clone, Ser, De, Default)]
+#[derive(Debug, Clone, Ser, De, Default, PartialEq)]
 pub struct ResponseItem {
     /// Type discriminator for the item (message, tool_call, reasoning, ...)
     #[serde(rename = "type")]
@@ -244,7 +255,7 @@ impl ResponseItem {
 }
 
 /// Individual content parts within a response item (text, images, audio, etc.)
-#[derive(Debug, Clone, Ser, De, Default)]
+#[derive(Debug, Clone, Ser, De, Default, PartialEq)]
 pub struct ContentPart {
     /// Content kind as reported by the API (input_text, output_text, input_image, ...)
     #[serde(rename = "type")]
@@ -268,7 +279,7 @@ impl ContentPart {
 }
 
 /// Annotation metadata attached to text content
-#[derive(Debug, Clone, Ser, De, Default)]
+#[derive(Debug, Clone, Ser, De, Default, PartialEq)]
 pub struct Annotation {
     /// Annotation kind emitted by the service
     #[serde(rename = "type")]
@@ -363,6 +374,7 @@ impl From<Value> for Instructions {
 /// Desired service tier for serving a response request
 #[derive(Debug, Clone, Copy, Ser, De, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ServiceTier {
     /// Use the project default tier
     #[default]
@@ -373,6 +385,12 @@ pub enum ServiceTier {
     Flex,
     /// Priority tier for low latency
     Priority,
+    /// Scale tier
+    Scale,
+    /// Fast tier
+    Fast,
+    /// Ultrafast tier
+    Ultrafast,
 }
 
 /// Strategy for handling input that exceeds a model's context window.

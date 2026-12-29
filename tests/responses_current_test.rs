@@ -124,6 +124,7 @@ fn current_options_extend_existing_request_without_changing_its_layout() {
             compact_threshold: Some(12000),
         }]),
         prompt_cache_retention: Some(PromptCacheRetention::TwentyFourHours),
+        ..Default::default()
     };
     assert_eq!(
         options.to_payload(&request).unwrap(),

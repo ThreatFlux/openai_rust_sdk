@@ -1,5 +1,6 @@
 //! Model constants and reasoning configuration for the GPT-5 and GPT-6 families
 
+use crate::models::shapes::setters;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 
@@ -169,10 +170,14 @@ pub enum PromptCacheMode {
 
 /// Prompt-cache time-to-live.
 #[derive(Debug, Clone, Copy, Ser, De, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PromptCacheTtl {
     /// Retain cache entries for at least thirty minutes.
     #[serde(rename = "30m")]
     ThirtyMinutes,
+    /// Retain cache entries for at least twelve hours. Compaction doesn't accept this.
+    #[serde(rename = "12h")]
+    TwelveHours,
 }
 
 /// Prompt-cache controls for GPT-5.6 and later.
@@ -184,6 +189,22 @@ pub struct PromptCacheOptions {
     /// Implicit or explicit breakpoint behavior.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<PromptCacheMode>,
+    /// Fill the cache without generating output. For response creation only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prewarm: Option<bool>,
+    /// Earlier response to compare with. The reply then explains a cache miss in
+    /// `prompt_cache_diagnostics`. For response creation only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comparison_response_id: Option<String>,
+}
+
+setters! {
+    PromptCacheOptions {
+        with_ttl(ttl: PromptCacheTtl);
+        with_mode(mode: PromptCacheMode);
+        with_prewarm(prewarm: bool);
+        with_comparison_response_id(comparison_response_id: into String);
+    }
 }
 
 /// Verbosity levels for GPT-5 output
@@ -197,6 +218,32 @@ pub enum Verbosity {
     Medium,
     /// Thorough explanations and detailed responses
     High,
+}
+
+/// How long a model may keep reasoning across tool calls.
+#[derive(Debug, Clone, Copy, Ser, De, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReasoningDeadline {
+    /// Up to 24 hours, including the time spent waiting for tools.
+    #[serde(rename = "24h")]
+    TwentyFourHours,
+}
+
+/// Reasoning that persists until a deadline.
+#[derive(Debug, Clone, Copy, Ser, De, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PersistentReasoning {
+    /// Time allowed for the turn.
+    pub deadline: ReasoningDeadline,
+}
+
+/// Experimental reasoning capabilities.
+#[derive(Debug, Clone, Default, Ser, De, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ExperimentalReasoning {
+    /// Persistent reasoning. It needs the `clock` tool and no `effort`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persistent: Option<PersistentReasoning>,
 }
 
 /// Reasoning configuration for GPT-5 models
@@ -214,6 +261,9 @@ pub struct ReasoningConfig {
     /// Reasoning context retained across turns.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<ReasoningContext>,
+    /// Experimental capabilities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experimental: Option<ExperimentalReasoning>,
 }
 
 impl ReasoningConfig {
@@ -221,10 +271,23 @@ impl ReasoningConfig {
     #[must_use]
     pub fn new(effort: ReasoningEffort) -> Self {
         Self {
-            mode: None,
             effort: Some(effort),
-            summary: None,
-            context: None,
+            ..Self::default()
+        }
+    }
+
+    /// Let the turn go on for up to 24 hours, including waits for tools.
+    ///
+    /// The request also needs the `clock` tool. The API accepts no `effort` with it.
+    #[must_use]
+    pub fn persistent_24h() -> Self {
+        Self {
+            experimental: Some(ExperimentalReasoning {
+                persistent: Some(PersistentReasoning {
+                    deadline: ReasoningDeadline::TwentyFourHours,
+                }),
+            }),
+            ..Self::default()
         }
     }
 
@@ -435,9 +498,28 @@ mod tests {
         let options = PromptCacheOptions {
             ttl: Some(PromptCacheTtl::ThirtyMinutes),
             mode: Some(PromptCacheMode::Explicit),
+            ..PromptCacheOptions::default()
         };
         let value = serde_json::to_value(options).expect("prompt cache JSON");
         assert_eq!(value, json!({"ttl": "30m", "mode": "explicit"}));
+
+        let options = PromptCacheOptions::default()
+            .with_ttl(PromptCacheTtl::TwelveHours)
+            .with_prewarm(true)
+            .with_comparison_response_id("resp_1");
+        let value = serde_json::to_value(options).expect("prompt cache JSON");
+        assert_eq!(
+            value,
+            json!({"ttl": "12h", "prewarm": true, "comparison_response_id": "resp_1"})
+        );
+    }
+
+    #[test]
+    fn persistent_reasoning_serializes_without_effort() {
+        assert_eq!(
+            serde_json::to_value(ReasoningConfig::persistent_24h()).expect("reasoning JSON"),
+            json!({"experimental": {"persistent": {"deadline": "24h"}}})
+        );
     }
 
     #[test]

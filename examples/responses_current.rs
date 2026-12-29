@@ -25,6 +25,7 @@ async fn main() -> Result<()> {
             compact_threshold: Some(12000),
         }]),
         prompt_cache_retention: Some(PromptCacheRetention::InMemory),
+        ..Default::default()
     };
     let mut stream = api
         .stream_response_envelopes_with_options(&request, &options)
