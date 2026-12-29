@@ -83,33 +83,9 @@ impl FunctionsApi {
 
     /// Send the API request
     pub(crate) async fn send_request(&self, payload: &Value) -> Result<Value> {
-        let url = format!("{}{}", self.base_url, endpoints::CHAT_COMPLETIONS);
-
-        let response = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Content-Type", "application/json")
-            .json(payload)
-            .send()
+        self.http_client
+            .post(endpoints::CHAT_COMPLETIONS, payload)
             .await
-            .map_err(crate::network_err!("Request failed: {}"))?;
-
-        if !response.status().is_success() {
-            let status_code = response.status().as_u16();
-            let error_text = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unknown error".to_string());
-            return Err(OpenAIError::api_error(status_code, &error_text));
-        }
-
-        let json_response: Value = response
-            .json()
-            .await
-            .map_err(crate::parsing_err!("Failed to parse response: {}"))?;
-
-        Ok(json_response)
     }
 
     /// Parse the function response from the API

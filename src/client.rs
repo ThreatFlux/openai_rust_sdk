@@ -611,7 +611,7 @@ mod tests {
     #[test]
     fn test_client_creation() {
         let client = OpenAIClient::new("test-key").unwrap();
-        assert_eq!(client.responses().api_key(), "test-key");
+        assert_eq!(client.responses().http_client().api_key(), "test-key");
     }
 
     #[test]
@@ -656,7 +656,7 @@ mod tests {
         })
         .expect("client creation failed");
         assert_eq!(
-            client.responses().base_url(),
+            client.responses().http_client().base_url(),
             "https://example-proxy.test/v1"
         );
     }

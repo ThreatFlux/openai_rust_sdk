@@ -1,18 +1,15 @@
+use crate::api::base::HttpClient;
+use crate::api::common::ApiClientConstructors;
 use crate::api::custom_tools::CustomToolsApi;
-use crate::error::{OpenAIError, Result};
+use crate::error::Result;
 use crate::models::functions::Tool;
-use reqwest::Client;
 use std::collections::HashMap;
 
 /// Core function calling API for `OpenAI`
 #[derive(Debug, Clone)]
 pub struct FunctionsApi {
     /// HTTP client for API requests
-    pub(crate) client: Client,
-    /// API key for authentication
-    pub(crate) api_key: String,
-    /// Base URL for API requests
-    pub(crate) base_url: String,
+    pub(crate) http_client: HttpClient,
     /// Custom tools registry
     pub(crate) custom_tools: CustomToolsApi,
     /// Active conversation state
@@ -61,6 +58,16 @@ pub enum FunctionCallEvent {
     },
 }
 
+impl ApiClientConstructors for FunctionsApi {
+    fn from_http_client(http_client: HttpClient) -> Self {
+        Self {
+            http_client,
+            custom_tools: CustomToolsApi::new(),
+            conversation_state: ConversationState::default(),
+        }
+    }
+}
+
 impl FunctionsApi {
     /// Create a new functions API
     pub fn new(api_key: &str) -> Result<Self> {
@@ -69,28 +76,18 @@ impl FunctionsApi {
 
     /// Create a new functions API with custom base URL
     pub fn with_base_url(api_key: &str, base_url: &str) -> Result<Self> {
-        if api_key.trim().is_empty() {
-            return Err(OpenAIError::authentication("API key cannot be empty"));
-        }
-
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_mins(2))
-            .build()
-            .map_err(crate::network_err!("Failed to create HTTP client: {}"))?;
-
-        Ok(Self {
-            client,
-            api_key: api_key.to_string(),
-            base_url: base_url.to_string(),
-            custom_tools: CustomToolsApi::new(),
-            conversation_state: ConversationState::default(),
-        })
+        Ok(Self::from_http_client(
+            HttpClient::builder(api_key)
+                .base_url(base_url)
+                .timeout(std::time::Duration::from_mins(2))
+                .build()?,
+        ))
     }
 
     /// Get API key
     #[must_use]
     pub fn api_key(&self) -> &str {
-        &self.api_key
+        self.http_client.api_key()
     }
 }
 

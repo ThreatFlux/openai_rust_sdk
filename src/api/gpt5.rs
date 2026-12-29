@@ -6,7 +6,7 @@
 #![allow(clippy::missing_docs_in_private_items)]
 
 use crate::{
-    api::{common::ApiClientConstructors, responses_v2::ResponsesApiV2},
+    api::{base::HttpClient, common::ApiClientConstructors, responses_v2::ResponsesApiV2},
     error::{OpenAIError, Result},
     models::{
         functions::{Tool, ToolChoice},
@@ -20,6 +20,14 @@ use crate::{
 pub struct GPT5Api {
     /// Underlying Responses API client
     responses_api: ResponsesApiV2,
+}
+
+impl ApiClientConstructors for GPT5Api {
+    fn from_http_client(http_client: HttpClient) -> Self {
+        Self {
+            responses_api: ResponsesApiV2::from_http_client(http_client),
+        }
+    }
 }
 
 impl GPT5Api {

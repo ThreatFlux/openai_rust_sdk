@@ -37,7 +37,12 @@ impl HttpClient {
 
         if status.is_success() {
             let text = response.text().await?;
-            serde_json::from_str(&text).map_err(|e| {
+            let body = if text.trim().is_empty() {
+                "null"
+            } else {
+                &text
+            };
+            serde_json::from_str(body).map_err(|e| {
                 OpenAIError::ParseError(format!("Failed to parse response: {e}. Response: {text}"))
             })
         } else {
@@ -76,7 +81,7 @@ impl HttpClient {
         let url = self.build_simple_url(path);
         let headers = self.build_headers()?;
 
-        let response = self.client().get(&url).headers(headers).send().await?;
+        let response = self.send(self.client().get(&url).headers(headers)).await?;
         let status = response.status();
 
         self.extract_raw_content(
@@ -93,7 +98,7 @@ impl HttpClient {
         let url = self.build_simple_url(path);
         let headers = self.build_headers()?;
 
-        let response = self.client().get(&url).headers(headers).send().await?;
+        let response = self.send(self.client().get(&url).headers(headers)).await?;
         let status = response.status();
 
         self.extract_raw_content(
@@ -118,11 +123,7 @@ impl HttpClient {
         let headers = self.build_headers()?;
 
         let response = self
-            .client()
-            .post(&url)
-            .headers(headers)
-            .json(body)
-            .send()
+            .send(self.client().post(&url).headers(headers).json(body))
             .await?;
 
         let status = response.status();

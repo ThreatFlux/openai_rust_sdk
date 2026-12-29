@@ -331,19 +331,9 @@ impl ResponsesApi {
         self.create_response(&request).await
     }
 
-    /// Get the API key (for internal use)
-    pub(crate) fn api_key(&self) -> &str {
-        self.http_client.api_key()
-    }
-
-    /// Get the base URL (for internal use)
-    pub(crate) fn base_url(&self) -> &str {
-        self.http_client.base_url()
-    }
-
     /// Get the HTTP client (for internal use)
-    pub(crate) fn client(&self) -> &reqwest::Client {
-        self.http_client.client()
+    pub(crate) const fn http_client(&self) -> &HttpClient {
+        &self.http_client
     }
 
     /// Process structured response based on response format using data-driven approach
@@ -535,8 +525,8 @@ mod tests {
     #[test]
     fn test_responses_api_creation() {
         let api = ResponsesApi::new("test-key").unwrap();
-        assert_eq!(api.api_key(), "test-key");
-        assert_eq!(api.base_url(), "https://api.openai.com");
+        assert_eq!(api.http_client().api_key(), "test-key");
+        assert_eq!(api.http_client().base_url(), "https://api.openai.com");
     }
 
     #[test]

@@ -59,11 +59,7 @@ impl HttpClient {
         let headers = self.build_auth_headers()?; // Don't set Content-Type for multipart
 
         let response = self
-            .client()
-            .post(&url)
-            .headers(headers)
-            .multipart(form)
-            .send()
+            .send(self.client().post(&url).headers(headers).multipart(form))
             .await?;
 
         self.handle_response(response).await
@@ -82,11 +78,7 @@ impl HttpClient {
         );
 
         let response = self
-            .client()
-            .post(&url)
-            .headers(headers)
-            .json(body)
-            .send()
+            .send_streaming(self.client().post(&url).headers(headers).json(body))
             .await?;
 
         let status = response.status();

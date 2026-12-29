@@ -1,0 +1,356 @@
+//! Optional behavior for [`HttpClient`]: retries, timeouts,
+//! organization and project headers, and a caller-supplied `reqwest::Client`.
+
+use crate::api::base::client::HttpClient;
+use crate::api::base::config::{ClientConfig, DEFAULT_BASE_URL};
+use crate::error::{OpenAIError, Result};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, RETRY_AFTER};
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Supplies the bearer token for each request, so short-lived tokens can be refreshed
+pub type TokenProvider = Arc<dyn Fn() -> Result<String> + Send + Sync>;
+
+/// When and how often a failed request is sent again.
+///
+/// Connection failures and the statuses 408, 409, 429 and 5xx are retried,
+/// unless the server answers with `x-should-retry: false`. A `Retry-After` or
+/// `retry-after-ms` header sets the wait; without one the wait doubles from
+/// `initial_delay` up to `max_delay`, with jitter.
+///
+/// Requests whose body can't be replayed, such as streamed uploads, are sent once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetryPolicy {
+    /// How many times a request may be sent again after the first attempt
+    pub max_retries: u32,
+    /// Wait before the first retry when the server doesn't name one
+    pub initial_delay: Duration,
+    /// Longest wait the client picks for itself
+    pub max_delay: Duration,
+    /// Longest server-requested wait to honor. A longer one returns the error instead.
+    pub max_retry_after: Duration,
+}
+
+impl RetryPolicy {
+    /// Never retry. This is the default.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self::with_max_retries(0)
+    }
+
+    /// Retry up to `max_retries` times with the standard delays
+    #[must_use]
+    pub const fn with_max_retries(max_retries: u32) -> Self {
+        Self {
+            max_retries,
+            initial_delay: Duration::from_millis(500),
+            max_delay: Duration::from_secs(8),
+            max_retry_after: Duration::from_mins(1),
+        }
+    }
+
+    /// Wait before retry number `attempt` (starting at 0), or `None` to give up
+    fn delay(&self, attempt: u32, headers: Option<&HeaderMap>) -> Option<Duration> {
+        if let Some(wait) = headers.and_then(retry_after) {
+            return (wait <= self.max_retry_after).then_some(wait);
+        }
+        let factor = 2_u32.saturating_pow(attempt.min(16));
+        let delay = self
+            .initial_delay
+            .saturating_mul(factor)
+            .min(self.max_delay);
+        // Up to 25% shorter, so that many clients don't retry in step.
+        Some(delay.mul_f64(rand::random::<f64>().mul_add(-0.25, 1.0)))
+    }
+
+    /// Whether the response asks for, or allows, another attempt
+    fn should_retry(response: &reqwest::Response) -> bool {
+        match response
+            .headers()
+            .get("x-should-retry")
+            .and_then(|value| value.to_str().ok())
+        {
+            Some("true") => true,
+            Some("false") => false,
+            _ => {
+                let status = response.status();
+                matches!(status.as_u16(), 408 | 409 | 429) || status.is_server_error()
+            }
+        }
+    }
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self::none()
+    }
+}
+
+/// Read the wait a server asked for, in milliseconds, seconds or as an HTTP date
+fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    if let Some(milliseconds) = text("retry-after-ms").and_then(|v| v.trim().parse::<f64>().ok()) {
+        return Duration::try_from_secs_f64(milliseconds / 1000.0).ok();
+    }
+    let value = text(RETRY_AFTER.as_str())?.trim();
+    if let Ok(seconds) = value.parse::<f64>() {
+        return Duration::try_from_secs_f64(seconds).ok();
+    }
+    let at = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
+    let wait = at.duration_since(jiff::Timestamp::now());
+    Some(Duration::try_from(wait).unwrap_or(Duration::ZERO))
+}
+
+/// Settings shared by every request of one [`HttpClient`]
+#[derive(Clone, Default)]
+pub(super) struct ClientOptions {
+    /// Headers added to every request
+    pub(super) headers: HeaderMap,
+    /// Limit for one attempt
+    pub(super) timeout: Option<Duration>,
+    /// Retry behavior
+    pub(super) retry: RetryPolicy,
+    /// Source of the bearer token, in place of the fixed API key
+    pub(super) token_provider: Option<TokenProvider>,
+}
+
+impl fmt::Debug for ClientOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClientOptions")
+            .field("headers", &self.headers)
+            .field("timeout", &self.timeout)
+            .field("retry", &self.retry)
+            .field("token_provider", &self.token_provider.is_some())
+            .finish()
+    }
+}
+
+/// Builds an [`HttpClient`] with retries, timeouts, extra headers or your own transport.
+///
+/// ```rust
+/// use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
+/// use openai_rust_sdk::api::common::ApiClientConstructors;
+/// use openai_rust_sdk::api::responses_v2::ResponsesApiV2;
+/// use std::time::Duration;
+///
+/// # fn main() -> openai_rust_sdk::Result<()> {
+/// let http = HttpClient::builder("your-api-key")
+///     .organization("org_123")
+///     .project("proj_456")
+///     .timeout(Duration::from_secs(60))
+///     .retry(RetryPolicy::with_max_retries(2))
+///     .build()?;
+/// let responses = ResponsesApiV2::from_http_client(http);
+/// # let _ = responses;
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone)]
+pub struct HttpClientBuilder {
+    /// Fixed API key
+    api_key: String,
+    /// Base URL
+    base_url: String,
+    /// Transport to use in place of a new one
+    client: Option<reqwest::Client>,
+    /// Headers still to be validated
+    headers: Vec<(String, String)>,
+    /// Remaining settings
+    options: ClientOptions,
+}
+
+impl HttpClientBuilder {
+    /// Start from an API key
+    pub(super) fn new(api_key: impl Into<String>) -> Self {
+        Self {
+            api_key: api_key.into(),
+            base_url: DEFAULT_BASE_URL.to_string(),
+            client: None,
+            headers: Vec::new(),
+            options: ClientOptions::default(),
+        }
+    }
+
+    /// Send requests to another base URL
+    #[must_use]
+    pub fn base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.base_url = base_url.into();
+        self
+    }
+
+    /// Bill requests to this organization (`OpenAI-Organization`)
+    #[must_use]
+    pub fn organization(self, organization: impl Into<String>) -> Self {
+        self.header("OpenAI-Organization", organization)
+    }
+
+    /// Bill requests to this project (`OpenAI-Project`)
+    #[must_use]
+    pub fn project(self, project: impl Into<String>) -> Self {
+        self.header("OpenAI-Project", project)
+    }
+
+    /// Add a header to every request
+    #[must_use]
+    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    /// Limit how long one attempt may take.
+    ///
+    /// For a streamed reply the limit covers the wait until the reply starts,
+    /// not the stream itself.
+    #[must_use]
+    pub const fn timeout(mut self, timeout: Duration) -> Self {
+        self.options.timeout = Some(timeout);
+        self
+    }
+
+    /// Choose when failed requests are sent again
+    #[must_use]
+    pub const fn retry(mut self, retry: RetryPolicy) -> Self {
+        self.options.retry = retry;
+        self
+    }
+
+    /// Use your own `reqwest::Client`, for example with a proxy or a client certificate
+    #[must_use]
+    pub fn http_client(mut self, client: reqwest::Client) -> Self {
+        self.client = Some(client);
+        self
+    }
+
+    /// Ask for the bearer token before every attempt.
+    ///
+    /// Use this for short-lived tokens, such as workload identity federation.
+    /// The fixed API key is then only what [`HttpClient::api_key`] returns.
+    #[must_use]
+    pub fn token_provider(
+        mut self,
+        provider: impl Fn() -> Result<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.options.token_provider = Some(Arc::new(provider));
+        self
+    }
+
+    /// Build the client
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the API key is empty or a header is malformed.
+    pub fn build(mut self) -> Result<HttpClient> {
+        let config = ClientConfig::new_with_base_url(self.api_key, self.base_url)?;
+        for (name, value) in self.headers {
+            let header = HeaderName::try_from(name.as_str())
+                .map_err(crate::invalid_request_err!("Invalid header name: {}"))?;
+            let value = HeaderValue::from_str(&value)
+                .map_err(crate::invalid_request_err!("Invalid header value: {}"))?;
+            self.options.headers.insert(header, value);
+        }
+        Ok(HttpClient::from_parts(
+            self.client.unwrap_or_default(),
+            config,
+            self.options,
+        ))
+    }
+}
+
+/// Whether a request error happened before the server can have answered
+fn is_transient(error: &reqwest::Error) -> bool {
+    error.is_connect() || error.is_timeout()
+}
+
+impl HttpClient {
+    /// Send a request with this client's timeout and retry policy.
+    ///
+    /// The response is returned whatever its status is.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OpenAIError::Timeout`] when the configured timeout runs out,
+    /// and [`OpenAIError::Request`] for other transport failures.
+    pub async fn send(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
+        self.send_with(request, false).await
+    }
+
+    /// Send a request whose reply is read as a stream
+    pub(crate) async fn send_streaming(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        self.send_with(request, true).await
+    }
+
+    /// Send a request, retrying as the policy allows
+    async fn send_with(
+        &self,
+        request: reqwest::RequestBuilder,
+        streaming: bool,
+    ) -> Result<reqwest::Response> {
+        let policy = &self.options().retry;
+        let mut next = request;
+        let mut attempt = 0;
+        loop {
+            let replay = if attempt < policy.max_retries {
+                next.try_clone()
+            } else {
+                None
+            };
+            let outcome = self.attempt(next, streaming).await;
+            let Some(replay) = replay else {
+                return outcome;
+            };
+            let delay = match &outcome {
+                Ok(response) if RetryPolicy::should_retry(response) => {
+                    policy.delay(attempt, Some(response.headers()))
+                }
+                Err(OpenAIError::Timeout(_)) => policy.delay(attempt, None),
+                Err(OpenAIError::Request(error)) if is_transient(error) => {
+                    policy.delay(attempt, None)
+                }
+                _ => None,
+            };
+            let Some(delay) = delay else {
+                return outcome;
+            };
+            tokio::time::sleep(delay).await;
+            next = self.refresh_token(replay)?;
+            attempt += 1;
+        }
+    }
+
+    /// Send a request once, within the configured timeout
+    async fn attempt(
+        &self,
+        request: reqwest::RequestBuilder,
+        streaming: bool,
+    ) -> Result<reqwest::Response> {
+        let Some(limit) = self.options().timeout else {
+            return Ok(request.send().await?);
+        };
+        let timed_out = || OpenAIError::Timeout(format!("no reply within {limit:?}"));
+        if streaming {
+            return match tokio::time::timeout(limit, request.send()).await {
+                Ok(response) => Ok(response?),
+                Err(_) => Err(timed_out()),
+            };
+        }
+        request.timeout(limit).send().await.map_err(|error| {
+            if error.is_timeout() {
+                timed_out()
+            } else {
+                error.into()
+            }
+        })
+    }
+
+    /// Replace the bearer token on a request that is about to be sent again
+    fn refresh_token(&self, request: reqwest::RequestBuilder) -> Result<reqwest::RequestBuilder> {
+        if self.options().token_provider.is_none() {
+            return Ok(request);
+        }
+        Ok(request.headers(self.build_auth_headers()?))
+    }
+}

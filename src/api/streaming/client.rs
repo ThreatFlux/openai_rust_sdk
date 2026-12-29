@@ -45,39 +45,15 @@ impl StreamingApi {
         let mut streaming_request = request.clone();
         streaming_request.stream = Some(true);
 
-        let url = format!(
-            "{}{}",
-            self.responses_api.base_url(),
-            endpoints::CHAT_COMPLETIONS
-        );
-
         // Convert to OpenAI format and send request
         let mut openai_request = self.responses_api.to_openai_format(&streaming_request)?;
         openai_request["stream"] = serde_json::json!(true);
 
         let response = self
             .responses_api
-            .client()
-            .post(&url)
-            .header(
-                "Authorization",
-                format!("Bearer {}", self.responses_api.api_key()),
-            )
-            .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream")
-            .json(&openai_request)
-            .send()
+            .http_client()
+            .post_stream(endpoints::CHAT_COMPLETIONS, &openai_request)
             .await?;
-
-        // Check response status
-        let status = response.status();
-        if !status.is_success() {
-            let error_response: ApiErrorResponse = response.json().await?;
-            return Err(OpenAIError::from_api_response(
-                status.as_u16(),
-                error_response,
-            ));
-        }
 
         // Convert the response to a stream with event processing
         let stream = response
@@ -197,7 +173,7 @@ mod tests {
     #[test]
     fn test_streaming_api_creation() {
         let api = StreamingApi::new("test-key").unwrap();
-        assert_eq!(api.responses_api().api_key(), "test-key");
+        assert_eq!(api.responses_api().http_client().api_key(), "test-key");
     }
 
     #[tokio::test]

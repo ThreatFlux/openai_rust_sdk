@@ -266,14 +266,8 @@ impl MultipartRequestExecutor {
         let url = format!("{}{}", http_client.base_url(), endpoint);
         let headers = http_client.build_auth_headers()?;
 
-        let response = http_client
-            .client()
-            .post(&url)
-            .headers(headers)
-            .multipart(form)
-            .send()
-            .await
-            .map_err(crate::request_err!(to_string))?;
+        let request = http_client.client().post(&url).headers(headers);
+        let response = http_client.send(request.multipart(form)).await?;
 
         let status = response.status();
         if !status.is_success() {
