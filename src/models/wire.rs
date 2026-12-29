@@ -131,4 +131,13 @@ macro_rules! request {
     };
 }
 
+/// Read `null` as the default value, for collections the API may send as `null`
+pub fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + serde::Deserialize<'de>,
+{
+    Ok(<Option<T> as serde::Deserialize>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 pub(crate) use {open_enum, reply, request};

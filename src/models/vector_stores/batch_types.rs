@@ -3,7 +3,10 @@
 //! This module contains types and functions for managing batch operations
 //! on multiple files within vector stores.
 
-use crate::models::vector_stores::common_types::{ChunkingStrategy, FileCounts, StatusChecker};
+use crate::models::vector_stores::common_types::{
+    ChunkingStrategy, FileAttributes, FileCounts, StatusChecker,
+};
+use crate::models::vector_stores::file_types::VectorStoreFileRequest;
 use crate::models::vector_stores::status_types::VectorStoreFileBatchStatus;
 use crate::{De, Ser, impl_status_methods};
 use serde::{self, Deserialize, Serialize};
@@ -57,10 +60,17 @@ impl VectorStoreFileBatch {
 #[derive(Debug, Clone, Ser, De)]
 pub struct VectorStoreFileBatchRequest {
     /// A list of file IDs to be added to the vector store
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_ids: Vec<String>,
+    /// Files with their own attributes or chunking strategy, instead of `file_ids`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<VectorStoreFileRequest>,
     /// The chunking strategy used to chunk the file(s)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chunking_strategy: Option<ChunkingStrategy>,
+    /// Attributes for every file of `file_ids`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<FileAttributes>,
 }
 
 impl VectorStoreFileBatchRequest {
@@ -69,7 +79,9 @@ impl VectorStoreFileBatchRequest {
     pub fn new(file_ids: Vec<String>) -> Self {
         Self {
             file_ids,
+            files: Vec::new(),
             chunking_strategy: None,
+            attributes: None,
         }
     }
 
@@ -78,6 +90,28 @@ impl VectorStoreFileBatchRequest {
     pub fn with_chunking_strategy(mut self, chunking_strategy: ChunkingStrategy) -> Self {
         self.chunking_strategy = Some(chunking_strategy);
         self
+    }
+
+    /// Add an attribute to filter searches by: a string, number or boolean
+    #[must_use]
+    pub fn with_attribute(
+        mut self,
+        key: impl Into<String>,
+        value: impl Into<serde_json::Value>,
+    ) -> Self {
+        self.attributes
+            .get_or_insert_default()
+            .insert(key.into(), value.into());
+        self
+    }
+
+    /// Create a batch of files with their own attributes or chunking strategy
+    #[must_use]
+    pub fn with_files(files: Vec<VectorStoreFileRequest>) -> Self {
+        Self {
+            files,
+            ..Self::new(Vec::new())
+        }
     }
 
     /// Add a file ID to the batch request
@@ -89,13 +123,13 @@ impl VectorStoreFileBatchRequest {
     /// Get the number of files in the batch
     #[must_use]
     pub fn file_count(&self) -> usize {
-        self.file_ids.len()
+        self.file_ids.len() + self.files.len()
     }
 
     /// Check if the batch request is empty
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.file_ids.is_empty()
+        self.file_ids.is_empty() && self.files.is_empty()
     }
 }
 

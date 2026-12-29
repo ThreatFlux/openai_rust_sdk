@@ -43,6 +43,7 @@ fn create_vector_store_request() -> VectorStoreRequest {
         expires_after: None,
         chunking_strategy: None,
         metadata: Some(HashMap::new()),
+        ..VectorStoreRequest::default()
     }
 }
 

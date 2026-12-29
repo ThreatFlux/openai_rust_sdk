@@ -100,22 +100,84 @@ impl FileCounts {
     }
 }
 
+/// Attributes attached to a file in a vector store: at most 16, each a string,
+/// number or boolean
+pub type FileAttributes = serde_json::Map<String, serde_json::Value>;
+
 /// Chunking strategy for processing files in vector stores
 #[derive(Debug, Clone, PartialEq, Ser, De, Default)]
-#[serde(tag = "type")]
+#[serde(from = "ChunkingWire", into = "ChunkingWire")]
 pub enum ChunkingStrategy {
     /// Automatic chunking with default settings
-    #[serde(rename = "auto")]
     #[default]
     Auto,
     /// Static chunking with fixed parameters
-    #[serde(rename = "static")]
     Static {
-        /// Maximum number of tokens in each chunk
+        /// Maximum number of tokens in each chunk, 100 to 4096
         max_chunk_size_tokens: u32,
-        /// Number of tokens to overlap between chunks
+        /// Number of tokens to overlap between chunks, at most half the chunk size
         chunk_overlap_tokens: u32,
     },
+    /// Only in replies: the strategy is unknown, as for files that were added
+    /// before the API recorded it
+    Other,
+}
+
+/// [`ChunkingStrategy`] as the API sends and reads it
+#[derive(Clone, Ser, De)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ChunkingWire {
+    /// `{"type": "auto"}`
+    Auto,
+    /// `{"type": "static", "static": {...}}`
+    Static {
+        /// The sizes
+        #[serde(rename = "static")]
+        sizes: ChunkSizes,
+    },
+    /// `{"type": "other"}`, and any strategy added later
+    #[serde(other)]
+    Other,
+}
+
+/// Sizes of static chunking
+#[derive(Clone, Ser, De)]
+struct ChunkSizes {
+    /// Maximum number of tokens in each chunk
+    max_chunk_size_tokens: u32,
+    /// Number of tokens to overlap between chunks
+    chunk_overlap_tokens: u32,
+}
+
+impl From<ChunkingWire> for ChunkingStrategy {
+    fn from(wire: ChunkingWire) -> Self {
+        match wire {
+            ChunkingWire::Auto => Self::Auto,
+            ChunkingWire::Static { sizes } => Self::Static {
+                max_chunk_size_tokens: sizes.max_chunk_size_tokens,
+                chunk_overlap_tokens: sizes.chunk_overlap_tokens,
+            },
+            ChunkingWire::Other => Self::Other,
+        }
+    }
+}
+
+impl From<ChunkingStrategy> for ChunkingWire {
+    fn from(strategy: ChunkingStrategy) -> Self {
+        match strategy {
+            ChunkingStrategy::Auto => Self::Auto,
+            ChunkingStrategy::Static {
+                max_chunk_size_tokens,
+                chunk_overlap_tokens,
+            } => Self::Static {
+                sizes: ChunkSizes {
+                    max_chunk_size_tokens,
+                    chunk_overlap_tokens,
+                },
+            },
+            ChunkingStrategy::Other => Self::Other,
+        }
+    }
 }
 
 impl ChunkingStrategy {

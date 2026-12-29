@@ -22,6 +22,9 @@ pub struct VectorStore {
     pub created_at: u64,
     /// The name of the vector store
     pub name: Option<String>,
+    /// The description of the vector store
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// The total number of bytes used by the files in the vector store
     pub usage_bytes: u64,
     /// File counts for different processing states
@@ -38,7 +41,7 @@ pub struct VectorStore {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_active_at: Option<u64>,
     /// Set of 16 key-value pairs that can be attached to an object
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::models::wire::null_as_default")]
     pub metadata: HashMap<String, String>,
 }
 
@@ -83,6 +86,9 @@ pub struct VectorStoreRequest {
     /// The name of the vector store
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The description of the vector store. Only used when creating one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// The expiration policy for the vector store
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_after: Option<ExpirationPolicy>,
@@ -110,6 +116,13 @@ impl VectorStoreRequest {
     /// Set the name for the vector store
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
+        self
+    }
+
+    /// Set the description
+    #[must_use]
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -190,6 +203,13 @@ impl VectorStoreRequestBuilder {
     /// Set the name for the vector store
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.request.name = Some(name.into());
+        self
+    }
+
+    /// Set the description
+    #[must_use]
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.request.description = Some(description.into());
         self
     }
 
@@ -289,6 +309,7 @@ mod tests {
             object: "vector_store".to_string(),
             created_at: 1_640_995_200,
             name: Some("Test Store".to_string()),
+            description: None,
             usage_bytes: 1024,
             file_counts: FileCounts::new(),
             status: VectorStoreStatus::Completed,
@@ -328,6 +349,7 @@ mod tests {
             object: "vector_store".to_string(),
             created_at: now - 3600,
             name: Some("Test Store".to_string()),
+            description: None,
             usage_bytes: 1024,
             file_counts: FileCounts::new(),
             status: VectorStoreStatus::Completed,
@@ -353,6 +375,7 @@ mod tests {
             object: "vector_store".to_string(),
             created_at: 1_640_995_200,
             name: Some("Test Store".to_string()),
+            description: None,
             usage_bytes: 1024,
             file_counts: FileCounts::new(),
             status: VectorStoreStatus::Completed,

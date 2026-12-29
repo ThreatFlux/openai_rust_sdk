@@ -4,31 +4,44 @@
 //! including statuses for vector stores, files, and batch operations.
 
 use crate::models::shared_traits::StatusEnum;
-use crate::{De, Ser, impl_status_enum};
-use serde::{self, Deserialize, Serialize};
+use crate::models::wire::open_enum;
 
-/// Status of a vector store
-#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
-#[serde(rename_all = "snake_case")]
-pub enum VectorStoreStatus {
-    /// Vector store is being created and set up
-    InProgress,
-    /// Vector store is ready for use
-    Completed,
-    /// Vector store creation failed
-    Failed,
-    /// Vector store has been cancelled
-    Cancelled,
-    /// Vector store has expired and is being cleaned up
-    Expired,
+open_enum! {
+    /// Status of a vector store
+    VectorStoreStatus {
+        /// Vector store is being created and set up
+        InProgress => "in_progress",
+        /// Vector store is ready for use
+        Completed => "completed",
+        /// Vector store creation failed
+        Failed => "failed",
+        /// Vector store has been cancelled
+        Cancelled => "cancelled",
+        /// Vector store has expired and is being cleaned up
+        Expired => "expired",
+    }
 }
 
-impl_status_enum!(VectorStoreStatus, {
-    terminal: [Completed, Failed, Cancelled, Expired],
-    active: [InProgress],
-    failed: [Failed],
-    completed: [Completed],
-});
+impl StatusEnum for VectorStoreStatus {
+    fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            Self::Completed | Self::Failed | Self::Cancelled | Self::Expired
+        )
+    }
+
+    fn is_active(&self) -> bool {
+        matches!(self, Self::InProgress)
+    }
+
+    fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed)
+    }
+
+    fn is_completed(&self) -> bool {
+        matches!(self, Self::Completed)
+    }
+}
 
 impl VectorStoreStatus {
     /// Check if the vector store is ready for use
@@ -52,47 +65,69 @@ impl VectorStoreStatus {
     }
 }
 
-/// Status of a vector store file
-#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
-#[serde(rename_all = "snake_case")]
-pub enum VectorStoreFileStatus {
-    /// File is being processed
-    InProgress,
-    /// File has been successfully processed
-    Completed,
-    /// File processing was cancelled
-    Cancelled,
-    /// File processing failed
-    Failed,
+open_enum! {
+    /// Status of a vector store file
+    VectorStoreFileStatus {
+        /// File is being processed
+        InProgress => "in_progress",
+        /// File has been successfully processed
+        Completed => "completed",
+        /// File processing was cancelled
+        Cancelled => "cancelled",
+        /// File processing failed
+        Failed => "failed",
+    }
 }
 
-impl_status_enum!(VectorStoreFileStatus, {
-    terminal: [Completed, Cancelled, Failed],
-    active: [InProgress],
-    failed: [Failed],
-    completed: [Completed],
-});
+impl StatusEnum for VectorStoreFileStatus {
+    fn is_terminal(&self) -> bool {
+        matches!(self, Self::Completed | Self::Cancelled | Self::Failed)
+    }
 
-/// Status of a vector store file batch
-#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
-#[serde(rename_all = "snake_case")]
-pub enum VectorStoreFileBatchStatus {
-    /// Batch is being processed
-    InProgress,
-    /// Batch has been completed
-    Completed,
-    /// Batch was cancelled
-    Cancelled,
-    /// Batch failed
-    Failed,
+    fn is_active(&self) -> bool {
+        matches!(self, Self::InProgress)
+    }
+
+    fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed)
+    }
+
+    fn is_completed(&self) -> bool {
+        matches!(self, Self::Completed)
+    }
 }
 
-impl_status_enum!(VectorStoreFileBatchStatus, {
-    terminal: [Completed, Cancelled, Failed],
-    active: [InProgress],
-    failed: [Failed],
-    completed: [Completed],
-});
+open_enum! {
+    /// Status of a vector store file batch
+    VectorStoreFileBatchStatus {
+        /// Batch is being processed
+        InProgress => "in_progress",
+        /// Batch has been completed
+        Completed => "completed",
+        /// Batch was cancelled
+        Cancelled => "cancelled",
+        /// Batch failed
+        Failed => "failed",
+    }
+}
+
+impl StatusEnum for VectorStoreFileBatchStatus {
+    fn is_terminal(&self) -> bool {
+        matches!(self, Self::Completed | Self::Cancelled | Self::Failed)
+    }
+
+    fn is_active(&self) -> bool {
+        matches!(self, Self::InProgress)
+    }
+
+    fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed)
+    }
+
+    fn is_completed(&self) -> bool {
+        matches!(self, Self::Completed)
+    }
+}
 
 #[cfg(test)]
 mod tests {

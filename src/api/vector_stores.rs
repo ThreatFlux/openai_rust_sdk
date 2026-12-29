@@ -52,8 +52,9 @@ use crate::error::{OpenAIError, Result};
 use crate::models::vector_stores::{
     ListVectorStoreFilesParams, ListVectorStoreFilesResponse, ListVectorStoresParams,
     ListVectorStoresResponse, QueryParamBuilder, VectorStore, VectorStoreDeleteResponse,
-    VectorStoreFile, VectorStoreFileBatch, VectorStoreFileBatchRequest,
+    VectorStoreFile, VectorStoreFileBatch, VectorStoreFileBatchRequest, VectorStoreFileContent,
     VectorStoreFileDeleteResponse, VectorStoreFileRequest, VectorStoreRequest,
+    VectorStoreSearchRequest, VectorStoreSearchResults,
 };
 use std::collections::HashMap;
 
@@ -614,6 +615,42 @@ impl VectorStoresApi {
         self.http_client.get_with_query(&path, &query_params).await
     }
 
+    /// Search a vector store.
+    ///
+    /// ```rust,no_run
+    /// use openai_rust_sdk::api::{common::ApiClientConstructors, vector_stores::VectorStoresApi};
+    /// use openai_rust_sdk::models::vector_stores::{AttributeFilter, VectorStoreSearchRequest};
+    ///
+    /// # async fn run() -> openai_rust_sdk::Result<()> {
+    /// let api = VectorStoresApi::new("your-api-key")?;
+    /// let request = VectorStoreSearchRequest::new("What is the return policy?")
+    ///     .with_max_num_results(5_u32)
+    ///     .with_filters(AttributeFilter::eq("team", "support"));
+    /// for result in api.search("vs_123", &request).await?.data {
+    ///     println!("{} {}", result.score, result.filename);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn search(
+        &self,
+        vector_store_id: impl Into<String>,
+        request: &VectorStoreSearchRequest,
+    ) -> Result<VectorStoreSearchResults> {
+        let path = format!("/v1/vector_stores/{}/search", vector_store_id.into());
+        self.http_client.post(&path, request).await
+    }
+
+    /// Read the parsed content of a file in a vector store
+    pub async fn vector_store_file_content(
+        &self,
+        vector_store_id: impl Into<String>,
+        file_id: impl Into<String>,
+    ) -> Result<VectorStoreFileContent> {
+        let path = endpoints::vector_stores::file_by_id(&vector_store_id.into(), &file_id.into());
+        self.http_client.get(&format!("{path}/content")).await
+    }
+
     /// Search a vector store for relevant chunks
     ///
     /// # Arguments
@@ -622,6 +659,10 @@ impl VectorStoresApi {
     /// * `query` - The search query
     /// * `max_num_results` - Optional maximum number of results to return
     /// * `filters` - Optional filters as a JSON value
+    #[deprecated(
+        since = "4.0.0",
+        note = "use `search`, which is typed and takes every option"
+    )]
     pub async fn search_vector_store(
         &self,
         vector_store_id: impl Into<String>,
@@ -667,6 +708,10 @@ impl VectorStoresApi {
     ///
     /// * `vector_store_id` - The ID of the vector store
     /// * `file_id` - The ID of the file
+    #[deprecated(
+        since = "4.0.0",
+        note = "use `vector_store_file_content`, which is typed"
+    )]
     pub async fn retrieve_vector_store_file_content(
         &self,
         vector_store_id: impl Into<String>,

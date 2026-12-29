@@ -380,6 +380,7 @@ pub fn create_test_vector_store() -> VectorStore {
         object: "vector_store".to_string(),
         created_at: 1_640_995_200,
         name: Some("Test Store".to_string()),
+        description: None,
         usage_bytes: 1024,
         file_counts: FileCounts {
             in_progress: 0,
@@ -403,6 +404,7 @@ pub fn create_vector_store_with_status(status: VectorStoreStatus, usage_bytes: u
         object: "vector_store".to_string(),
         created_at: 1_640_995_200,
         name: Some("Custom Store".to_string()),
+        description: None,
         usage_bytes,
         file_counts: FileCounts::new(),
         status,
@@ -427,6 +429,7 @@ pub fn create_vector_store_file_with_status(
         status,
         last_error: None,
         chunking_strategy: None,
+        attributes: None,
     }
 }
 

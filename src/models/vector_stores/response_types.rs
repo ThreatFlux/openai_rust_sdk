@@ -153,6 +153,7 @@ mod tests {
             object: "vector_store".to_string(),
             created_at: 1_640_995_200,
             name: Some(format!("Store {id}")),
+            description: None,
             usage_bytes,
             file_counts: FileCounts::new(),
             status,
@@ -177,6 +178,7 @@ mod tests {
             status,
             last_error: None,
             chunking_strategy: None,
+            attributes: None,
         }
     }
 
