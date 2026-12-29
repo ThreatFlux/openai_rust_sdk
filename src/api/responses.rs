@@ -2,7 +2,7 @@ use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::functions::extraction::parse_tool_calls;
 use crate::api::functions::tools::{chat_tool, chat_tool_choice};
-use crate::api::legacy_responses::{reject_streaming, supported_effort};
+use crate::api::legacy_responses::{read_structured_output, reject_streaming, supported_effort};
 use crate::api::shared_utilities::EnumConverter;
 use crate::error::{OpenAIError, Result};
 use crate::models::gpt5::is_reasoning_model;
@@ -58,10 +58,7 @@ impl ResponsesApi {
             }
         }
 
-        // Post-process response for structured outputs
-        if let Some(response_format) = &request.response_format {
-            self.process_structured_response(&mut result, response_format)?;
-        }
+        read_structured_output(&mut result, request.response_format.as_ref());
 
         Ok(result)
     }
@@ -244,9 +241,7 @@ impl ResponsesApi {
         if request.stream == Some(true) {
             openai_request["stream"] = json!(true);
         }
-        if is_reasoning_model(&request.model)
-            && let Some(effort) = request.reasoning.as_ref().and_then(|config| config.effort)
-        {
+        if let Some(effort) = request.reasoning.as_ref().and_then(|config| config.effort) {
             openai_request["reasoning_effort"] = json!(supported_effort(&request.model, effort));
         }
         if let Some(verbosity) = request.text.as_ref().and_then(|text| text.verbosity) {
@@ -293,6 +288,9 @@ impl ResponsesApi {
     }
 
     /// Create a simple text response
+    ///
+    /// Like the other methods that return only text, it can't tell you that the answer was cut
+    /// off or refused. [`create_response`](Self::create_response) keeps both.
     pub async fn create_text_response(
         &self,
         model: impl Into<String>,
@@ -379,99 +377,6 @@ impl ResponsesApi {
         &self.http_client
     }
 
-    /// Process structured response based on response format using data-driven approach
-    fn process_structured_response(
-        &self,
-        result: &mut ResponseResult,
-        response_format: &crate::models::responses::ResponseFormat,
-    ) -> Result<()> {
-        use crate::models::responses::ResponseFormat;
-
-        match response_format {
-            ResponseFormat::JsonObject => {
-                self.apply_json_processor(result, Self::create_json_validation)
-            }
-            ResponseFormat::JsonSchema { json_schema, .. } => {
-                self.process_with_schema(result, json_schema)
-            }
-            ResponseFormat::Text => Ok(()),
-        }
-    }
-
-    /// Apply JSON processor to all choices in result
-    fn apply_json_processor<F>(&self, result: &mut ResponseResult, validator: F) -> Result<()>
-    where
-        F: Fn(&str) -> crate::models::responses::SchemaValidationResult,
-    {
-        for choice in &mut result.choices {
-            if let Some(content) = &choice.message.content {
-                let validation = validator(content);
-                if let Some(data) = &validation.data {
-                    choice.message.structured_data = Some(data.clone());
-                }
-                choice.message.schema_validation = Some(validation);
-            }
-        }
-        Ok(())
-    }
-
-    /// Create JSON object validation result
-    fn create_json_validation(content: &str) -> crate::models::responses::SchemaValidationResult {
-        use crate::models::responses::SchemaValidationResult;
-
-        match serde_json::from_str::<serde_json::Value>(content) {
-            Ok(json_value) => {
-                let is_object = json_value.is_object();
-                SchemaValidationResult {
-                    is_valid: is_object,
-                    errors: if is_object {
-                        vec![]
-                    } else {
-                        vec!["Response is not a JSON object".to_string()]
-                    },
-                    data: Some(json_value),
-                }
-            }
-            Err(e) => SchemaValidationResult {
-                is_valid: false,
-                errors: vec![format!("Invalid JSON: {}", e)],
-                data: None,
-            },
-        }
-    }
-
-    /// Process with schema validation
-    fn process_with_schema(
-        &self,
-        result: &mut ResponseResult,
-        json_schema: &crate::models::responses::JsonSchemaSpec,
-    ) -> Result<()> {
-        self.apply_json_processor(result, |content| {
-            Self::create_schema_validation(content, json_schema)
-        })
-    }
-
-    /// Create schema validation result
-    fn create_schema_validation(
-        content: &str,
-        json_schema: &crate::models::responses::JsonSchemaSpec,
-    ) -> crate::models::responses::SchemaValidationResult {
-        use crate::models::responses::SchemaValidationResult;
-
-        match serde_json::from_str::<serde_json::Value>(content) {
-            Ok(json_value) => {
-                let mut validation_result = json_schema.validate(&json_value);
-                validation_result.data = Some(json_value);
-                validation_result
-            }
-            Err(e) => SchemaValidationResult {
-                is_valid: false,
-                errors: vec![format!("Invalid JSON: {}", e)],
-                data: None,
-            },
-        }
-    }
-
     /// Create a structured response with schema validation
     pub async fn create_structured_response<T>(&self, request: &ResponseRequest) -> Result<T>
     where
@@ -504,6 +409,10 @@ impl ResponsesApi {
     }
 
     /// Create a response with JSON object format
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, an answer that isn't a JSON object is an error.
     pub async fn create_json_response(
         &self,
         model: impl Into<String>,
@@ -520,14 +429,19 @@ impl ResponsesApi {
 
         let result = self.create_response(&request).await?;
 
-        if let Some(structured_data) = result.structured_data() {
-            Ok(structured_data.clone())
-        } else {
-            // Fallback: try parsing content as JSON
-            let content = result.output_text();
-            serde_json::from_str(&content).map_err(|e| {
-                OpenAIError::invalid_request(format!("Response is not valid JSON: {e}"))
-            })
+        match result.structured_data() {
+            Some(data) if result.has_valid_structured_data() => Ok(data.clone()),
+            _ => {
+                let refusal = result
+                    .choices
+                    .first()
+                    .and_then(|c| c.message.refusal.clone());
+                let reason =
+                    refusal.unwrap_or_else(|| result.schema_validation_errors().join(", "));
+                Err(OpenAIError::invalid_request(format!(
+                    "The answer has no JSON object: {reason}"
+                )))
+            }
         }
     }
 
@@ -573,6 +487,7 @@ impl ResponsesApi {
 fn reject_responses_settings(request: &ResponseRequest) -> Result<()> {
     let tools = request.enhanced_tools.as_ref();
     let format = request.text.as_ref().and_then(|text| text.format.as_ref());
+    let reasoning = request.reasoning.as_ref();
     let settings = [
         (
             request.previous_response_id.is_some(),
@@ -588,6 +503,22 @@ fn reject_responses_settings(request: &ResponseRequest) -> Result<()> {
         ),
         (request.prompt.is_some(), "prompt"),
         (format.is_some(), "text.format"),
+        (
+            reasoning.is_some_and(|config| config.mode.is_some()),
+            "reasoning.mode",
+        ),
+        (
+            reasoning.is_some_and(|config| config.summary.is_some()),
+            "reasoning.summary",
+        ),
+        (
+            reasoning.is_some_and(|config| config.context.is_some()),
+            "reasoning.context",
+        ),
+        (
+            reasoning.is_some_and(|config| config.experimental.is_some()),
+            "reasoning.experimental",
+        ),
     ];
     for (is_set, name) in settings {
         if is_set {

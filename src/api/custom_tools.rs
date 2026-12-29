@@ -61,9 +61,14 @@ pub struct CfgValidator {
 
 impl Clone for CustomToolsApi {
     fn clone(&self) -> Self {
+        // Validators can't be cloned. They were built from these grammars once already.
+        let validators = self.tools.iter().filter_map(|(name, tool)| {
+            let validator = Self::create_validator(tool.grammar.as_ref()?).ok()?;
+            Some((name.clone(), validator))
+        });
         Self {
+            validators: validators.collect(),
             tools: self.tools.clone(),
-            validators: HashMap::new(), // Validators can't be cloned, so create empty
         }
     }
 }
@@ -86,6 +91,8 @@ impl CustomToolsApi {
         if let Some(grammar) = &tool.grammar {
             let validator = Self::create_validator(grammar)?;
             self.validators.insert(name.clone(), validator);
+        } else {
+            self.validators.remove(&name);
         }
 
         self.tools.insert(name, tool);
@@ -228,18 +235,16 @@ impl RegexValidator {
 
 impl GrammarValidator for RegexValidator {
     fn validate(&self, input: &str) -> Result<bool> {
-        // Simplified validation - in real implementation would use regex crate
-        // For now, just check basic pattern matching
-        if self.pattern == ".*" {
-            Ok(true)
-        } else if self.pattern.contains("\\d+") {
-            Ok(input.chars().any(|c| c.is_ascii_digit()))
-        } else if self.pattern.contains("\\w+") {
-            Ok(input.chars().any(char::is_alphanumeric))
-        } else {
-            // Default to true for other patterns
-            Ok(true)
+        // Simplified validation - in real implementation would use regex crate.
+        // For now, only reject input that lacks a digit or word character which the pattern
+        // requires. With one of these operators, the pattern may match without it.
+        let is_simple =
+            !self.pattern.contains(['|', '?', '*', '{', '[', ']']) && !self.pattern.contains(r"\\");
+        let requires = |class: &str| is_simple && self.pattern.contains(class);
+        if requires(r"\d+") && !input.chars().any(char::is_numeric) {
+            return Ok(false);
         }
+        Ok(!requires(r"\w+") || input.chars().any(|c| c.is_alphanumeric() || c == '_'))
     }
 
     fn parse(&self, input: &str) -> Result<Value> {
@@ -401,6 +406,16 @@ mod tests {
     }
 
     #[test]
+    fn validators_follow_their_tools() {
+        let mut api = CustomToolsApi::new();
+        api.register_tool(CustomTool::new("n", "Number").with_regex_grammar(r"\d+", None))
+            .unwrap();
+        assert!(!api.clone().validate_input("n", "abc").unwrap());
+        api.register_tool(CustomTool::new("n", "Anything")).unwrap();
+        assert!(api.validate_input("n", "abc").unwrap());
+    }
+
+    #[test]
     fn test_lark_validator() {
         let validator = LarkValidator::new("start: word+".to_string()).unwrap();
         assert_eq!(validator.grammar_type(), "lark");
@@ -415,6 +430,11 @@ mod tests {
         let validator = RegexValidator::new("\\d+".to_string(), None).unwrap();
         assert_eq!(validator.grammar_type(), "regex");
         assert!(validator.validate("123").unwrap());
+        assert!(!validator.validate("abc").unwrap());
+        for pattern in [r"[a-z]+|\d+", r"[a-z]+(\d+)?", r"\\d+"] {
+            let validator = RegexValidator::new(pattern.to_string(), None).unwrap();
+            assert!(validator.validate("abc").unwrap(), "{pattern}");
+        }
 
         let parsed = validator.parse("123").unwrap();
         assert_eq!(parsed["grammar_type"], "regex");

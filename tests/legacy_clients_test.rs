@@ -11,8 +11,10 @@ use openai_rust_sdk::api::streaming::{FunctionStreamEvent, StreamingApi};
 use openai_rust_sdk::client::{ChatBuilder, OpenAIClient};
 use openai_rust_sdk::error::OpenAIError;
 use openai_rust_sdk::models::functions::{CustomTool, FunctionTool, Tool, ToolChoice};
-use openai_rust_sdk::models::gpt5::{ReasoningConfig, TextConfig, Verbosity};
-use openai_rust_sdk::models::responses::{Message, ResponseRequest};
+use openai_rust_sdk::models::gpt5::{
+    ReasoningConfig, ReasoningContext, ReasoningMode, ReasoningSummary, TextConfig, Verbosity,
+};
+use openai_rust_sdk::models::responses::{Message, ResponseInput, ResponseRequest};
 use openai_rust_sdk::models::responses_v2::{
     CreateResponseRequest, ResponseCreateOptions, ResponseObject,
 };
@@ -615,4 +617,49 @@ async fn collected_text_is_complete_or_an_error() {
         .await
         .unwrap_err();
     assert!(error.contains("plain JSON"), "{error}");
+}
+
+#[test]
+fn reasoning_settings_reach_chat_completions_or_are_refused() {
+    let client = OpenAIClient::new("test-key").unwrap();
+    let payload = |model: &str, reasoning: ReasoningConfig| {
+        let mut request = ResponseRequest::new_text(model, "Hi");
+        request.reasoning = Some(reasoning);
+        client.responses().to_openai_format(&request)
+    };
+    for model in ["gpt-5.1", "ft:o4-mini-2025-04-16:org::id", "a-later-model"] {
+        let sent = payload(model, ReasoningConfig::high()).unwrap();
+        assert_eq!(sent["reasoning_effort"], "high", "{model}");
+    }
+    for (name, reasoning) in [
+        (
+            "summary",
+            ReasoningConfig::high().with_summary(ReasoningSummary::Detailed),
+        ),
+        (
+            "mode",
+            ReasoningConfig::high().with_mode(ReasoningMode::Pro),
+        ),
+        (
+            "context",
+            ReasoningConfig::high().with_context(ReasoningContext::AllTurns),
+        ),
+    ] {
+        let error = payload("gpt-5.1", reasoning).unwrap_err().to_string();
+        assert!(error.contains(&format!("reasoning.{name}")), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn a_json_response_is_an_object() {
+    for (content, expected) in [("{\"a\":1}", Some(json!({"a": 1}))), ("[1]", None)] {
+        let server = MockServer::start_async().await;
+        let reply = completion(json!({"role": "assistant", "content": content}), "stop");
+        let _mock = answer(&server, CHAT, reply).await;
+        let result = client(&server)
+            .responses()
+            .create_json_response("gpt-4.1", ResponseInput::Text("Hi".into()))
+            .await;
+        assert_eq!(result.ok(), expected, "{content}");
+    }
 }

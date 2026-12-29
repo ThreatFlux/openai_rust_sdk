@@ -64,12 +64,14 @@
 //!             println!("Run completed successfully!");
 //!             break;
 //!         }
-//!         openai_rust_sdk::models::runs::RunStatus::Failed => {
-//!             println!("Run failed: {:?}", run.last_error);
-//!             break;
+//!         openai_rust_sdk::models::runs::RunStatus::Queued
+//!         | openai_rust_sdk::models::runs::RunStatus::InProgress
+//!         | openai_rust_sdk::models::runs::RunStatus::Cancelling => {
+//!             tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
 //!         }
 //!         _ => {
-//!             tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+//!             println!("Run ended as {:?}: {:?}", run.status, run.last_error);
+//!             break;
 //!         }
 //!     }
 //! }
@@ -419,7 +421,7 @@ impl RunsApi {
         };
 
         self.http_client
-            .get_with_query(&endpoint, &query_params)
+            .get_with_query_and_beta(&endpoint, &query_params)
             .await
     }
 
@@ -454,10 +456,13 @@ impl RunsApi {
             run_id.as_ref(),
             step_id.as_ref(),
         );
-        self.http_client.get(&endpoint).await
+        self.http_client.get_with_beta(&endpoint).await
     }
 
     /// Submit tool outputs with streaming
+    ///
+    /// The API answers with an event stream, which this method can't read, so it fails.
+    /// Use the method without `_stream`.
     ///
     /// # Arguments
     ///
@@ -503,6 +508,9 @@ impl RunsApi {
 
     /// Create a run with streaming
     ///
+    /// The API answers with an event stream, which this method can't read, so it fails.
+    /// Use the method without `_stream`.
+    ///
     /// # Arguments
     ///
     /// * `thread_id` - The ID of the thread to run
@@ -540,6 +548,9 @@ impl RunsApi {
     }
 
     /// Create a thread and run with streaming
+    ///
+    /// The API answers with an event stream, which this method can't read, so it fails.
+    /// Use the method without `_stream`.
     ///
     /// # Arguments
     ///

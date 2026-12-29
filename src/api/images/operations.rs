@@ -138,6 +138,11 @@ impl ImagesApi {
     /// Generate images and save to files.
     ///
     /// Uses GPT Image 2.6 Flare when `model` is `None`.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests and file errors, a reply with an image that isn't inline, as
+    /// base64, is an error. No file is written then.
     pub async fn generate_and_save_images(
         &self,
         prompt: impl Into<String>,
@@ -157,6 +162,13 @@ impl ImagesApi {
         }
 
         let response = self.create_image(&request).await?;
+        let inline: Option<Vec<_>> = response
+            .data
+            .iter()
+            .map(|image| image.b64_json.as_deref())
+            .collect();
+        let images = inline
+            .ok_or_else(|| OpenAIError::parsing("The reply has an image without base64 data"))?;
         let output_dir = output_dir.as_ref();
 
         // Create output directory if it doesn't exist
@@ -166,20 +178,15 @@ impl ImagesApi {
 
         let mut saved_files = Vec::new();
 
-        for (i, image_data) in response.data.iter().enumerate() {
-            if let Some(b64_data) = &image_data.b64_json {
-                let filename = format!("generated_image_{}.png", i + 1);
-                let file_path = output_dir.join(&filename);
+        for (i, b64_data) in images.into_iter().enumerate() {
+            use base64::{Engine as _, engine::general_purpose};
 
-                use base64::{Engine as _, engine::general_purpose};
-                let decoded_data = general_purpose::STANDARD.decode(b64_data).map_err(|e| {
-                    OpenAIError::ParseError(format!("Failed to decode base64: {e}"))
-                })?;
-
-                crate::helpers::write_bytes(&file_path, &decoded_data).await?;
-
-                saved_files.push(file_path.to_string_lossy().to_string());
-            }
+            let file_path = output_dir.join(format!("generated_image_{}.png", i + 1));
+            let decoded_data = general_purpose::STANDARD
+                .decode(b64_data)
+                .map_err(|e| OpenAIError::ParseError(format!("Failed to decode base64: {e}")))?;
+            crate::helpers::write_bytes(&file_path, &decoded_data).await?;
+            saved_files.push(file_path.to_string_lossy().to_string());
         }
 
         Ok(saved_files)

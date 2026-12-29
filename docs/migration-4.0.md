@@ -115,6 +115,11 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `ResponseOutput` and `StreamDelta` have a `refusal`.
 - `ResponseObject::output_text` holds only the assistant's messages, not reasoning.
 - Stored prompt templates ended on November 30, 2026. Keep prompts in your code.
+- `FunctionResponseResult` has a `refusal`.
+- Chat Completions requests with `reasoning.mode`, `summary`, `context` or
+  `experimental` are errors, because only `/v1/responses` has these settings.
+- `FunctionsApi::validate_function_call` returns an error for custom tool input that
+  fails the tool's grammar.
 
 ## Conversations, containers and skills
 
@@ -146,6 +151,7 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 
 - `ImageResponse`, `ImageData` and `AudioTranscriptionResponse` have new fields.
 - `recommend_settings` returns current quality levels and sizes.
+- `generate_and_save_images` returns an error when an image isn't inline.
 - Cost helpers are deprecated, because the crate can't keep prices current.
   They return NaN for models without a known price.
 

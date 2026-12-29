@@ -119,19 +119,13 @@ impl ListModelsResponse {
         for model in &self.data {
             let family = model.family();
 
-            match latest.get(&family) {
-                Some(current_latest) => {
-                    // Prefer non-deprecated models and newer creation dates
-                    if !model.is_deprecated()
-                        && (current_latest.is_deprecated()
-                            || model.created > current_latest.created)
-                    {
-                        latest.insert(family, model);
-                    }
-                }
-                None => {
-                    latest.insert(family, model);
-                }
+            // Prefer non-deprecated models, then newer creation dates
+            let rank = |model: &Model| (!model.is_deprecated(), model.created);
+            if latest
+                .get(&family)
+                .is_none_or(|current| rank(model) > rank(current))
+            {
+                latest.insert(family, model);
             }
         }
 

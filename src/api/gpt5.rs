@@ -9,7 +9,7 @@ use crate::{
     api::{
         base::HttpClient,
         common::ApiClientConstructors,
-        legacy_responses::{ensure_answered, reject_streaming, to_modern_request},
+        legacy_responses::{reject_streaming, to_modern_request, to_result},
         responses_v2::ResponsesApiV2,
     },
     error::{OpenAIError, Result},
@@ -17,7 +17,6 @@ use crate::{
         functions::{Tool, ToolChoice},
         gpt5::{ReasoningConfig, ReasoningEffort, TextConfig, Verbosity, models},
         responses::{ResponseInput, ResponseRequest, ResponseResult},
-        responses_v2::to_legacy_response,
     },
 };
 
@@ -53,7 +52,8 @@ impl GPT5Api {
     /// Send a request built with [`GPT5RequestBuilder`], or by hand.
     ///
     /// The GPT-6 family does not accept `minimal` reasoning effort. OpenAI's
-    /// migration guide replaces it with `low`, and so does this method.
+    /// migration guide replaces it with `low`, and so does this method, for GPT-5.1 and
+    /// later too.
     ///
     /// The choice's `finish_reason` is `stop`, `tool_calls`, `length` when the answer was cut
     /// off at the token limit, or `content_filter`. Other reasons of an incomplete response
@@ -70,8 +70,7 @@ impl GPT5Api {
             .responses_api
             .create_response(&to_modern_request(request))
             .await?;
-        ensure_answered(&response)?;
-        Ok(to_legacy_response(&response))
+        to_result(request, &response)
     }
 
     /// Create a response with minimal reasoning for fastest time-to-first-token

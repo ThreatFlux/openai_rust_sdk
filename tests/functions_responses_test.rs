@@ -10,7 +10,7 @@ use openai_rust_sdk::api::gpt5::GPT5Api;
 use openai_rust_sdk::client::OpenAIClient;
 use openai_rust_sdk::error::OpenAIError;
 use openai_rust_sdk::models::functions::{
-    CustomTool, FunctionCallOutput, FunctionTool, Tool, ToolChoice,
+    CustomTool, FunctionCall, FunctionCallOutput, FunctionTool, Tool, ToolChoice,
 };
 use openai_rust_sdk::models::gpt5::{ReasoningConfig, ReasoningEffort};
 use openai_rust_sdk::models::responses::{Message, ResponseRequest};
@@ -762,4 +762,98 @@ async fn custom_tools_keep_their_input_in_chat_completions() {
     assert_eq!(result.content.as_deref(), Some("One"));
     first.assert_async().await;
     second.assert_async().await;
+}
+
+#[tokio::test]
+async fn structured_output_is_parsed_and_checked() {
+    let choice = |answer: &str| response("resp_1", "completed", json!([text_item(answer)]));
+    let schema = json!({"type": "object", "properties": {"a": {"type": "integer"}},
+        "required": ["a"]});
+    let request =
+        ResponseRequest::new_text("gpt-6-luna", "Hi").with_strict_json_schema("answer", schema);
+    for (answer, data, valid) in [
+        ("{\"a\":1}", Some(json!({"a": 1})), true),
+        ("{}", Some(json!({})), false),
+        ("{\"a\":", None, false),
+    ] {
+        let server = MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(POST).path(RESPONSES);
+                then.status(200).json_body(choice(answer));
+            })
+            .await;
+        let client = OpenAIClient::with_base_url("test-key", server.base_url()).unwrap();
+        let api = GPT5Api::new_with_base_url("test-key".into(), server.base_url()).unwrap();
+        for result in [
+            client.create_response(&request).await.unwrap(),
+            api.create_response(&request).await.unwrap(),
+        ] {
+            assert_eq!(result.structured_data(), data.as_ref(), "{answer}");
+            assert_eq!(result.has_valid_structured_data(), valid, "{answer}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_not_an_empty_answer() {
+    let refused = json!({"type": "message", "id": "msg_1", "role": "assistant",
+        "status": "completed", "content": [{"type": "refusal", "refusal": "No way"}]});
+    let server = MockServer::start_async().await;
+    for (path, reply) in [
+        (
+            CHAT,
+            completion(json!({"role": "assistant", "content": null, "refusal": "No way"})),
+        ),
+        (RESPONSES, response("resp_1", "completed", json!([refused]))),
+    ] {
+        server
+            .mock_async(|when, then| {
+                when.method(POST).path(path);
+                then.status(200).json_body(reply);
+            })
+            .await;
+    }
+    let config = FunctionConfig::new().with_tools(vec![weather()]);
+    for model in ["gpt-4.1", "gpt-6-luna"] {
+        let request = ResponseRequest::new_text(model, "Weather?");
+        let result = functions(&server)
+            .create_function_response(&request, &config)
+            .await
+            .unwrap();
+        assert_eq!(result.content, None, "{model}");
+        assert_eq!(result.refusal.as_deref(), Some("No way"), "{model}");
+    }
+}
+
+#[tokio::test]
+async fn minimal_effort_becomes_low_where_the_model_has_no_minimal() {
+    let server = MockServer::start_async().await;
+    let api = GPT5Api::new_with_base_url("test-key".into(), server.base_url()).unwrap();
+    for (model, effort) in [("gpt-5-mini", "minimal"), ("gpt-5.6-sol", "low")] {
+        let mock = expect(
+            &server,
+            RESPONSES,
+            json!({"model": model, "input": "x", "stream": false,
+                "reasoning": {"effort": effort}, "text": {"verbosity": "low"}}),
+            response("resp_1", "completed", json!([text_item("y")])),
+        )
+        .await;
+        api.create_minimal_response(model, "x").await.unwrap();
+        mock.assert_async().await;
+    }
+}
+
+#[test]
+fn custom_tool_input_that_fails_its_grammar_is_an_error() {
+    let mut api = FunctionsApi::new("test-key").unwrap();
+    let tool = CustomTool::new("number", "A number").with_regex_grammar(r"\d+", None);
+    api.register_custom_tool(tool.clone()).unwrap();
+    let tools = [Tool::custom(tool)];
+    let check = |input: &str| {
+        let call = FunctionCall::new("call_1", "number", input);
+        api.clone().validate_function_call(&call, &tools)
+    };
+    assert!(check("12").is_ok());
+    assert!(check("abc").is_err());
 }

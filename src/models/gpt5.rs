@@ -1,5 +1,6 @@
 //! Model constants and reasoning configuration for the GPT-5 and GPT-6 families
 
+use crate::models::models::classification::base_model;
 use crate::models::shapes::setters;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
@@ -460,13 +461,19 @@ impl GPT5ModelSelector {
 
 /// Whether a model name belongs to the GPT-6 family.
 pub(crate) fn is_gpt6_model(model: &str) -> bool {
-    model.trim_start().starts_with("gpt-6")
+    base_model(model.trim_start()).starts_with("gpt-6")
+}
+
+/// The minor version of a GPT-5 model such as `gpt-5.4-nano`, or `None` for `gpt-5` itself.
+pub(crate) fn gpt5_minor_version(model: &str) -> Option<u32> {
+    let version = base_model(model.trim_start()).strip_prefix("gpt-5.")?;
+    version.split('-').next()?.parse().ok()
 }
 
 /// Whether a model reasons before it answers, so that Chat Completions rejects
 /// `max_tokens` and sampling controls for it.
 pub(crate) fn is_reasoning_model(model: &str) -> bool {
-    let model = model.trim_start();
+    let model = base_model(model.trim_start());
     is_gpt6_model(model)
         || model.starts_with("gpt-5")
         || ["o1", "o3", "o4"]
@@ -559,6 +566,7 @@ mod tests {
     fn reasoning_models_are_recognized() {
         for model in [
             "gpt-6-luna",
+            "ft:o4-mini-2025-04-16:org::id",
             "gpt-6.3-astra",
             "gpt-5.6-sol",
             "o3",

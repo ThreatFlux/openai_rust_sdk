@@ -3,7 +3,7 @@
 //! Utility functions and helpers for working with models.
 
 use crate::models::models::shutdowns::without_snapshot_date;
-use crate::models::models::{Model, ModelCapabilities};
+use crate::models::models::{Model, ModelCapabilities, ModelFamily};
 use std::cmp::Ordering;
 
 /// Utility functions for working with models
@@ -65,8 +65,12 @@ impl ModelUtils {
     /// ```
     #[must_use]
     pub fn are_same_family(model_id_1: &str, model_id_2: &str) -> bool {
-        ModelCapabilities::classify_family(model_id_1)
-            == ModelCapabilities::classify_family(model_id_2)
+        let family = ModelCapabilities::classify_family(model_id_1);
+        if family == ModelFamily::Unknown {
+            // Two models that the crate doesn't know have nothing else in common.
+            return without_snapshot_date(model_id_1) == without_snapshot_date(model_id_2);
+        }
+        family == ModelCapabilities::classify_family(model_id_2)
     }
 
     /// Get the newest model from a list by creation timestamp

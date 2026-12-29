@@ -96,7 +96,7 @@ pub struct ResponseRequest {
     /// Enhanced tools support (web search, file search, MCP, etc.)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enhanced_tools: Option<Vec<crate::models::tools::EnhancedTool>>,
-    /// Enhanced tool choice configuration
+    /// Enhanced tool choice configuration. `tool_choice` wins if both are set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enhanced_tool_choice: Option<crate::models::tools::EnhancedToolChoice>,
     /// Whether to allow parallel function calls
