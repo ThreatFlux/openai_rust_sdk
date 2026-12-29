@@ -192,7 +192,7 @@ mod tests {
             flagged: true,
             categories,
             category_scores: scores,
-            category_applied_input_types: Default::default(),
+            category_applied_input_types: std::collections::BTreeMap::default(),
         };
 
         assert!(result.has_hate_violations());
@@ -232,7 +232,7 @@ mod tests {
                 flagged,
                 categories: categories_creator(),
                 category_scores: scores.clone(),
-                category_applied_input_types: Default::default(),
+                category_applied_input_types: std::collections::BTreeMap::default(),
             };
 
             let violations = result.violated_categories();

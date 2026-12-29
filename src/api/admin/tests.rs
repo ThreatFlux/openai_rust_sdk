@@ -274,5 +274,5 @@ fn test_paginated_list_types() {
 
     let proj_list: ProjectList =
         serde_json::from_str(r#"{"object": "list", "data": [], "has_more": false}"#).unwrap();
-    assert!(proj_list.data.is_empty());
+    assert_eq!(proj_list.data.len(), 0);
 }

@@ -1,16 +1,25 @@
 //! # Live API
 //!
 //! Client for GPT-Live voice sessions: create and fork WebRTC sessions, place and
-//! control phone calls over SIP, and download recordings. The events of a running
-//! session are in [`models::live`](crate::models::live).
+//! control phone calls over SIP, download recordings, and hold a session over a
+//! WebSocket. The events of a running session are in
+//! [`models::live`](crate::models::live).
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
-use crate::api::rest::Rest;
+use crate::api::rest::{self, Rest};
+use crate::api::websocket::{EventConnection, WebSocketConnection};
 use crate::error::Result;
-use crate::models::live::{LiveForkConfig, LiveSessionConfig, LiveSessionCreated, LiveTransport};
+use crate::models::live::{
+    LiveClientEvent, LiveForkConfig, LiveServerEvent, LiveSessionConfig, LiveSessionCreated,
+    LiveTransport,
+};
 use reqwest::Method;
+use reqwest::header::HeaderMap;
 use serde_json::{Value, json};
+
+/// A Live session held over a WebSocket
+pub type LiveConnection = EventConnection<LiveClientEvent, LiveServerEvent>;
 
 /// Live API client
 #[derive(Clone)]
@@ -33,15 +42,61 @@ impl LiveApi {
     /// For WebRTC the reply holds the SDP answer for the browser. For a phone call it
     /// arrives before the other side picks up.
     ///
-    /// Place phone calls with a client that doesn't retry, which is the default. After
-    /// a timeout the first call may already be ringing, and a retry places a second one.
+    /// The request is sent once, whatever the client's retry policy is. After a timeout
+    /// the call may already be ringing, and a retry would place a second one.
     pub async fn create_session(
         &self,
         session: &LiveSessionConfig,
         transport: &LiveTransport,
     ) -> Result<LiveSessionCreated> {
         let body = json!({"session": session, "transport": transport});
-        self.rest.post(&["live", "sessions"], &body).await
+        let request = self.rest.request(Method::POST, &["live", "sessions"])?;
+        Ok(request.json(&body)?.without_retries().send().await?.data)
+    }
+
+    /// Start a new session over a WebSocket.
+    ///
+    /// Sends `session.start`. Wait for [`LiveServerEvent::SessionStarted`] before
+    /// sending anything else; an error event in its place means that the start was
+    /// refused. To finish, send [`LiveClientEvent::close`] and read until the session
+    /// closes, which reports the final usage.
+    pub async fn connect(&self, session: LiveSessionConfig) -> Result<LiveConnection> {
+        let mut connection = self.open(&["live", "sessions"]).await?;
+        connection.send(&LiveClientEvent::start(session)).await?;
+        Ok(connection)
+    }
+
+    /// Continue a stored session over a WebSocket. See [`connect`](Self::connect).
+    pub async fn connect_fork(
+        &self,
+        session_id: &str,
+        overrides: LiveForkConfig,
+    ) -> Result<LiveConnection> {
+        let mut connection = self.open(&["live", "sessions", session_id, "fork"]).await?;
+        connection
+            .send(&LiveClientEvent::start_fork(overrides))
+            .await?;
+        Ok(connection)
+    }
+
+    /// Follow and control a running session, such as a phone call, from your server.
+    ///
+    /// The server repeats the last seconds of events, so skip an `event_id` that you
+    /// have already handled.
+    pub async fn attach(&self, session_id: &str) -> Result<LiveConnection> {
+        self.open(&["live", "sessions", session_id, "attach"]).await
+    }
+
+    /// Open a WebSocket
+    async fn open(&self, segments: &[&str]) -> Result<LiveConnection> {
+        WebSocketConnection::connect(
+            self.rest.http_client(),
+            &rest::path(segments)?,
+            &[],
+            HeaderMap::new(),
+        )
+        .await
+        .map(Into::into)
     }
 
     /// Continue a stored session as a new WebRTC session.

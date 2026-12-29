@@ -440,3 +440,88 @@ fn session_settings_have_the_documented_shape() {
         DecisionKind::Predicate
     ));
 }
+
+#[path = "support/ws.rs"]
+mod ws;
+
+fn live(url: String) -> LiveApi {
+    LiveApi::new_with_base_url("test-key".to_string(), url).unwrap()
+}
+
+#[tokio::test]
+async fn sessions_run_over_a_websocket() {
+    let (url, server) = ws::serve(|mut peer| async move {
+        let start = peer.receive().await;
+        peer.send(json!({"type": "error", "event_id": "event_1", "error": {
+            "type": "invalid_request_error", "code": null, "message": "no", "param": null
+        }}))
+        .await;
+        (peer.uri, peer.headers["authorization"].clone(), start)
+    })
+    .await;
+
+    let mut session = live(url)
+        .connect(LiveSessionConfig::new("gpt-live-1.2"))
+        .await
+        .unwrap();
+    let event = session.next().await.unwrap().unwrap();
+    assert!(matches!(event, LiveServerEvent::Error(_)), "{event:?}");
+
+    let (uri, authorization, start) = server.await.unwrap();
+    assert_eq!(uri, "/v1/live/sessions");
+    assert_eq!(authorization, "Bearer test-key");
+    assert_eq!(start["type"], "session.start");
+    assert_eq!(start["session"]["model"], "gpt-live-1.2");
+}
+
+#[tokio::test]
+async fn forks_and_running_sessions_have_their_own_sockets() {
+    let (url, server) = ws::serve(|mut peer| async move {
+        let start = peer.receive().await;
+        (peer.uri, start["type"].clone())
+    })
+    .await;
+    let session = live(url)
+        .connect_fork("live_1", LiveForkConfig::default())
+        .await
+        .unwrap();
+    let (uri, first) = server.await.unwrap();
+    assert_eq!(uri, "/v1/live/sessions/live_1/fork");
+    assert_eq!(first, "session.start");
+    drop(session);
+
+    let (url, server) = ws::serve(|mut peer| async move {
+        peer.send(json!({"type": "session.future", "event_id": "event_2"}))
+            .await;
+        peer.uri
+    })
+    .await;
+    let mut session = live(url).attach("live_1").await.unwrap();
+    let event = session.next().await.unwrap().unwrap();
+    assert!(matches!(event, LiveServerEvent::Other(_)), "{event:?}");
+    assert_eq!(server.await.unwrap(), "/v1/live/sessions/live_1/attach");
+}
+
+#[tokio::test]
+async fn a_phone_call_is_never_placed_twice() {
+    use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(POST).path("/v1/live/sessions");
+        then.status(503);
+    });
+    let http = HttpClient::builder("test-key")
+        .base_url(server.base_url())
+        .retry(RetryPolicy::with_max_retries(3))
+        .build()
+        .unwrap();
+    let error = LiveApi::from_http_client(http)
+        .create_session(
+            &LiveSessionConfig::new("gpt-live-1.2"),
+            &LiveTransport::webrtc("v=0"),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, OpenAIError::ApiError { status: 503, .. }));
+    mock.assert_calls(1);
+}

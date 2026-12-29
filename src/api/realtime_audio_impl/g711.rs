@@ -150,6 +150,6 @@ mod tests {
         assert_eq!(to_8khz(&[5; 480], 24_000), [5; 160]);
         assert_eq!(to_8khz(&[5; 882], 44_100), [5; 160]);
         assert_eq!(to_8khz(&[1, 2], 8000), [1, 2]);
-        assert!(to_8khz(&[], 48_000).is_empty());
+        assert_eq!(to_8khz(&[], 48_000), Vec::<i16>::new());
     }
 }

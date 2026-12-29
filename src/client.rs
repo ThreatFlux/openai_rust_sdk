@@ -1,4 +1,5 @@
 use crate::api::functions::{FunctionConfig, FunctionResponseResult, FunctionsApi};
+use crate::api::legacy_responses::{ensure_answered, reject_streaming, to_modern_request};
 use crate::api::responses_v2::{
     DeleteResponseAck, ListResponsesParams as ResponsesListParams, ResponseInputItemList,
     ResponseList, ResponsesApiV2, ResponsesEventStream,
@@ -15,7 +16,7 @@ use crate::models::responses::{
     Message, MessageRole, ResponseInput, ResponseRequest, ResponseResult,
 };
 use crate::models::responses_v2::{
-    CreateResponseRequest, Instructions, ResponseObject, from_legacy_request, to_legacy_response,
+    CreateResponseRequest, Instructions, ResponseObject, to_legacy_response,
 };
 
 /// Main `OpenAI` client that provides access to all APIs
@@ -106,11 +107,12 @@ impl OpenAIClient {
 
     /// Create a response using the responses API
     pub async fn create_response(&self, request: &ResponseRequest) -> Result<ResponseResult> {
-        let modern_request = from_legacy_request(request);
+        reject_streaming(request, "OpenAIClient::stream_response_v2")?;
         let response = self
             .responses_api_v2
-            .create_response(&modern_request)
+            .create_response(&to_modern_request(request))
             .await?;
+        ensure_answered(&response)?;
         Ok(to_legacy_response(&response))
     }
 
@@ -236,12 +238,7 @@ impl OpenAIClient {
             legacy_request = legacy_request.with_instructions(instr);
         }
 
-        let modern_request = from_legacy_request(&legacy_request);
-        let response = self
-            .responses_api_v2
-            .create_response(&modern_request)
-            .await?;
-        Ok(to_legacy_response(&response))
+        self.create_response(&legacy_request).await
     }
 
     /// Get access to the responses API

@@ -159,6 +159,14 @@ impl LiveServerEvent {
     }
 }
 
+impl TryFrom<serde_json::Value> for LiveServerEvent {
+    type Error = crate::error::OpenAIError;
+
+    fn try_from(event: serde_json::Value) -> Result<Self> {
+        Ok(serde_json::from_value(event)?)
+    }
+}
+
 /// A full view of the session.
 #[derive(Debug, Clone, Ser, De)]
 pub struct LiveSessionEvent {
@@ -562,6 +570,8 @@ pub struct LiveError {
     #[serde(rename = "type")]
     pub kind: String,
     /// A machine-readable code identifying the Live error, such as `unknown_parameter`.
+    /// Empty when the server gives none.
+    #[serde(default, deserialize_with = "crate::models::wire::null_as_default")]
     pub code: String,
     /// A human-readable explanation of the Live error.
     pub message: String,

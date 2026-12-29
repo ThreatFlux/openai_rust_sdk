@@ -19,6 +19,10 @@ pub type TokenProvider = Arc<dyn Fn() -> Result<String> + Send + Sync>;
 /// `retry-after-ms` header sets the wait; without one the wait doubles from
 /// `initial_delay` up to `max_delay`, with jitter.
 ///
+/// A timed out request may have reached the server, so a retry can repeat its effect.
+/// [`ApiRequest::without_retries`](super::ApiRequest::without_retries) switches retries
+/// off for one request.
+///
 /// Requests whose body can't be replayed, such as streamed uploads, are sent once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetryPolicy {
@@ -276,7 +280,7 @@ impl HttpClient {
     /// Returns [`OpenAIError::Timeout`] when the configured timeout runs out,
     /// and [`OpenAIError::Request`] for other transport failures.
     pub async fn send(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
-        self.send_with(request, false).await
+        self.send_with(request, false, true).await
     }
 
     /// Whether requests go through a `reqwest::Client` that the caller supplied
@@ -289,20 +293,21 @@ impl HttpClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
-        self.send_with(request, true).await
+        self.send_with(request, true, true).await
     }
 
     /// Send a request, retrying as the policy allows
-    async fn send_with(
+    pub(super) async fn send_with(
         &self,
         request: reqwest::RequestBuilder,
         streaming: bool,
+        retry: bool,
     ) -> Result<reqwest::Response> {
         let policy = &self.options().retry;
         let mut next = request;
         let mut attempt = 0;
         loop {
-            let replay = if attempt < policy.max_retries {
+            let replay = if retry && attempt < policy.max_retries {
                 next.try_clone()
             } else {
                 None

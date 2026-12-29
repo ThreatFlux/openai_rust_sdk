@@ -47,6 +47,8 @@ pub struct ApiRequest<'a> {
     query: Vec<(String, String)>,
     /// Extra headers
     headers: HeaderMap,
+    /// Whether the client's retry policy applies
+    retry: bool,
     /// JSON body
     body: Option<serde_json::Value>,
 }
@@ -82,6 +84,14 @@ impl ApiRequest<'_> {
         Ok(self)
     }
 
+    /// Send this request once, whatever the client's retry policy is.
+    ///
+    /// Use it where a repeated request does harm, such as placing a phone call.
+    pub const fn without_retries(mut self) -> Self {
+        self.retry = false;
+        self
+    }
+
     /// Turn the parts into a `reqwest` request
     fn build(self) -> Result<reqwest::RequestBuilder> {
         let url = self.client.build_url(&self.path, &self.query);
@@ -108,7 +118,8 @@ impl ApiRequest<'_> {
     /// status, or the reply doesn't match `T`.
     pub async fn send<T: DeserializeOwned>(self) -> Result<ApiResponse<T>> {
         let client = self.client;
-        let response = client.send(self.build()?).await?;
+        let retry = self.retry;
+        let response = client.send_with(self.build()?, false, retry).await?;
         let status = response.status();
         let headers = response.headers().clone();
         let data = client.handle_response(response).await?;
@@ -126,7 +137,8 @@ impl ApiRequest<'_> {
     /// Returns an error if the request fails or the API answers with an error status.
     pub async fn send_raw(self) -> Result<reqwest::Response> {
         let client = self.client;
-        let response = client.send_streaming(self.build()?).await?;
+        let retry = self.retry;
+        let response = client.send_with(self.build()?, true, retry).await?;
         let status = response.status();
         if status.is_success() {
             Ok(response)
@@ -158,6 +170,7 @@ impl HttpClient {
             path: path.into(),
             query: Vec::new(),
             headers: HeaderMap::new(),
+            retry: true,
             body: None,
         }
     }

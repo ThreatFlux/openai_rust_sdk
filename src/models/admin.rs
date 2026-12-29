@@ -715,7 +715,7 @@ mod tests {
         }"#;
         let list: AuditLogList = serde_json::from_str(json).unwrap();
         assert_eq!(list.object, "list");
-        assert!(list.data.is_empty());
+        assert_eq!(list.data.len(), 0);
         assert!(!list.has_more);
     }
 

@@ -82,6 +82,11 @@ impl Rest {
         Self { http, beta }
     }
 
+    /// The client behind this API group
+    pub const fn http_client(&self) -> &HttpClient {
+        &self.http
+    }
+
     /// Start a request to a path below `/v1`
     pub fn request(&self, method: Method, segments: &[&str]) -> Result<ApiRequest<'_>> {
         let request = self.http.request(method, path(segments)?);

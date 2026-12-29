@@ -1,7 +1,6 @@
 //! Typed server-sent event streams
 
 use crate::error::{OpenAIError, Result};
-use eventsource_stream::Eventsource;
 use futures::StreamExt;
 use serde_json::Value;
 use std::pin::Pin;
@@ -29,19 +28,7 @@ where
             "the API answered with plain JSON; the model may not support streaming",
         ));
     }
-    let stream = response
-        .bytes_stream()
-        .eventsource()
-        .take_while(|event| {
-            futures::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
-        })
-        .filter_map(|event| {
-            futures::future::ready(match event {
-                Ok(event) if event.event == "ping" => None,
-                Ok(event) => Some(decode_event(&event.data)),
-                Err(error) => Some(Err(OpenAIError::streaming(error.to_string()))),
-            })
-        });
+    let stream = crate::api::rest::events(response).map(|event| decode_event(&event?.data));
     Ok(Box::pin(stream))
 }
 
