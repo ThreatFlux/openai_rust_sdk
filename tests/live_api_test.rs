@@ -531,3 +531,16 @@ async fn sessions_and_transfers_are_never_repeated() {
     assert!(api.refer_session("live_1", "tel:+1").await.is_err());
     mock.assert_calls(3);
 }
+
+#[test]
+fn mcp_credentials_stay_out_of_debug_output() {
+    let headers = [("X-Api-Key".to_string(), "hidden".into())].into();
+    let tool = LiveMcpTool::new()
+        .with_authorization("hidden")
+        .with_headers(headers);
+    assert_eq!(
+        serde_json::to_value(&tool).unwrap(),
+        json!({"authorization": "hidden", "headers": {"X-Api-Key": "hidden"}})
+    );
+    assert!(!format!("{tool:?}").contains("hidden"));
+}

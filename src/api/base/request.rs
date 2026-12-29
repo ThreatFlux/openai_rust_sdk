@@ -34,7 +34,6 @@ impl<T> ApiResponse<T> {
 /// A request to one API path, made by [`HttpClient::request`].
 ///
 /// Use it for endpoints without a typed client, or to read response headers.
-#[derive(Debug)]
 #[must_use = "a request does nothing until it is sent"]
 pub struct ApiRequest<'a> {
     /// Client that sends the request
@@ -51,6 +50,17 @@ pub struct ApiRequest<'a> {
     retry: bool,
     /// JSON body
     body: Option<serde_json::Value>,
+}
+
+impl std::fmt::Debug for ApiRequest<'_> {
+    /// Leaves out header values and the body, which can hold credentials
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApiRequest")
+            .field("method", &self.method)
+            .field("path", &self.path)
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
 }
 
 impl ApiRequest<'_> {

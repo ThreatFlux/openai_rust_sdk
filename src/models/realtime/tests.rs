@@ -521,3 +521,31 @@ fn translation_events_match_the_published_shape() {
         ));
     }
 }
+
+#[test]
+fn a_failed_transcription_needs_no_message() {
+    let event = json!({"type": "conversation.item.input_audio_transcription.failed",
+        "event_id": "e", "item_id": "i", "content_index": 0,
+        "error": {"type": "transcription_error", "code": "audio_unintelligible"}});
+    let RealtimeServerEvent::InputAudioTranscriptionFailed(event) =
+        RealtimeServerEvent::try_from(event).unwrap()
+    else {
+        panic!("another event");
+    };
+    assert_eq!(
+        event.error.to_string(),
+        "transcription_error (audio_unintelligible)"
+    );
+}
+
+#[test]
+fn client_secrets_stay_out_of_debug_output() {
+    let secret = json!({"value": "ek_hidden", "expires_at": 1, "session": {"type": "realtime"}});
+    let secret: RealtimeClientSecretResponse = round_trip(&secret);
+    let older = json!({"client_secret": {"value": "ek_hidden", "expires_at": 1}});
+    let session: RealtimeSessionResponse = round_trip(&older);
+    let transcription: RealtimeTranscriptionSessionResponse = round_trip(&older);
+    let debug = format!("{secret:?} {session:?} {transcription:?}");
+    assert!(!debug.contains("hidden"), "{debug}");
+    assert!(debug.contains("expires_at: 1"), "{debug}");
+}

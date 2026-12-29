@@ -11,6 +11,7 @@ use crate::models::shapes::Change;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::fmt;
 
 /// Expiration configuration for an ephemeral Realtime client secret.
 #[derive(Debug, Clone, PartialEq, Eq, Ser, De, Default)]
@@ -69,7 +70,7 @@ impl RealtimeClientSecretRequest {
 }
 
 /// Response from the Realtime client-secret endpoint.
-#[derive(Debug, Clone, PartialEq, Ser, De)]
+#[derive(Clone, PartialEq, Ser, De)]
 pub struct RealtimeClientSecretResponse {
     /// Ephemeral client secret value.
     pub value: String,
@@ -77,6 +78,16 @@ pub struct RealtimeClientSecretResponse {
     pub expires_at: u64,
     /// Session configuration returned by the service.
     pub session: RealtimeSessionInfo,
+}
+
+impl fmt::Debug for RealtimeClientSecretResponse {
+    /// Leaves out the secret, so that it doesn't end up in logs
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RealtimeClientSecretResponse")
+            .field("expires_at", &self.expires_at)
+            .field("session", &self.session)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A call created from a WebRTC offer
@@ -111,12 +122,21 @@ pub struct RealtimeTranscriptionSessionRequest {
 }
 
 /// Ephemeral secret returned for a transcription session.
-#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
+#[derive(Clone, PartialEq, Eq, Ser, De)]
 pub struct RealtimeSessionClientSecret {
     /// Ephemeral token.
     pub value: String,
     /// Unix expiration timestamp.
     pub expires_at: u64,
+}
+
+impl fmt::Debug for RealtimeSessionClientSecret {
+    /// Leaves out the secret, so that it doesn't end up in logs
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RealtimeSessionClientSecret")
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Response from the transcription-session endpoint.

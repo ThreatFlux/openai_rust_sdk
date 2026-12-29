@@ -13,7 +13,8 @@ use std::fmt;
 object! {
     /// An error of the API. Most errors leave the session open.
     RealtimeError {
-        /// Description
+        /// Description. Empty if the server gives none, as it may for a failed transcription.
+        #[serde(default, deserialize_with = "crate::models::wire::null_as_default")]
         message: String,
         @optional {
             /// Kind of error, such as `invalid_request_error`
@@ -31,7 +32,11 @@ object! {
 
 impl fmt::Display for RealtimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)?;
+        if self.message.is_empty() {
+            f.write_str(self.error_type.as_deref().unwrap_or("unknown error"))?;
+        } else {
+            f.write_str(&self.message)?;
+        }
         if let Some(code) = &self.code {
             write!(f, " ({code})")?;
         }

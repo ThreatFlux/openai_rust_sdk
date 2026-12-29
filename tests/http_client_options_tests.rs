@@ -231,3 +231,74 @@ fn debug_output_never_shows_the_key() {
     let client = builder.build().unwrap();
     assert!(!format!("{client:?}").contains("top-secret"));
 }
+
+#[tokio::test]
+async fn a_reply_that_stalls_runs_into_the_timeout() {
+    for status in ["200 OK", "500 Internal Server Error"] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+                    let mut request = [0; 4096];
+                    let _ = stream.read(&mut request).await.unwrap();
+                    let head = format!("HTTP/1.1 {status}\r\nContent-Length: 100\r\n\r\n{{");
+                    stream.write_all(head.as_bytes()).await.unwrap();
+                    // The rest never comes.
+                    let _ = stream.read(&mut request).await;
+                });
+            }
+        });
+        let http = HttpClient::builder("test-key")
+            .base_url(url)
+            .timeout(Duration::from_millis(200))
+            .build()
+            .unwrap();
+        let limit = Duration::from_secs(5);
+        let request = http.request(Method::GET, "/v1/thing").send::<Value>();
+        let error = tokio::time::timeout(limit, request)
+            .await
+            .unwrap()
+            .unwrap_err();
+        if status == "200 OK" {
+            assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
+        } else {
+            let status = matches!(error, OpenAIError::ApiError { status: 500, .. });
+            assert!(status, "{error}");
+            // The limit of a streamed request ends with the headers of its reply.
+            let request = http.request(Method::GET, "/v1/thing").send_raw();
+            let error = tokio::time::timeout(limit, request)
+                .await
+                .expect("reading the error hangs")
+                .unwrap_err();
+            let status = matches!(error, OpenAIError::ApiError { status: 500, .. });
+            assert!(status, "{error}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn credentials_stay_out_of_errors_and_debug_output() {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/thing"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"value": "ek_hidden"})))
+        .mount(&server)
+        .await;
+    let http = builder(&server).build().unwrap();
+    let error = http.get::<Vec<u8>>("/v1/thing").await.unwrap_err();
+    assert!(error.to_string().contains(r#"{"value":"***"}"#), "{error}");
+
+    let request = http
+        .request(Method::POST, "/v1/thing")
+        .header(
+            reqwest::header::AUTHORIZATION,
+            reqwest::header::HeaderValue::from_static("Bearer hidden"),
+        )
+        .json(&json!({"password": "hidden"}))
+        .unwrap();
+    let debug = format!("{request:?}");
+    assert!(debug.contains("/v1/thing"), "{debug}");
+    assert!(!debug.contains("hidden"), "{debug}");
+}

@@ -168,7 +168,7 @@ pub struct LiveMcpTool {
     pub authorization: Option<Secret>,
     /// HTTP headers for the MCP server. OpenAI leaves them out of returned session data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub headers: Option<HashMap<String, String>>,
+    pub headers: Option<HashMap<String, Secret>>,
     /// Which tools of the server the session may use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<LiveAllowedTools>,
@@ -208,7 +208,7 @@ setters! {
         with_server_url(server_url: into String);
         with_server_description(server_description: into String);
         with_authorization(authorization: into Secret);
-        with_headers(headers: HashMap<String, String>);
+        with_headers(headers: HashMap<String, Secret>);
         with_allowed_tools(allowed_tools: LiveAllowedTools);
         with_require_approval(require_approval: LiveRequireApproval);
         with_connector_id(connector_id: into String);

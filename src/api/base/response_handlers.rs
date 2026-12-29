@@ -4,6 +4,23 @@ use crate::api::base::client::HttpClient;
 use crate::error::{OpenAIError, Result};
 use serde::de::DeserializeOwned;
 
+/// Mask API keys and ephemeral keys in text that goes into an error
+fn redact(text: &str) -> String {
+    let is_token = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let mut redacted = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(is_token) {
+        let (before, tail) = rest.split_at(start);
+        let (token, after) = tail.split_at(tail.find(|c| !is_token(c)).unwrap_or(tail.len()));
+        redacted.push_str(before);
+        let secret = token.starts_with("sk-") || token.starts_with("ek_");
+        redacted.push_str(if secret { "***" } else { token });
+        rest = after;
+    }
+    redacted.push_str(rest);
+    redacted
+}
+
 impl HttpClient {
     /// Handle error response by extracting text and parsing as API error
     pub(crate) async fn handle_error_response<T>(
@@ -11,10 +28,13 @@ impl HttpClient {
         response: reqwest::Response,
         status: reqwest::StatusCode,
     ) -> Result<T> {
-        let error_text = response
-            .text()
-            .await
-            .unwrap_or_else(|_| "Unknown error".to_string());
+        // The timeout of a streamed request ends with its headers, so it's applied anew.
+        let text = async { response.text().await.ok() };
+        let error_text = match self.options().timeout {
+            Some(limit) => tokio::time::timeout(limit, text).await.ok().flatten(),
+            None => text.await,
+        }
+        .unwrap_or_else(|| "Unknown error".to_string());
 
         // Try to parse as API error response
         serde_json::from_str::<crate::error::ApiErrorResponse>(&error_text).map_or_else(
@@ -36,14 +56,22 @@ impl HttpClient {
         let status = response.status();
 
         if status.is_success() {
-            let text = response.text().await?;
+            let text = response.text().await.map_err(|error| {
+                if error.is_timeout() {
+                    OpenAIError::Timeout("the reply didn't arrive completely in time".to_string())
+                } else {
+                    error.into()
+                }
+            })?;
             let body = if text.trim().is_empty() {
                 "null"
             } else {
                 &text
             };
             serde_json::from_str(body).map_err(|e| {
-                OpenAIError::ParseError(format!("Failed to parse response: {e}. Response: {text}"))
+                OpenAIError::ParseError(redact(&format!(
+                    "Failed to parse response: {e}. Response: {text}"
+                )))
             })
         } else {
             self.handle_error_response(response, status).await
@@ -143,5 +171,19 @@ impl HttpClient {
         } else {
             self.handle_error_response(response, status).await
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redact;
+
+    #[test]
+    fn keys_are_masked_and_the_rest_is_kept() {
+        assert_eq!(
+            redact(r#"{"value":"ek_68af-1_x","key":"sk-proj-1","task":"desk-1 é"}"#),
+            r#"{"value":"***","key":"***","task":"desk-1 é"}"#
+        );
+        assert_eq!(redact(""), "");
     }
 }
