@@ -44,7 +44,7 @@ pub mod responses_v2;
 /// Runs API for assistant execution and run steps management
 pub mod runs;
 /// Server-sent event stream handling
-mod sse;
+pub(crate) mod sse;
 /// Streaming API implementation
 pub mod streaming;
 /// Helper functions for streaming API

@@ -4,6 +4,10 @@
 
 ### Breaking
 
+- Replace the unpatched `eventsource-stream` 0.2.3 (RUSTSEC-2026-0733) with the
+  SDK's own event decoder. `api::streaming::process_stream_event` now takes
+  `SseEvent` and `SseError` from the same module. A stream ends after its first
+  decoding or transport error. This requires the next major release, 4.0.0.
 - Replace public Realtime chrono timestamps with SDK-reexported Jiff 1.0.1
   `Timestamp`. UTC RFC3339 strings, optional nulls and nanosecond instants remain
   supported. Jiff normalizes an RFC3339 leap second (60) to Unix second 59;
@@ -26,8 +30,7 @@
 ### Fixed
 
 - A streamed response that starts with a UTF-8 byte order mark no longer panics.
-  The mark is dropped before the events are read, also when it arrives split
-  over several chunks (RUSTSEC-2026-0733 in `eventsource-stream` 0.2.3).
+  The mark is dropped, also when it arrives split over several chunks.
 - The Windows release archive's `.sha256` file now ends in LF instead of
   CRLF, so `shasum -a 256 -c` and `sha256sum -c` can verify it. Every release
   build now checks its checksum file before uploading it. The v2.0.1 Windows

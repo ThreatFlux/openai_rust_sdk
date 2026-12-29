@@ -1,125 +1,288 @@
-//! Byte order mark handling for server-sent event streams.
+//! Server-sent event decoding.
+//!
+//! Follows the event stream format of the WHATWG HTML standard. Events may be
+//! split anywhere by the transport, including inside a character or line end.
 
-use bytes::Bytes;
-use futures::{Stream, StreamExt, future, stream};
+use futures::{Stream, StreamExt, stream};
+use std::{
+    fmt,
+    str::{self, Utf8Error},
+    time::Duration,
+};
 
-/// The UTF-8 byte order mark
-const BOM: &[u8] = b"\xEF\xBB\xBF";
+/// One event of a server-sent event stream.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SseEvent {
+    /// Event type; `message` when the server names none.
+    pub event: String,
+    /// The `data` lines, joined with line feeds.
+    pub data: String,
+    /// Last event ID the server sent; it stays set for later events.
+    pub id: String,
+    /// Reconnection time sent with this event.
+    pub retry: Option<Duration>,
+}
 
-/// Drop UTF-8 byte order marks at the start of a stream, however the transport
-/// splits them. `eventsource-stream` 0.2.3 cannot take one as its first input.
-pub fn without_leading_bom<E>(
-    source: impl Stream<Item = Result<Bytes, E>>,
-) -> impl Stream<Item = Result<Bytes, E>> {
-    // The bytes held back while they may still turn out to be a mark.
-    let mut start = Some(Vec::new());
-    source
-        .map(Some)
-        .chain(stream::iter([None]))
-        .filter_map(move |item| {
-            let output = match (item, start.take()) {
-                (Some(Ok(chunk)), Some(mut held)) => {
-                    held.extend_from_slice(&chunk);
-                    while held.starts_with(BOM) {
-                        held.drain(..BOM.len());
-                    }
-                    if BOM.starts_with(&held) {
-                        start = Some(held);
-                        None
-                    } else {
-                        Some(Ok(held.into()))
-                    }
+/// Why a server-sent event stream ended early.
+#[derive(Debug)]
+pub enum SseError<E> {
+    /// The stream is not valid UTF-8.
+    Utf8(Utf8Error),
+    /// The underlying byte stream failed.
+    Transport(E),
+}
+
+impl<E: fmt::Display> fmt::Display for SseError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Utf8(error) => write!(f, "UTF8 error: {error}"),
+            Self::Transport(error) => write!(f, "Transport error: {error}"),
+        }
+    }
+}
+
+impl<E: fmt::Debug + fmt::Display> std::error::Error for SseError<E> {}
+
+/// Decode a byte stream into events. The stream ends after its first error.
+pub fn decode<B: AsRef<[u8]>, E>(
+    source: impl Stream<Item = Result<B, E>>,
+) -> impl Stream<Item = Result<SseEvent, SseError<E>>> {
+    let state = Some((Box::pin(source), Decoder::default()));
+    stream::unfold(state, |state| async move {
+        let (mut source, mut decoder) = state?;
+        loop {
+            match decoder.next_event() {
+                Some(Ok(event)) => return Some((Ok(event), Some((source, decoder)))),
+                Some(Err(error)) => return Some((Err(SseError::Utf8(error)), None)),
+                None => {}
+            }
+            match source.next().await {
+                Some(Ok(chunk)) => decoder.buffer.extend_from_slice(chunk.as_ref()),
+                Some(Err(error)) => return Some((Err(SseError::Transport(error)), None)),
+                // An unfinished event is dropped, but a cut-off character is an error.
+                None => {
+                    let error = str::from_utf8(&decoder.buffer).err()?;
+                    return Some((Err(SseError::Utf8(error)), None));
                 }
-                (Some(Err(error)), held) => {
-                    start = held;
-                    Some(Err(error))
-                }
-                (Some(chunk), None) => Some(chunk),
-                (None, held) => held
-                    .filter(|held| !held.is_empty())
-                    .map(|held| Ok(held.into())),
+            }
+        }
+    })
+}
+
+/// Splits bytes into lines and collects their fields into events.
+#[derive(Default)]
+struct Decoder {
+    /// Received bytes that are not decoded yet.
+    buffer: Vec<u8>,
+    /// Leading bytes of `buffer` known to hold no line end.
+    scanned: usize,
+    /// Whether the first line was read.
+    started: bool,
+    /// Whether the last line ended in CR, so that a following LF belongs to it.
+    after_cr: bool,
+    /// The event being collected.
+    event: SseEvent,
+}
+
+impl Decoder {
+    /// The next complete event in the buffer.
+    fn next_event(&mut self) -> Option<Result<SseEvent, Utf8Error>> {
+        loop {
+            let line = match self.next_line()? {
+                Ok(line) => line,
+                Err(error) => return Some(Err(error)),
             };
-            future::ready(output)
-        })
+            if !line.is_empty() {
+                self.add_field(&line);
+            } else if let Some(event) = self.finish_event() {
+                return Some(Ok(event));
+            }
+        }
+    }
+
+    /// The next complete line in the buffer, without its line end.
+    fn next_line(&mut self) -> Option<Result<String, Utf8Error>> {
+        if self.after_cr {
+            if *self.buffer.first()? == b'\n' {
+                self.buffer.remove(0);
+            }
+            self.after_cr = false;
+        }
+        let rest = &self.buffer[self.scanned..];
+        let Some(offset) = rest.iter().position(|byte| matches!(byte, b'\r' | b'\n')) else {
+            self.scanned = self.buffer.len();
+            return None;
+        };
+        let end = self.scanned + offset;
+        self.after_cr = self.buffer[end] == b'\r';
+        let line = str::from_utf8(&self.buffer[..end]).map(|line| {
+            // One byte order mark may precede the first line.
+            let marked = if self.started {
+                None
+            } else {
+                line.strip_prefix('\u{FEFF}')
+            };
+            marked.unwrap_or(line).to_string()
+        });
+        self.started = true;
+        self.scanned = 0;
+        self.buffer.drain(..=end);
+        Some(line)
+    }
+
+    /// Apply one `name: value` line. Comments and unknown names are ignored.
+    fn add_field(&mut self, line: &str) {
+        let (name, value) = line.split_once(':').unwrap_or((line, ""));
+        let value = value.strip_prefix(' ').unwrap_or(value);
+        match name {
+            "event" => self.event.event = value.to_string(),
+            "data" => {
+                self.event.data.push_str(value);
+                self.event.data.push('\n');
+            }
+            "id" if !value.contains('\0') => self.event.id = value.to_string(),
+            "retry" if value.bytes().all(|byte| byte.is_ascii_digit()) => {
+                if let Ok(milliseconds) = value.parse() {
+                    self.event.retry = Some(Duration::from_millis(milliseconds));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// End the current event at a blank line. Without data there is no event.
+    fn finish_event(&mut self) -> Option<SseEvent> {
+        let next = SseEvent {
+            id: self.event.id.clone(),
+            ..SseEvent::default()
+        };
+        let mut event = std::mem::replace(&mut self.event, next);
+        event.data.pop()?;
+        if event.event.is_empty() {
+            event.event = "message".to_string();
+        }
+        Some(event)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eventsource_stream::Eventsource;
 
-    async fn events(chunks: &[&'static [u8]]) -> Vec<Result<String, String>> {
-        let source = stream::iter(chunks.to_vec())
-            .map(|chunk| Ok::<_, std::io::Error>(Bytes::from_static(chunk)));
-        without_leading_bom(source)
-            .eventsource()
-            .map(|event| {
-                event
-                    .map(|event| event.data)
-                    .map_err(|error| error.to_string())
-            })
-            .collect()
-            .await
+    async fn decode_all(chunks: Vec<Vec<u8>>) -> Vec<Result<SseEvent, String>> {
+        decode(stream::iter(
+            chunks.into_iter().map(Ok::<_, std::io::Error>),
+        ))
+        .map(|event| event.map_err(|error| error.to_string()))
+        .collect()
+        .await
     }
 
-    #[tokio::test]
-    async fn a_leading_mark_does_not_change_the_events() {
-        let expected = [Ok("first".to_string()), Ok("second".to_string())];
-        let cases: [&[&'static [u8]]; 7] = [
-            &[b"data: first\n\ndata: second\n\n"],
-            &[b"\xEF\xBB\xBFdata: first\n\ndata: second\n\n"],
-            &[
-                b"\xEF",
-                b"\xBB",
-                b"\xBF",
-                b"data: first\n\ndata: second\n\n",
-            ],
-            &[b"\xEF\xBB", b"\xBFdata: first\n\n", b"data: second\n\n"],
-            &[
-                b"",
-                b"\xEF\xBB\xBF",
-                b"",
-                b"data: first\n\ndata: second\n\n",
-            ],
-            &[
-                b"\xEF\xBB\xBF\xEF",
-                b"\xBB\xBFdata: first\n\ndata: second\n\n",
-            ],
-            &[b"d", b"ata: first\n\ndata: second\n\n"],
-        ];
-        for chunks in cases {
-            assert_eq!(events(chunks).await, expected, "{chunks:?}");
+    /// Decode as one chunk, as one byte per chunk and split in two at every
+    /// position; all must agree.
+    async fn events(input: &[u8]) -> Vec<Result<SseEvent, String>> {
+        let whole = decode_all(vec![input.to_vec()]).await;
+        let bytes = input.iter().map(|byte| vec![*byte]).collect();
+        assert_eq!(decode_all(bytes).await, whole);
+        for index in 0..input.len() {
+            let (first, second) = input.split_at(index);
+            assert_eq!(
+                decode_all(vec![first.to_vec(), second.to_vec()]).await,
+                whole,
+                "{index}"
+            );
+        }
+        whole
+    }
+
+    fn message(data: &str) -> SseEvent {
+        SseEvent {
+            event: "message".into(),
+            data: data.into(),
+            ..SseEvent::default()
         }
     }
 
     #[tokio::test]
-    async fn a_mark_inside_the_stream_is_content() {
-        let chunks: &[&'static [u8]] = &[b"data: a\n\n", b"data: \xEF\xBB\xBFb\n\n"];
+    async fn a_leading_byte_order_mark_is_dropped() {
+        let expected = [Ok(message("first")), Ok(message("second"))];
+        assert_eq!(events(b"data: first\n\ndata: second\n\n").await, expected);
         assert_eq!(
-            events(chunks).await,
-            [Ok("a".to_string()), Ok("\u{FEFF}b".to_string())]
+            events(b"\xEF\xBB\xBFdata: first\n\ndata: second\n\n").await,
+            expected
+        );
+        assert_eq!(
+            events(b"\xEF\xBB\xBF\n\ndata: first\n\ndata: second\n\n").await,
+            expected
         );
     }
 
     #[tokio::test]
-    async fn an_empty_stream_or_a_lone_mark_has_no_events() {
-        let cases: [&[&'static [u8]]; 3] = [&[], &[b""], &[b"\xEF\xBB\xBF"]];
-        for chunks in cases {
-            assert_eq!(events(chunks).await, [], "{chunks:?}");
+    async fn only_one_mark_at_the_start_is_special() {
+        // A second mark is part of an unknown field name.
+        let twice = events(b"\xEF\xBB\xBF\xEF\xBB\xBFdata: a\n\ndata: b\n\n").await;
+        assert_eq!(twice, [Ok(message("b"))]);
+        let inside = events(b"data: \xEF\xBB\xBFa\n\n\xEF\xBB\xBFdata: b\n\n").await;
+        assert_eq!(inside, [Ok(message("\u{FEFF}a"))]);
+    }
+
+    #[tokio::test]
+    async fn an_empty_stream_has_no_events() {
+        assert_eq!(decode_all(Vec::new()).await, []);
+        assert_eq!(decode_all(vec![Vec::new(), Vec::new()]).await, []);
+        assert_eq!(events(b"\xEF\xBB\xBF").await, []);
+        assert_eq!(events(b"\n\r\n\r: comment\n\nevent: named\n\n").await, []);
+        // The last event never ended.
+        assert_eq!(events(b"data: a\n").await, []);
+    }
+
+    #[tokio::test]
+    async fn every_line_end_separates_lines_and_events() {
+        for end in ["\n", "\r", "\r\n"] {
+            let input = ["data: a", "data", "data:  b", "", "data:c", "", ""].join(end);
+            let expected = [Ok(message("a\n\n b")), Ok(message("c"))];
+            assert_eq!(events(input.as_bytes()).await, expected, "{end:?}");
         }
     }
 
     #[tokio::test]
-    async fn a_cut_off_mark_and_transport_errors_are_reported() {
-        let cut_off: &[&'static [u8]] = &[b"\xEF\xBB"];
-        assert!(matches!(events(cut_off).await.as_slice(), [Err(_)]));
+    async fn event_metadata_follows_the_standard() {
+        let input = "event: named\nid: 1\nretry: 250\ndata: \u{1F980}\n\n\
+                     id: a\0b\nretry: +5\nretry: soon\ndata\n\nid\ndata: c\n\n";
+        let named = SseEvent {
+            event: "named".into(),
+            data: "\u{1F980}".into(),
+            id: "1".into(),
+            retry: Some(Duration::from_millis(250)),
+        };
+        let empty = SseEvent {
+            id: "1".into(),
+            ..message("")
+        };
+        assert_eq!(
+            events(input.as_bytes()).await,
+            [Ok(named), Ok(empty), Ok(message("c"))]
+        );
+    }
 
-        let source = stream::iter([
-            Ok(Bytes::from_static(b"\xEF")),
-            Err("reset"),
-            Ok(Bytes::from_static(b"\xBB\xBFdata")),
-        ]);
-        let output: Vec<_> = without_leading_bom(source).collect().await;
-        assert_eq!(output, [Err("reset"), Ok(Bytes::from_static(b"data"))]);
+    #[tokio::test]
+    async fn an_error_ends_the_stream() {
+        for input in [
+            &b"data: a\n\ndata: \xFF\n\ndata: b\n\n"[..],
+            b"data: a\n\ndata: \xF0\x9F",
+        ] {
+            let decoded = decode_all(vec![input.to_vec()]).await;
+            assert!(matches!(&decoded[..], [Ok(_), Err(error)] if error.starts_with("UTF8 error")));
+        }
+        let source = stream::iter([Ok("data: a\n\n"), Err("reset"), Ok("data: b\n\n")]);
+        let decoded: Vec<_> = decode(source).collect().await;
+        assert!(matches!(
+            &decoded[..],
+            [Ok(_), Err(SseError::Transport("reset"))]
+        ));
+        assert_eq!(
+            SseError::Transport("reset").to_string(),
+            "Transport error: reset"
+        );
     }
 }

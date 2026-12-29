@@ -3,12 +3,11 @@
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::responses::ResponsesApi;
-use crate::api::sse::without_leading_bom;
+use crate::api::sse;
 use crate::constants::endpoints;
 use crate::error::{ApiErrorResponse, OpenAIError, Result};
 use crate::models::functions::{Tool, ToolChoice};
 use crate::models::responses::{Message, ResponseRequest};
-use eventsource_stream::Eventsource;
 use futures::StreamExt as FuturesStreamExt;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
@@ -81,8 +80,7 @@ impl StreamingApi {
         }
 
         // Convert the response to a stream with event processing
-        let stream = without_leading_bom(response.bytes_stream())
-            .eventsource()
+        let stream = sse::decode(response.bytes_stream())
             .filter_map(|event_result| async move { process_stream_event(event_result) });
 
         Ok(Box::pin(stream))

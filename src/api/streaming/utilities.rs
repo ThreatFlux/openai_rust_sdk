@@ -7,6 +7,7 @@ use crate::models::responses::{
 use serde::Serialize;
 
 use super::types::{ResponseStream, StreamEventType};
+use crate::api::sse::{SseError, SseEvent};
 
 /// Streaming request helper to consolidate JSON streaming setup patterns
 ///
@@ -52,10 +53,7 @@ pub fn to_streaming_json<T: Serialize>(request: &T) -> Result<serde_json::Value>
 
 /// Process individual stream events
 pub fn process_stream_event(
-    event_result: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
-    >,
+    event_result: std::result::Result<SseEvent, SseError<reqwest::Error>>,
 ) -> Option<Result<StreamChunk>> {
     match event_result {
         Ok(event) => {

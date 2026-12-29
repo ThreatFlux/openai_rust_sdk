@@ -46,6 +46,7 @@ pub mod types;
 pub mod utilities;
 
 // Re-export main types and functions for convenience
+pub use crate::api::sse::{SseError, SseEvent};
 pub use client::StreamingApi;
 pub use helpers::{
     ResponseStreamExt, chunk_to_events, collect_stream_response, process_stream_event,

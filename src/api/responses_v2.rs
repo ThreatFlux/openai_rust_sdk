@@ -3,7 +3,7 @@ use crate::api::common::{
     ApiClientConstructors, ListQueryParams, StandardListParams, build_list_query_params,
 };
 use crate::api::shared_utilities::EnumConverter;
-use crate::api::sse::without_leading_bom;
+use crate::api::sse::{self, SseError, SseEvent};
 use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
     CompactResponseRequest, CompactedResponse, ContentPart, CreateResponseRequest,
@@ -11,7 +11,6 @@ use crate::models::responses_v2::{
     ResponseStreamEnvelope, ResponseStreamEvent,
 };
 use crate::{De, Ser};
-use eventsource_stream::Eventsource;
 use futures::StreamExt as FuturesStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -94,8 +93,7 @@ impl ResponsesApiV2 {
             .http_client
             .post_stream("/v1/responses", &payload)
             .await?;
-        let stream = without_leading_bom(response.bytes_stream())
-            .eventsource()
+        let stream = sse::decode(response.bytes_stream())
             .take_while(|event| {
                 futures::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
             })
@@ -280,20 +278,14 @@ impl ListQueryParams for ListResponsesParams {
 /// Returns None for ping events (keep-alive), and Some(Result) for data events
 #[cfg(test)]
 fn parse_sse_event(
-    event: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
-    >,
+    event: std::result::Result<SseEvent, SseError<reqwest::Error>>,
 ) -> Option<Result<ResponseStreamEvent>> {
     parse_sse_envelope(event).map(|result| result.map(|envelope| envelope.event))
 }
 
 /// Parse one framed event, retaining wire metadata and explicit errors.
 fn parse_sse_envelope(
-    event: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
-    >,
+    event: std::result::Result<SseEvent, SseError<reqwest::Error>>,
 ) -> Option<Result<ResponseStreamEnvelope>> {
     match event {
         Ok(event) if event.event == "ping" || event.data.trim() == "[DONE]" => None,
@@ -306,14 +298,13 @@ fn parse_sse_envelope(
 mod tests {
     use super::*;
     use crate::models::responses_v2::CreateResponseRequest;
-    use eventsource_stream::{Event, EventStreamError};
     use futures::StreamExt;
     use httpmock::prelude::*;
     use serde_json::json;
 
     #[test]
     fn parse_known_event_returns_variant() {
-        let event = Event {
+        let event = SseEvent {
             id: String::new(),
             event: "response.output_text.delta".into(),
             data: json!({
@@ -335,7 +326,7 @@ mod tests {
 
     #[test]
     fn parse_current_reasoning_event_returns_typed_variant() {
-        let event = Event {
+        let event = SseEvent {
             id: String::new(),
             event: "response.reasoning_summary_text.delta".into(),
             data: json!({
@@ -361,7 +352,7 @@ mod tests {
 
     #[test]
     fn parse_error_event_maps_to_stream_error() {
-        let event = Event {
+        let event = SseEvent {
             id: String::new(),
             event: "response.failed".into(),
             data: json!({
@@ -388,8 +379,8 @@ mod tests {
 
     #[test]
     fn parse_event_error_surface() {
-        let utf8_error = String::from_utf8(vec![0xFF]).unwrap_err();
-        let error = EventStreamError::Utf8(utf8_error);
+        let utf8_error = String::from_utf8(vec![0xFF]).unwrap_err().utf8_error();
+        let error = SseError::Utf8(utf8_error);
         let result = parse_sse_event(Err(error)).expect("some");
         assert!(result.is_err());
     }
