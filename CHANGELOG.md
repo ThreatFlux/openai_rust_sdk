@@ -88,7 +88,12 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   because these models reject `max_tokens`.
 - `file_exists`, `vector_store_exists` and `is_model_available` return `false` for
   a missing item instead of an error.
-- Debug output of the HTTP client no longer shows the API key.
+- Debug output no longer shows the API key of the HTTP client or Realtime client
+  secrets, and errors about unreadable replies mask keys.
+- `WebRtcStats::packet_loss_percentage` compares lost packets with the received
+  ones, which it counts, instead of the sent ones.
+- `AudioBuffer::peak_amplitude` and the noise gate of `AudioProcessor` handle the
+  lowest 16-bit sample, which made debug builds panic.
 
 ### Deprecated
 

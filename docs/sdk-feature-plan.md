@@ -38,7 +38,7 @@ type migration is a breaking compatibility change even though the new SDK
 request and event APIs are additive; release classification must account for it.
 The [2.0 migration guide](migration-2.0.md) lists affected methods and dependency
 adaptations. The 2.0.0 release carries this change.
-The existing Realtime transport remains a prototype.
+The Realtime transport was a prototype in 2.0.0. Release 4.0.0 replaces it.
 
 The compatibility `list_responses` method still queries `GET /v1/responses`.
 The current official resource reference does not list that operation; its presence
