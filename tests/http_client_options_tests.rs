@@ -222,3 +222,12 @@ fn rejects_bad_settings_without_sending_anything() {
             .is_err()
     );
 }
+
+#[test]
+fn debug_output_never_shows_the_key() {
+    let builder = HttpClient::builder("top-secret").header("x-token", "hidden-too");
+    assert!(!format!("{builder:?}").contains("top-secret"));
+    assert!(!format!("{builder:?}").contains("hidden-too"));
+    let client = builder.build().unwrap();
+    assert!(!format!("{client:?}").contains("top-secret"));
+}

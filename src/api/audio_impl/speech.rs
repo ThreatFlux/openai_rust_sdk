@@ -3,7 +3,8 @@
 //! This module provides text-to-speech functionality for the Audio API.
 //!
 //! Every `/v1/audio/speech` model shuts down on 2027-01-06. OpenAI's
-//! replacement, `gpt-realtime-2.1-mini`, runs only on the Realtime API.
+//! replacement, `gpt-realtime-2.1-mini`, runs only on the Realtime API. Use
+//! [`RealtimeSpeech`](crate::api::realtime_speech::RealtimeSpeech).
 
 #![allow(deprecated)]
 
@@ -19,7 +20,7 @@ impl AudioApi {
     /// Create speech from text using text-to-speech
     #[deprecated(
         since = "4.0.0",
-        note = "every /v1/audio/speech model shuts down on 2027-01-06; use the Realtime API"
+        note = "every /v1/audio/speech model shuts down on 2027-01-06; use RealtimeSpeech"
     )]
     pub async fn create_speech(&self, request: &AudioSpeechRequest) -> Result<AudioSpeechResponse> {
         let (audio_data, content_type) = self
@@ -39,7 +40,7 @@ impl AudioApi {
     /// Create speech with streaming response
     #[deprecated(
         since = "4.0.0",
-        note = "every /v1/audio/speech model shuts down on 2027-01-06; use the Realtime API"
+        note = "every /v1/audio/speech model shuts down on 2027-01-06; use RealtimeSpeech"
     )]
     pub async fn create_speech_stream(
         &self,
@@ -62,7 +63,7 @@ impl AudioApi {
     /// `tts-1` and `tts-1-hd` don't support this format.
     #[deprecated(
         since = "4.0.0",
-        note = "every /v1/audio/speech model shuts down on 2027-01-06; use the Realtime API"
+        note = "every /v1/audio/speech model shuts down on 2027-01-06; use RealtimeSpeech"
     )]
     pub async fn create_speech_events(
         &self,
@@ -79,7 +80,7 @@ impl AudioApi {
     /// Generate speech with simple parameters
     #[deprecated(
         since = "4.0.0",
-        note = "every /v1/audio/speech model shuts down on 2027-01-06; use the Realtime API"
+        note = "every /v1/audio/speech model shuts down on 2027-01-06; use RealtimeSpeech"
     )]
     pub async fn generate_speech(
         &self,
@@ -95,7 +96,7 @@ impl AudioApi {
     /// Generate speech and save to file
     #[deprecated(
         since = "4.0.0",
-        note = "every /v1/audio/speech model shuts down on 2027-01-06; use the Realtime API"
+        note = "every /v1/audio/speech model shuts down on 2027-01-06; use RealtimeSpeech"
     )]
     pub async fn generate_speech_to_file(
         &self,

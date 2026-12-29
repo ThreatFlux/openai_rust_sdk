@@ -6,12 +6,21 @@ use crate::error::{OpenAIError, Result};
 pub const DEFAULT_BASE_URL: &str = "https://api.openai.com";
 
 /// Configuration builder for HTTP client
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ClientConfig {
     /// OpenAI API key for authentication
     pub api_key: String,
     /// Base URL for API requests
     pub base_url: String,
+}
+
+impl std::fmt::Debug for ClientConfig {
+    /// Leaves out the API key, so that it doesn't end up in logs
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientConfig")
+            .field("base_url", &self.base_url)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ClientConfig {

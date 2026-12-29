@@ -1,7 +1,7 @@
 # Configuration and operational behavior
 
 This document describes behavior verified in this repository's source
-on **2026-10-21**. It is intentionally explicit about limitations that matter
+on **2026-12-29**. It is intentionally explicit about limitations that matter
 in production. For endpoint availability, see [OpenAI API coverage](api-coverage.md).
 
 ## Environment-based setup
@@ -58,8 +58,33 @@ fn main() -> openai_rust_sdk::Result<()> {
 
 `OpenAIClient` configures its Responses, compatibility streaming, and function
 calling clients. Other API types, such as `FilesApi` or `AdminApi`, are
-standalone clients and must be constructed with their own API key and custom
-base URL when needed.
+standalone clients. Construct them with their own API key and base URL, or share one
+configured `HttpClient` through `from_http_client`:
+
+```rust
+use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
+use openai_rust_sdk::api::common::ApiClientConstructors;
+use openai_rust_sdk::{AdminApi, ConversationsApi};
+use std::time::Duration;
+
+fn main() -> openai_rust_sdk::Result<()> {
+    let http = HttpClient::builder("replace-with-a-secret-from-your-key-store")
+        .organization("org_123")
+        .project("proj_456")
+        .timeout(Duration::from_secs(60))
+        .retry(RetryPolicy::with_max_retries(2))
+        .build()?;
+    let conversations = ConversationsApi::from_http_client(http.clone());
+    let admin = AdminApi::from_http_client(http);
+    let _ = (conversations, admin);
+    Ok(())
+}
+```
+
+`http_client(client)` on the builder takes a `reqwest::Client` of your own, for
+example with a proxy or a client certificate. Build it with `http1_only()` if you
+also open WebSockets with it. `token_provider(..)` supplies a fresh bearer token
+for every attempt, for credentials that expire.
 
 ## Custom base URLs
 
@@ -107,11 +132,7 @@ OpenAI's Administration endpoints require an admin API key. `AdminApi` accepts
 an arbitrary non-empty bearer credential but does not verify that it is an
 admin key before sending a request.
 
-The Administration client covers organization and project administration,
-including admin-key rotation, users/invites, projects, groups and roles,
-certificates, retention, spend controls, permissions, service-account keys, and
-all organization usage categories. Fast-moving resource payloads are returned
-as `serde_json::Value` where OpenAI does not guarantee a stable schema:
+The Administration client has a typed method for every documented operation:
 
 ```rust,no_run
 use openai_rust_sdk::{AdminApi, CreateAdminApiKeyRequest};
@@ -123,52 +144,44 @@ let key = admin.create_admin_api_key(&CreateAdminApiKeyRequest {
     expires_in_seconds: Some(30 * 24 * 60 * 60),
 }).await?;
 println!("created {}", key.id);
-let groups = admin.list_groups(None).await?;
-println!("{} groups", groups.data.len());
 # Ok(())
 # }
 ```
 
-The high-level clients currently have no supported per-request header API for:
-
-- `OpenAI-Organization`
-- `OpenAI-Project`
-- `X-Client-Request-Id`
-- idempotency or application-specific tracing headers
-
-The public low-level `HttpClient::client()` accessor can be used to build a raw
-`reqwest` request, but then the application owns URL construction, headers,
-status handling, and deserialization. OpenAI documents bearer authentication,
-organization/project routing, and request IDs in its
-[API overview](https://developers.openai.com/api/reference/overview).
+`HttpClient::builder` sets `OpenAI-Organization`, `OpenAI-Project` and any other
+header for every request of a client. `HttpClient::request` sends a single request
+to any path with its own headers, query and body, and is the way to reach an
+endpoint that has no typed method yet.
 
 ## Retries and rate limits
 
-The SDK adds **no automatic retry or backoff policy**. In particular, it does
-not retry `429` or `5xx` responses, honor `Retry-After`, add jitter, or protect
-non-idempotent operations from duplicate submission. Build retry policy at the
-application boundary and decide which operations are safe to repeat.
+Requests are sent once by default. With a `RetryPolicy`, the client sends a request
+again after a connection failure, a timeout, or the statuses 408, 409, 429 and 5xx,
+unless the server answers `x-should-retry: false`. It waits as long as `Retry-After`
+asks, up to a limit, and otherwise backs off with jitter.
+
+A request that timed out may still have reached OpenAI, so a retry can repeat its
+effect or its cost. `ApiRequest::without_retries` switches retries off for one
+request. The SDK does so when it places a phone call.
 
 OpenAI's [rate-limit guidance](https://developers.openai.com/api/docs/guides/rate-limits)
-should drive that policy. Because the high-level SDK discards response headers,
-it does not expose the `x-ratelimit-*` headers needed for adaptive throttling.
-Use a lower-level request path if those headers are operationally required.
+should drive the policy. `HttpClient::request` returns an `ApiResponse` with the
+`x-ratelimit-*` headers for adaptive throttling. The typed clients return only the
+decoded body.
 
-`BatchApi`, `FineTuningApi`, and `VectorStoresApi` include polling helpers.
+`BatchApi` and `VectorStoresApi` include polling helpers.
 Polling is not request retry: a failed poll still returns an error, and callers
 must choose suitable intervals and overall deadlines.
 
 ## Timeouts
 
-The shared REST/SSE `HttpClient` uses `reqwest::Client::new()` without setting a
-total, connect, or read timeout, and the SDK exposes no high-level timeout
-builder. Long-running or stalled calls therefore need an application deadline,
-for example with `tokio::time::timeout` or cancellation in a `select!` loop.
+The shared `HttpClient` has no timeout by default. `HttpClient::builder(..).timeout(..)`
+limits each attempt. For a streamed reply the limit covers the wait until the reply
+starts, not the stream itself. When it runs out, the call returns
+`OpenAIError::Timeout`.
 
-`FunctionsApi` is an exception: its independently constructed `reqwest` client
-sets a two-minute total timeout. Polling-helper maximum wait values and
-container code-execution timeout fields govern those workflows; they do not
-configure the underlying shared HTTP client's network timeout.
+`FunctionsApi` is an exception: it sets a two-minute timeout unless you give it your
+own `HttpClient`.
 
 For a streaming response, apply an idle or overall deadline while consuming
 the stream as well as while creating it. Dropping a local stream stops local
@@ -177,13 +190,13 @@ for a background response.
 
 ## Request IDs and diagnostics
 
-OpenAI recommends logging `x-request-id` for production troubleshooting. The
-high-level clients deserialize the body and discard response headers, so they
-do not expose `x-request-id`, `openai-processing-ms`, or rate-limit headers.
-They also do not automatically generate `X-Client-Request-Id`.
+OpenAI recommends logging `x-request-id` for production troubleshooting.
+`ApiResponse::request_id()` returns it for calls through `HttpClient::request`. The
+typed clients return only the decoded body, and the SDK does not generate
+`X-Client-Request-Id`.
 
-If request correlation is a requirement, use the low-level reqwest client or a
-trusted reverse proxy that injects and logs a client request ID. Do not put
+If request correlation is a requirement for typed clients, use a trusted reverse
+proxy that injects and logs a client request ID. Do not put
 secrets or personal data in request IDs. See OpenAI's
 [request debugging guidance](https://developers.openai.com/api/reference/overview#debugging-requests).
 
@@ -201,9 +214,7 @@ Public operations return `openai_rust_sdk::Result<T>`, whose error type is
 - `Authentication` and `InvalidRequest` for local validation/configuration
   failures.
 - `Streaming` for SSE transport/parser failures.
-- `Timeout` for SDK workflow deadlines such as polling helpers. A reqwest
-  network timeout can instead appear as `Request` or a string-based request
-  error, depending on the API module.
+- `Timeout` for the client's timeout and for SDK deadlines such as polling helpers.
 
 Error mapping is not yet uniform across modules. Match both `Api` and
 `ApiError` when status-specific behavior matters, retain the full error for
@@ -221,12 +232,13 @@ Two similarly named paths target different APIs:
 - `OpenAIClient::create_response_stream` and `StreamingApi` use
   `/v1/chat/completions` compatibility types.
 
-Responses streaming recognizes common event types and maps an unrecognized
+Responses streaming has a type for every documented event and maps an unrecognized
 type to `ResponseStreamEvent::Unknown`; the unknown event payload is not
 retained by that compatibility stream. Use
 `ResponsesApiV2::stream_response_envelopes` to retain full JSON, sequence numbers,
-and SSE metadata for current and future events. There is no automatic reconnect,
-event replay, or cursor resumption.
+and SSE metadata for current and future events. The SDK doesn't reconnect by itself.
+`resume_response_stream` continues the stream of a background response after a
+sequence number.
 Every yielded item is a `Result`, so handle errors inside the consumption loop
 rather than only when opening the stream.
 
@@ -236,8 +248,9 @@ rather than only when opening the stream.
   active while calling async APIs; `#[tokio::main]` is sufficient for a binary.
 - REST and SSE use `reqwest` with default features disabled and the `rustls`
   feature enabled. They do not depend on a system OpenSSL installation.
-- Realtime/WebRTC dependencies are currently unconditional crate dependencies,
-  even though the Realtime implementation is partial.
+- WebSockets reuse the HTTP client's connection settings and need HTTP/1.1.
+- Realtime/WebRTC dependencies are unconditional crate dependencies. The WebRTC
+  stack has no Opus codec, so audio uses G.711 unless you supply Opus frames.
 - WebAssembly support is not documented or tested; assume a native target
   unless your own build and runtime tests prove otherwise.
 

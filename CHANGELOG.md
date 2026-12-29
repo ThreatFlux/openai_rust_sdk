@@ -2,35 +2,108 @@
 
 ## [Unreleased]
 
+Brings the crate in line with OpenAI's API description 2.3.0. Read the
+[4.0 migration guide](docs/migration-4.0.md) before you upgrade.
+
+### Breaking
+
+- Calls that name no model use current ones: GPT Image 2.6 instead of DALL-E,
+  GPT-6 instead of GPT-5 for `GPT5Api` and `GPT5RequestBuilder`, `gpt-transcribe`
+  instead of `whisper-1`, and `gpt-6-luna` instead of `gpt-4` for
+  `BatchJobGenerator::new(None)`.
+- `GPT5Api` calls `POST /v1/responses`. `FunctionsApi` does so for GPT-6 and for
+  GPT-5.4 and later, which refuse function calls in Chat Completions.
+- Realtime types follow the GA API and live in `models::realtime`. A WebRTC
+  session is prepared with `create_session` and connected with `connect_webrtc`.
+- Container, conversation item, skill, hosted tool, admin, vector store, file,
+  Batch, moderation, model, image and audio types match the published API. Many
+  are `#[non_exhaustive]`, and enums keep values that the crate doesn't know.
+- Skills are uploaded as files or a zip bundle, and their content is returned as
+  zip bytes.
+- Failed and cancelled responses are errors in `GPT5Api` and
+  `OpenAIClient::create_response`, which also refuse `stream: true`.
+
+### Added
+
+- `RealtimeSpeech`: text to speech with `gpt-realtime-2.1-mini`, the replacement
+  for the `/v1/audio/speech` models that stop on January 6, 2027.
+- `RealtimeApi`: Realtime, transcription, translation and call sessions over a
+  WebSocket, client secrets, WebRTC calls, and SIP call control. All GA events are
+  typed.
+- `LiveApi`: GPT-Live voice sessions over WebRTC and WebSocket, phone calls over
+  SIP, forks, and recordings.
+- `AgentsApi`, `VaultsApi` and `ChatKitApi` (beta), with typed session streams.
+- `DecisionsApi`, `ContentProvenanceApi`, `StoredChatCompletionsApi`, and
+  `CompletionsApi` (legacy).
+- `ResponsesWebSocketApi` with lanes and steering, `BetaResponsesApi` for the
+  multi-agent beta, and `resume_response_stream` for background responses.
+- Responses: moderation, background, access program, image and storage routing
+  options; the `fast`, `ultrafast` and `scale` service tiers; prompt cache prewarm
+  and 12-hour retention; typed events for every tool; and cache-write token counts.
+- Tools: `computer`, `clock`, `video_read`, async functions, output schemas, MCP
+  connectors and tunnels, search filters, and raw tools.
+- Images: current quality levels, custom sizes, output options, edits of several
+  images by file, URL or file ID, streaming, and token usage.
+- Audio: transcription languages, keywords, speaker labels, log probabilities and
+  streaming, all built-in voices, custom voices, and voice consents.
+- Administration: typed calls for every documented operation, among them webhook
+  endpoints, text watermarking, service tiers, API key policy, health alerts,
+  workload identity, external keys and storage, spend limits, and safety cases.
+- Files, Batch and uploads: expiry, usage, and current purposes. Vector stores:
+  file attributes, filters and ranking options. Moderations: image input. Models:
+  shutdown dates.
+- Containers: skills, network policy, and files by ID. Conversations: several
+  items in one call.
+- `HttpClient::builder`: opt-in retries that honor `Retry-After`, a timeout,
+  organization and project headers, a token provider for short-lived credentials,
+  and your own `reqwest::Client`. `HttpClient::request` reaches any endpoint and
+  returns the status, headers and request ID.
+- A JSON WebSocket transport, `api::websocket`.
+- Constants for the GPT-6 family, GPT-5.5, GPT Image 2.5 and 2.6,
+  `gpt-transcribe`, GPT Realtime 2.1, and the omni moderation models.
+
+### Changed
+
+- File uploads may have up to 512 MB, and 200 MB for Batch input.
+- Built-in prices are given only where they are known. The old ones were out of
+  date.
+- `include` is sent as one query parameter per value.
+
 ### Fixed
 
-- Replace built-in default models that OpenAI has shut down. Image calls default
-  to GPT Image 2.6 instead of DALL-E, `GPT5Api` and `GPT5RequestBuilder` to the
-  GPT-6 family instead of GPT-5, `AudioApi::transcribe` to `gpt-transcribe`
-  instead of `whisper-1`, and `BatchJobGenerator::new(None)` to `gpt-6-luna`
-  instead of `gpt-4`. `GPT5ModelSelector` no longer recommends retired models.
-- Send GPT image models only the parameters they accept: no `response_format`,
-  and `standard`/`hd` quality as `medium`/`high`. A URL response, a style, or a
-  size below the minimum is rejected before the request is sent.
-- `GPT5Api` now calls `POST /v1/responses`. It used Chat Completions before and
-  silently dropped reasoning, verbosity, tools, tool choice, and
-  `previous_response_id`.
+- `connect_webrtc` exchanges SDP with the API. It only marked the session as
+  connected before, and sent raw PCM labeled as Opus.
+- Streamed function calls no longer fail on
+  `response.function_call_arguments.done`.
+- Containers, conversation items, invites, audit logs, users without a name, and
+  vector store files with static chunking decode.
+- Creating a conversation item, code interpreter tools, and default MCP tools sent
+  bodies that the API refuses.
+- `GPT5Api` dropped reasoning, verbosity, tools, tool choice and
+  `previous_response_id`, and hid truncated replies and custom tool calls.
+- `FunctionsApi` sent function results as user messages and tool choices as `null`.
+- Send GPT image models only the parameters they accept: no `response_format`, and
+  `standard`/`hd` quality as `medium`/`high`.
 - Chat Completions requests to reasoning models send `max_completion_tokens`,
   because these models reject `max_tokens`.
+- `file_exists`, `vector_store_exists` and `is_model_available` return `false` for
+  a missing item instead of an error.
+- Debug output of the HTTP client no longer shows the API key.
 
 ### Deprecated
 
 - The clients of APIs that OpenAI has closed: `AssistantsApi`, `ThreadsApi`,
   `RunsApi`, `VideosApi`, `EvalsApi`, `FineTuningApi`, and image variations.
-- Text to speech, which ends on January 6, 2027, and audio translation, which
-  ends on February 26, 2027.
+- Text to speech through `/v1/audio/speech`, which ends on January 6, 2027, and
+  audio translation, which ends on February 26, 2027.
+- Stored prompts, which ended on November 30, 2026, and `list_responses`, which the
+  API doesn't have.
+- Container helpers for code execution, keep-alive and updates, which call
+  endpoints that don't exist.
+- The admin methods that return plain JSON, in favor of typed ones, and the cost
+  helpers for images and audio.
 - Constants and constructors for retired models. Each note names the shutdown
   date and the replacement.
-
-### Added
-
-- Constants for the GPT-6 family, GPT-5.5, GPT Image 2.5 and 2.6,
-  `gpt-transcribe`, GPT Realtime 2.1, and the omni moderation models.
 
 ## [3.0.0] - 2026-11-18
 

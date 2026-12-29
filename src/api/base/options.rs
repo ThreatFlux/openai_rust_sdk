@@ -124,7 +124,7 @@ pub(super) struct ClientOptions {
 impl fmt::Debug for ClientOptions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ClientOptions")
-            .field("headers", &self.headers)
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
             .field("timeout", &self.timeout)
             .field("retry", &self.retry)
             .field("token_provider", &self.token_provider.is_some())
@@ -153,7 +153,7 @@ impl fmt::Debug for ClientOptions {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HttpClientBuilder {
     /// Fixed API key
     api_key: String,
@@ -165,6 +165,15 @@ pub struct HttpClientBuilder {
     headers: Vec<(String, String)>,
     /// Remaining settings
     options: ClientOptions,
+}
+
+impl fmt::Debug for HttpClientBuilder {
+    /// Leaves out the API key and header values, so that they don't end up in logs
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpClientBuilder")
+            .field("base_url", &self.base_url)
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpClientBuilder {

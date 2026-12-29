@@ -8,11 +8,12 @@ including known gaps and legacy endpoints, use the canonical
 
 | Capability | What the crate provides |
 | --- | --- |
-| Responses | Typed create, retrieve, list, cancel, compact, token-counting, input-item, and streaming APIs |
-| Tools | Function calling, web and file search, MCP, image generation, computer use, shell, apply-patch, and custom tools |
+| Responses | Typed create, retrieve, cancel, compact, token-counting, input-item, streaming, resume, WebSocket, and multi-agent (beta) APIs |
+| Tools | Function calling, web and file search, MCP, image generation, computer use, shell, apply-patch, clock, video reading, and custom tools |
 | Conversations | Typed conversation and item operations for Responses-based applications |
-| Platform APIs | Clients for Batch, files, uploads, vector stores, media, moderation, and administration |
-| Realtime | Useful REST session operations and experimental connection helpers, with important gaps documented in the coverage matrix |
+| Agents | Sessions, environments, stores, and automations of the Agents API, vaults, and ChatKit (beta) |
+| Platform APIs | Clients for Batch, files, uploads, vector stores, images, audio, decisions, content provenance, moderation, and administration |
+| Realtime and Live | WebSocket sessions with typed events, WebRTC, phone calls over SIP, and text to speech |
 | Closed APIs | Deprecated clients for Assistants, Threads, Runs, Videos, Evals, and fine-tuning keep old code compiling; OpenAI no longer answers these calls |
 
 “Typed” does not imply that every current OpenAI endpoint or event is implemented. OpenAI evolves
@@ -46,7 +47,7 @@ and security guidance.
 
 ## Production considerations
 
-The shared HTTP client currently has no automatic retry policy or global request timeout. Custom
+The shared HTTP client doesn't retry or time out by default; `HttpClient::builder` configures both. Custom
 base URLs receive the configured bearer credential and must be trusted. Streaming consumers must
 handle both transport errors and typed API error events.
 

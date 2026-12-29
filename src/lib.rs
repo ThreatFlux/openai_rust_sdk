@@ -2,8 +2,8 @@
 //!
 //! `openai_rust_sdk` is an unofficial, async, type-safe Rust client for the OpenAI API. The
 //! [Responses API](api::responses_v2) is the recommended starting point for new integrations;
-//! the crate also covers conversations, streaming and tools, Batch, files, vector stores,
-//! media, Realtime, and administration APIs.
+//! the crate also covers conversations, streaming and tools, agents, Realtime and Live voice, Batch,
+//! files, vector stores, images, audio, and administration APIs.
 //!
 //! This community-maintained crate is not affiliated with, endorsed by, or maintained by OpenAI.
 //! The API changes quickly, so consult the dated
@@ -68,9 +68,9 @@
 //!
 //! ## Reliability
 //!
-//! The shared HTTP client does not currently apply automatic retries or expose a global request
-//! timeout. Applications should add workload-appropriate timeouts, exponential backoff with
-//! jitter, and idempotency handling. More details are in the
+//! Retries and timeouts are off by default. Turn them on with
+//! [`HttpClient::builder`](api::base::HttpClient::builder), and pass the client to any API with
+//! [`from_http_client`](api::common::ApiClientConstructors::from_http_client). More details are in the
 //! [configuration guide](https://github.com/ThreatFlux/openai_rust_sdk/blob/main/docs/configuration.md).
 //!
 //! Complete, runnable programs live in the repository's

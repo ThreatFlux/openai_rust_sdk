@@ -1,6 +1,6 @@
 # SDK modernization and feature evidence
 
-Reviewed on **2026-10-03** against fetched `main` commit
+First reviewed on **2026-10-03** against fetched `main` commit
 `75413ed` and the linked official OpenAI documentation. Implementation is in the
 modernization PR; package publication and live API validation are separate.
 
@@ -58,14 +58,25 @@ No live API calls, webhook endpoint registrations, billable requests, admin
 mutations, merges, tags, or crate publication are performed by local validation.
 Tests deliberately unset `OPENAI_API_KEY`.
 
+## December 2026 update
+
+On 2026-12-29 the crate was compared with OpenAI's API description 2.3.0. The
+work that this page used to defer is implemented: the Realtime and Responses
+WebSocket modes, SIP and WebRTC calls, the Live API, the multi-agent beta, the
+Agents API, image streaming, custom voices and consents, content provenance,
+ChatKit, and stored Chat Completions. The container and Realtime types that this
+page calls legacy are replaced. See the [coverage matrix](api-coverage.md) and the
+[4.0 migration guide](migration-4.0.md).
+
+Tests check request and reply shapes from the API description against local
+servers. Nothing was run against the live service.
+
 ## Deferred API work
 
-Dedicated Responses WebSocket and beta multi-agent transports, Agents API,
-production Realtime WebSocket/SIP/Calls support, image streaming, custom audio
-voices and consents, video characters, content provenance, ChatKit, fine-tuning
-alpha graders/checkpoint permissions, and stored Chat Completions operations
-remain separate implementation slices. Each needs its own verified typed models,
-transport semantics, examples, and tests before changing its coverage status.
+- Realtime translation calls over WebRTC, which a guide mentions but the API
+  description does not have.
+- An Opus codec for WebRTC audio.
+- Structured `type`, `param` and `code` fields on errors.
 
 OpenAI has closed the Assistants, Videos, Evals, and self-serve fine-tuning APIs.
 Their modules remain as deprecated source-compatibility surfaces, and their calls

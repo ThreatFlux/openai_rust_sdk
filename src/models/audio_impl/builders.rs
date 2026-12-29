@@ -30,7 +30,7 @@ impl SpeechBuilder {
     /// Use the standard TTS model
     #[deprecated(
         since = "4.0.0",
-        note = "tts-1 shuts down on 2027-01-06 with /v1/audio/speech; use the Realtime API"
+        note = "tts-1 shuts down on 2027-01-06 with /v1/audio/speech; use RealtimeSpeech"
     )]
     pub fn tts_1(input: impl Into<String>, voice: Voice) -> Self {
         Self::new(AudioModels::TTS_1, input, voice)
@@ -39,7 +39,7 @@ impl SpeechBuilder {
     /// Use the high-definition TTS model
     #[deprecated(
         since = "4.0.0",
-        note = "tts-1-hd shuts down on 2027-01-06 with /v1/audio/speech; use the Realtime API"
+        note = "tts-1-hd shuts down on 2027-01-06 with /v1/audio/speech; use RealtimeSpeech"
     )]
     pub fn tts_1_hd(input: impl Into<String>, voice: Voice) -> Self {
         Self::new(AudioModels::TTS_1_HD, input, voice)

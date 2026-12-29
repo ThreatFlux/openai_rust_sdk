@@ -29,6 +29,7 @@ ALLOWED_FILES = frozenset(
         "docs/sdk-feature-plan.md",
         "docs/migration-2.0.md",
         "docs/migration-3.0.md",
+        "docs/migration-4.0.md",
         "docs/configuration.md",
         "docs/examples/batch-yara-x.md",
     }
