@@ -15,8 +15,9 @@ pub type TokenProvider = Arc<dyn Fn() -> Result<String> + Send + Sync>;
 /// When and how often a failed request is sent again.
 ///
 /// Connection failures and the statuses 408, 409, 429 and 5xx are retried,
-/// unless the server answers with `x-should-retry: false`. A `Retry-After` or
-/// `retry-after-ms` header sets the wait; without one the wait doubles from
+/// unless the server answers with `x-should-retry: false`. With `x-should-retry: true`
+/// any other error status is retried too, but never a successful reply. A `Retry-After`
+/// or `retry-after-ms` header sets the wait; without one the wait doubles from
 /// `initial_delay` up to `max_delay`, with jitter.
 ///
 /// A timed out request may have reached the server, so a retry can repeat its effect.
@@ -68,8 +69,12 @@ impl RetryPolicy {
         Some(delay.mul_f64(rand::random::<f64>().mul_add(-0.25, 1.0)))
     }
 
-    /// Whether the response asks for, or allows, another attempt
+    /// Whether the response is an error that asks for, or allows, another attempt
     fn should_retry(response: &reqwest::Response) -> bool {
+        let status = response.status();
+        if !status.is_client_error() && !status.is_server_error() {
+            return false;
+        }
         match response
             .headers()
             .get("x-should-retry")
@@ -77,10 +82,7 @@ impl RetryPolicy {
         {
             Some("true") => true,
             Some("false") => false,
-            _ => {
-                let status = response.status();
-                matches!(status.as_u16(), 408 | 409 | 429) || status.is_server_error()
-            }
+            _ => matches!(status.as_u16(), 408 | 409 | 429) || status.is_server_error(),
         }
     }
 }

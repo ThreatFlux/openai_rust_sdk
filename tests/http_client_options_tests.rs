@@ -111,6 +111,25 @@ async fn does_not_retry_client_errors_or_when_told_not_to() {
 }
 
 #[tokio::test]
+async fn a_retry_hint_applies_to_errors_only() {
+    for (status, requests, reply) in [
+        (201, 1, json!({"first": true})),
+        (400, 2, json!({"ok": true})),
+    ] {
+        let server = MockServer::start().await;
+        let first = ResponseTemplate::new(status)
+            .insert_header("x-should-retry", "true")
+            .set_body_json(json!({"first": true}));
+        flaky(&server, first, 1).await;
+        let http = builder(&server).retry(fast_retries(2)).build().unwrap();
+        let request = http.request(Method::POST, "/v1/thing").json(&json!({}));
+        let response = request.unwrap().send::<Value>().await.unwrap();
+        assert_eq!(response.data, reply, "{status}");
+        assert_eq!(request_count(&server).await, requests, "{status}");
+    }
+}
+
+#[tokio::test]
 async fn waits_as_long_as_the_server_asks() {
     let server = MockServer::start().await;
     let busy = ResponseTemplate::new(429).insert_header("retry-after-ms", "300");
