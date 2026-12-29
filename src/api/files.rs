@@ -55,10 +55,9 @@
 
 use crate::api::base::{HttpClient, validate_request};
 use crate::api::common::ApiClientConstructors;
+use crate::api::rest::path;
 use crate::api::shared_utilities::FormBuilder;
-use crate::constants::endpoints;
 use crate::error::{OpenAIError, Result};
-use crate::http_get;
 use crate::models::files::{
     File, FileDeleteResponse, FilePurpose, FileUploadRequest, ListFilesParams, ListFilesResponse,
 };
@@ -185,7 +184,10 @@ impl FilesApi {
         }
     }
 
-    http_get!(retrieve_file, "/v1/files/{}", file_id: &str, File);
+    /// Makes a GET request to /v1/files/{file_id}
+    pub async fn retrieve_file(&self, file_id: &str) -> Result<File> {
+        self.http_client.get(&path(&["files", file_id])?).await
+    }
 
     /// Downloads the content of a file
     ///
@@ -211,7 +213,7 @@ impl FilesApi {
     /// ```
     pub async fn retrieve_file_content(&self, file_id: &str) -> Result<String> {
         self.http_client
-            .get_text(&endpoints::files::content(file_id))
+            .get_text(&path(&["files", file_id, "content"])?)
             .await
     }
 
@@ -241,7 +243,7 @@ impl FilesApi {
     /// ```
     pub async fn retrieve_file_bytes(&self, file_id: &str) -> Result<Vec<u8>> {
         self.http_client
-            .get_bytes(&endpoints::files::content(file_id))
+            .get_bytes(&path(&["files", file_id, "content"])?)
             .await
     }
 
@@ -306,9 +308,7 @@ impl FilesApi {
     /// # });
     /// ```
     pub async fn delete_file(&self, file_id: &str) -> Result<FileDeleteResponse> {
-        self.http_client
-            .delete(&endpoints::files::by_id(file_id))
-            .await
+        self.http_client.delete(&path(&["files", file_id])?).await
     }
 
     /// Lists files by purpose
@@ -349,6 +349,34 @@ impl FilesApi {
         self.list_files(Some(params)).await
     }
 
+    /// Read the list of files page by page, up to `most` files
+    async fn all_files(
+        &self,
+        purpose: Option<FilePurpose>,
+        most: Option<usize>,
+    ) -> Result<Vec<File>> {
+        let most = most.unwrap_or(usize::MAX);
+        let mut params = ListFilesParams {
+            purpose,
+            ..ListFilesParams::new()
+        };
+        let mut files = Vec::new();
+        while files.len() < most {
+            let page = self.list_files(Some(params.clone())).await?;
+            let more = page.has_more && !page.data.is_empty();
+            files.extend(page.data);
+            match page.last_id {
+                // The same cursor again would read the same page for ever
+                Some(last_id) if more && params.after.as_ref() != Some(&last_id) => {
+                    params = params.with_after(last_id);
+                }
+                _ => break,
+            }
+        }
+        files.truncate(most);
+        Ok(files)
+    }
+
     /// Gets file usage statistics
     ///
     /// Returns statistics about files in the user's organization.
@@ -372,10 +400,10 @@ impl FilesApi {
     /// # });
     /// ```
     pub async fn get_file_usage_stats(&self) -> Result<HashMap<String, (usize, u64)>> {
-        let files = self.list_files(None).await?;
+        let files = self.all_files(None, None).await?;
         let mut stats: HashMap<String, (usize, u64)> = HashMap::new();
 
-        for file in files.data {
+        for file in files {
             let entry = stats.entry(file.purpose.clone()).or_insert((0, 0));
             entry.0 += 1; // count
             entry.1 += file.bytes.unwrap_or_default(); // total size
@@ -415,11 +443,10 @@ impl FilesApi {
         purpose: FilePurpose,
         max_deletions: Option<usize>,
     ) -> Result<Vec<String>> {
-        let files = self.list_files_by_purpose(purpose, None).await?;
+        let files = self.all_files(Some(purpose), max_deletions).await?;
         let mut deleted_ids = Vec::new();
-        let limit = max_deletions.unwrap_or(files.data.len());
 
-        for file in files.data.iter().take(limit) {
+        for file in files {
             match self.delete_file(&file.id).await {
                 Ok(delete_response) if delete_response.deleted => {
                     deleted_ids.push(file.id.clone());
@@ -510,7 +537,8 @@ impl FilesApi {
         max_concurrent: Option<usize>,
     ) -> Vec<Result<File>> {
         let semaphore =
-            std::sync::Arc::new(tokio::sync::Semaphore::new(max_concurrent.unwrap_or(5)));
+            // Without a permit no upload would ever start
+            std::sync::Arc::new(tokio::sync::Semaphore::new(max_concurrent.unwrap_or(5).max(1)));
         let api = std::sync::Arc::new(self.clone());
 
         let handles: Vec<_> = requests

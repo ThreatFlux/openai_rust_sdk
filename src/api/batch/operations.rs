@@ -4,7 +4,7 @@
 //! cancellation, listing, and completion waiting.
 
 use crate::api::base::HttpClient;
-use crate::constants::endpoints;
+use crate::api::rest::path;
 use crate::error::{OpenAIError, Result};
 use reqwest::Method;
 use tokio::time;
@@ -49,16 +49,14 @@ impl<'a> BatchOperations<'a> {
 
     /// Retrieves the current status of a batch
     pub async fn get_batch_status(&self, batch_id: &str) -> Result<Batch> {
-        self.http_client
-            .get(&endpoints::batches::by_id(batch_id))
-            .await
+        self.http_client.get(&path(&["batches", batch_id])?).await
     }
 
     /// Cancels a batch that is currently processing
     pub async fn cancel_batch(&self, batch_id: &str) -> Result<Batch> {
         let reply = self
             .http_client
-            .request(Method::POST, endpoints::batches::cancel(batch_id))
+            .request(Method::POST, path(&["batches", batch_id, "cancel"])?)
             .send()
             .await?;
         Ok(reply.data)
@@ -110,7 +108,7 @@ impl<'a> BatchOperations<'a> {
 
             // Check if we've exceeded the maximum wait time
             if start_time.elapsed() > max_wait {
-                return Err(OpenAIError::RequestError(format!(
+                return Err(OpenAIError::Timeout(format!(
                     "Timeout waiting for batch {} to complete after {} seconds",
                     batch_id,
                     max_wait.as_secs()

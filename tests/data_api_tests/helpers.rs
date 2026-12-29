@@ -1,0 +1,275 @@
+//! Calls that read several pages, poll, or take IDs and files from outside
+
+use super::*;
+use openai_rust_sdk::OpenAIError;
+use openai_rust_sdk::api::batch::BatchApi;
+use openai_rust_sdk::api::common::ApiClientConstructors;
+use openai_rust_sdk::api::files::FilesApi;
+use openai_rust_sdk::api::models::ModelsApi;
+use openai_rust_sdk::api::uploads::UploadsApi;
+use openai_rust_sdk::api::vector_stores::VectorStoresApi;
+use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
+use openai_rust_sdk::models::vector_stores::VectorStoreStatus;
+use std::time::Duration;
+use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn client<A: ApiClientConstructors>(server: &MockServer) -> A {
+    A::new_with_base_url("test-key".to_string(), server.uri()).unwrap()
+}
+
+fn store(id: &str, status: &str) -> Value {
+    json!({"id": id, "object": "vector_store", "created_at": 1, "name": "n", "usage_bytes": 10,
+        "status": status, "expires_at": null, "last_active_at": null, "metadata": {},
+        "file_counts": {"in_progress": 0, "completed": 1, "failed": 0, "cancelled": 0, "total": 1}})
+}
+
+fn file(id: &str) -> Value {
+    json!({"id": id, "object": "file", "bytes": 5, "created_at": 1, "filename": "a.txt",
+        "purpose": "user_data", "status": "processed"})
+}
+
+fn page(items: &[Value], has_more: bool) -> Value {
+    json!({"object": "list", "data": items, "first_id": items[0]["id"],
+        "last_id": items[items.len() - 1]["id"], "has_more": has_more})
+}
+
+/// Serve a list of two pages: `a` and `b`, then `c`
+async fn two_pages(route: &str, item: impl Fn(&str) -> Value) -> MockServer {
+    let server = MockServer::start().await;
+    let first = page(&[item("a"), item("b")], true);
+    Mock::given(path(route))
+        .and(query_param_is_missing("after"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(first))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path(route))
+        .and(query_param("after", "b"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page(&[item("c")], false)))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn statistics_cover_every_page() {
+    let server = two_pages("/v1/vector_stores", |id| store(id, "completed")).await;
+    let stats = client::<VectorStoresApi>(&server)
+        .get_usage_statistics()
+        .await
+        .unwrap();
+    assert_eq!(stats["total_stores"], "3");
+    assert_eq!(stats["total_usage_bytes"], "30");
+    assert_eq!(stats["total_files"], "3");
+
+    let server = two_pages("/v1/files", file).await;
+    let stats = client::<FilesApi>(&server)
+        .get_file_usage_stats()
+        .await
+        .unwrap();
+    assert_eq!(stats["user_data"], (3, 15));
+}
+
+#[tokio::test]
+async fn paging_ends_when_the_server_repeats_itself() {
+    let server = MockServer::start().await;
+    let same = page(&[store("a", "completed")], true);
+    Mock::given(path("/v1/vector_stores"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(same))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let api: VectorStoresApi = client(&server);
+    api.get_usage_statistics().await.unwrap();
+}
+
+#[tokio::test]
+async fn bulk_delete_covers_every_page_up_to_the_limit() {
+    for (most, expected) in [
+        (None, vec!["a", "b", "c"]),
+        (Some(1), vec!["a"]),
+        (Some(0), vec![]),
+    ] {
+        let server = MockServer::start().await;
+        for (after, reply) in [
+            (None, page(&[file("a"), file("b")], true)),
+            (Some("b"), page(&[file("c")], false)),
+        ] {
+            let list = Mock::given(method("GET")).and(query_param("purpose", "user_data"));
+            let list = match after {
+                Some(after) => list.and(query_param("after", after)),
+                None => list.and(query_param_is_missing("after")),
+            };
+            list.respond_with(ResponseTemplate::new(200).set_body_json(reply))
+                .mount(&server)
+                .await;
+        }
+        Mock::given(method("DELETE"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"id": "x", "object": "file", "deleted": true})),
+            )
+            .mount(&server)
+            .await;
+        let deleted = client::<FilesApi>(&server)
+            .bulk_delete_files_by_purpose(FilePurpose::UserData, most)
+            .await
+            .unwrap();
+        assert_eq!(deleted, expected);
+    }
+}
+
+#[tokio::test]
+async fn waiting_for_a_vector_store_ends_with_any_final_status() {
+    for status in ["completed", "failed", "cancelled", "expired"] {
+        let server = MockServer::start().await;
+        Mock::given(path("/v1/vector_stores/vs_1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(store("vs_1", status)))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let api: VectorStoresApi = client(&server);
+        let done = api.wait_for_vector_store_ready("vs_1", Some(0), Some(0));
+        assert_eq!(done.await.unwrap().status, VectorStoreStatus::from(status));
+    }
+}
+
+#[tokio::test]
+async fn waiting_past_the_deadline_is_a_timeout() {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/batches/batch_1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "batch_1", "object": "batch", "endpoint": "/v1/responses", "errors": null,
+            "input_file_id": "file_1", "completion_window": "24h", "status": "in_progress",
+            "created_at": 1})))
+        .mount(&server)
+        .await;
+    let api: BatchApi = client(&server);
+    let error = api
+        .wait_for_completion("batch_1", Some(0), Some(0))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
+}
+
+#[tokio::test]
+async fn uploads_start_without_a_concurrency_limit_of_their_own() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(file("file_1")))
+        .mount(&server)
+        .await;
+    let api: FilesApi = client(&server);
+    let request = FileUploadRequest::new(b"x".to_vec(), "a.txt".into(), FilePurpose::UserData);
+    let uploads = api.upload_files_parallel(vec![request], Some(0));
+    let results = tokio::time::timeout(Duration::from_secs(5), uploads)
+        .await
+        .expect("the uploads never started");
+    assert!(results[0].is_ok());
+}
+
+#[tokio::test]
+async fn ids_stay_one_path_segment() {
+    let server = MockServer::start().await;
+    let (files, stores, batches, uploads, models) = (
+        client::<FilesApi>(&server),
+        client::<VectorStoresApi>(&server),
+        client::<BatchApi>(&server),
+        client::<UploadsApi>(&server),
+        client::<ModelsApi>(&server),
+    );
+    let _ = files.delete_file("f/../g?h#i").await;
+    let _ = stores.delete_vector_store("vs_1/files/file_1").await;
+    let _ = stores.delete_vector_store_file("vs_1", "a b").await;
+    let _ = batches.cancel_batch("b/c").await;
+    let _ = uploads.cancel_upload("u/c").await;
+    let _ = models.retrieve_model("ft:gpt-6-luna:org::id").await;
+    let sent: Vec<_> = server.received_requests().await.unwrap();
+    let paths: Vec<_> = sent.iter().map(|request| request.url.path()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/v1/files/f%2F..%2Fg%3Fh%23i",
+            "/v1/vector_stores/vs_1%2Ffiles%2Ffile_1",
+            "/v1/vector_stores/vs_1/files/a%20b",
+            "/v1/batches/b%2Fc/cancel",
+            "/v1/uploads/u%2Fc/cancel",
+            "/v1/models/ft:gpt-6-luna:org::id",
+        ]
+    );
+
+    for id in ["", ".", ".."] {
+        assert!(files.delete_file(id).await.is_err());
+        assert!(files.retrieve_file(id).await.is_err());
+        assert!(stores.delete_vector_store_file("vs_1", id).await.is_err());
+        assert!(batches.get_batch_status(id).await.is_err());
+        assert!(uploads.cancel_upload(id).await.is_err());
+        assert!(models.delete_model(id).await.is_err());
+    }
+    assert_eq!(server.received_requests().await.unwrap().len(), paths.len());
+}
+
+#[test]
+fn a_timestamp_beyond_the_clock_is_shown_as_a_number() {
+    let mut far = file("file_1");
+    far["created_at"] = json!(u64::MAX);
+    let far: openai_rust_sdk::models::files::File = serde_json::from_value(far).unwrap();
+    assert_eq!(far.created_at_formatted(), u64::MAX.to_string());
+}
+
+/// A line of a batch output file, as OpenAI documents it
+fn output_line(custom_id: &str, content: &str) -> String {
+    json!({"id": "batch_req_1", "custom_id": custom_id, "error": null,
+        "response": {"status_code": 200, "request_id": "r", "body": {"choices": [
+            {"index": 0, "message": {"role": "assistant", "content": content}}]}}})
+    .to_string()
+}
+
+#[tokio::test]
+async fn a_batch_report_counts_each_line_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let results = folder.path().join("results.jsonl");
+    let errors = folder.path().join("errors.jsonl");
+    let lines = [output_line("a", "hello"), output_line("b", "world")];
+    std::fs::write(&results, lines.join("\n")).unwrap();
+    let refused = json!({"id": "batch_req_2", "custom_id": "c", "error": null, "response": {
+        "status_code": 400, "request_id": "r", "body": {"error": {"code": "invalid_model"}}}});
+    let expired = json!({"id": "batch_req_3", "custom_id": "d", "response": null,
+        "error": {"code": "batch_expired", "message": "m"}});
+    std::fs::write(&errors, format!("{refused}\n{expired}\n")).unwrap();
+
+    let report = BatchApi::new("test-key")
+        .unwrap()
+        .generate_batch_report(&results, Some(&errors), &folder.path().join("report.md"))
+        .await
+        .unwrap();
+    assert_eq!(report.successful_responses, 2);
+    assert_eq!(report.error_responses, 2);
+    assert_eq!(report.total_responses, 4);
+    assert_eq!(report.error_types["invalid_model"], 1);
+    assert_eq!(report.error_types["batch_expired"], 1);
+}
+
+#[tokio::test]
+async fn rules_are_only_written_into_the_output_directory() {
+    let folder = tempfile::tempdir().unwrap();
+    let results = folder.path().join("results.jsonl");
+    let output = folder.path().join("rules");
+    let api = BatchApi::new("test-key").unwrap();
+    let rule = "```yara\nrule a { condition: true }\n```";
+
+    std::fs::write(&results, output_line("basic_001", rule)).unwrap();
+    let written = api.process_yara_results(&results, &output).await.unwrap();
+    assert_eq!(written, 1);
+    assert!(output.join("basic_001.yar").exists());
+
+    let absolute = folder.path().join("absolute").display().to_string();
+    for id in ["../escaped", "a/../../escaped", "..", "", &absolute] {
+        std::fs::write(&results, output_line(id, rule)).unwrap();
+        let outcome = api.process_yara_results(&results, &output).await;
+        assert!(matches!(outcome, Err(OpenAIError::FileError(_))), "{id}");
+    }
+    assert!(!folder.path().join("escaped.yar").exists());
+    assert!(!folder.path().join("absolute.yar").exists());
+}

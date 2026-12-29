@@ -5,6 +5,7 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
+use crate::api::rest::path;
 use crate::error::Result;
 use crate::models::uploads::{CompleteUploadRequest, CreateUploadRequest, Upload, UploadPart};
 use reqwest::{Method, multipart};
@@ -37,7 +38,7 @@ impl UploadsApi {
         upload_id: impl AsRef<str>,
         data: Vec<u8>,
     ) -> Result<UploadPart> {
-        let path = format!("/v1/uploads/{}/parts", upload_id.as_ref());
+        let path = path(&["uploads", upload_id.as_ref(), "parts"])?;
         let part = multipart::Part::bytes(data).file_name("part");
         let form = multipart::Form::new().part("data", part);
         self.client.post_multipart(&path, form).await
@@ -49,13 +50,13 @@ impl UploadsApi {
         upload_id: impl AsRef<str>,
         request: &CompleteUploadRequest,
     ) -> Result<Upload> {
-        let path = format!("/v1/uploads/{}/complete", upload_id.as_ref());
+        let path = path(&["uploads", upload_id.as_ref(), "complete"])?;
         self.client.post(&path, request).await
     }
 
     /// Cancel an in-progress upload
     pub async fn cancel_upload(&self, upload_id: impl AsRef<str>) -> Result<Upload> {
-        let path = format!("/v1/uploads/{}/cancel", upload_id.as_ref());
+        let path = path(&["uploads", upload_id.as_ref(), "cancel"])?;
         Ok(self.client.request(Method::POST, path).send().await?.data)
     }
 }

@@ -4,8 +4,8 @@
 //! including batch file uploads, result downloads, and error file handling.
 
 use crate::api::base::HttpClient;
+use crate::api::rest::path;
 use crate::api::shared_utilities::FormBuilder;
-use crate::constants::endpoints;
 use crate::error::{OpenAIError, Result};
 use std::path::Path;
 use tokio::fs;
@@ -45,7 +45,7 @@ impl<'a> FileOperations<'a> {
     /// Downloads a file by its ID
     pub async fn download_file(&self, file_id: &str) -> Result<String> {
         self.http_client
-            .get_text(&endpoints::files::content(file_id))
+            .get_text(&path(&["files", file_id, "content"])?)
             .await
     }
 
@@ -127,8 +127,6 @@ impl<'a> FileOperations<'a> {
 
     /// Helper method to get batch status (used internally)
     async fn get_batch_status(&self, batch_id: &str) -> Result<Batch> {
-        self.http_client
-            .get(&endpoints::batches::by_id(batch_id))
-            .await
+        self.http_client.get(&path(&["batches", batch_id])?).await
     }
 }

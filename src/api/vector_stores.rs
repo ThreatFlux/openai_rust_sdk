@@ -47,7 +47,7 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
-use crate::constants::endpoints;
+use crate::api::rest::path;
 use crate::error::{OpenAIError, Result};
 use crate::models::vector_stores::{
     ListVectorStoreFilesParams, ListVectorStoreFilesResponse, ListVectorStoresParams,
@@ -188,7 +188,7 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
     ) -> Result<VectorStore> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::by_id(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id])?;
         self.http_client.get(&path).await
     }
 
@@ -226,7 +226,7 @@ impl VectorStoresApi {
         request: VectorStoreRequest,
     ) -> Result<VectorStore> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::by_id(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id])?;
         self.http_client.post(&path, &request).await
     }
 
@@ -259,7 +259,7 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
     ) -> Result<VectorStoreDeleteResponse> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::by_id(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id])?;
         self.http_client.delete(&path).await
     }
 
@@ -295,7 +295,7 @@ impl VectorStoresApi {
         request: VectorStoreFileRequest,
     ) -> Result<VectorStoreFile> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::files(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id, "files"])?;
         self.http_client.post(&path, &request).await
     }
 
@@ -338,7 +338,7 @@ impl VectorStoresApi {
         params: Option<ListVectorStoreFilesParams>,
     ) -> Result<ListVectorStoreFilesResponse> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::files(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id, "files"])?;
 
         let query_params = if let Some(params) = params {
             params.to_query_params()
@@ -379,7 +379,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFile> {
         let vector_store_id = vector_store_id.into();
         let file_id = file_id.into();
-        let path = endpoints::vector_stores::file_by_id(&vector_store_id, &file_id);
+        let path = path(&["vector_stores", &vector_store_id, "files", &file_id])?;
         self.http_client.get(&path).await
     }
 
@@ -415,7 +415,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileDeleteResponse> {
         let vector_store_id = vector_store_id.into();
         let file_id = file_id.into();
-        let path = endpoints::vector_stores::file_by_id(&vector_store_id, &file_id);
+        let path = path(&["vector_stores", &vector_store_id, "files", &file_id])?;
         self.http_client.delete(&path).await
     }
 
@@ -450,7 +450,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileBatch> {
         let vector_store_id = vector_store_id.into();
         let request = VectorStoreFileBatchRequest::new(file_ids);
-        let path = endpoints::vector_stores::file_batches(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id, "file_batches"])?;
         self.http_client.post(&path, &request).await
     }
 
@@ -487,7 +487,7 @@ impl VectorStoresApi {
         request: VectorStoreFileBatchRequest,
     ) -> Result<VectorStoreFileBatch> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::file_batches(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id, "file_batches"])?;
         self.http_client.post(&path, &request).await
     }
 
@@ -522,7 +522,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileBatch> {
         let vector_store_id = vector_store_id.into();
         let batch_id = batch_id.into();
-        let path = endpoints::vector_stores::file_batch_by_id(&vector_store_id, &batch_id);
+        let path = path(&["vector_stores", &vector_store_id, "file_batches", &batch_id])?;
         self.http_client.get(&path).await
     }
 
@@ -556,7 +556,13 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileBatch> {
         let vector_store_id = vector_store_id.into();
         let batch_id = batch_id.into();
-        let path = endpoints::vector_stores::cancel_file_batch(&vector_store_id, &batch_id);
+        let path = path(&[
+            "vector_stores",
+            &vector_store_id,
+            "file_batches",
+            &batch_id,
+            "cancel",
+        ])?;
         // Use an empty object for the body since this is a POST with no actual data
         let empty_body = serde_json::json!({});
         self.http_client.post(&path, &empty_body).await
@@ -604,7 +610,13 @@ impl VectorStoresApi {
     ) -> Result<ListVectorStoreFilesResponse> {
         let vector_store_id = vector_store_id.into();
         let batch_id = batch_id.into();
-        let path = endpoints::vector_stores::file_batch_files(&vector_store_id, &batch_id);
+        let path = path(&[
+            "vector_stores",
+            &vector_store_id,
+            "file_batches",
+            &batch_id,
+            "files",
+        ])?;
 
         let query_params = if let Some(params) = params {
             params.to_query_params()
@@ -637,7 +649,7 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         request: &VectorStoreSearchRequest,
     ) -> Result<VectorStoreSearchResults> {
-        let path = format!("/v1/vector_stores/{}/search", vector_store_id.into());
+        let path = path(&["vector_stores", &vector_store_id.into(), "search"])?;
         self.http_client.post(&path, request).await
     }
 
@@ -647,8 +659,14 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         file_id: impl Into<String>,
     ) -> Result<VectorStoreFileContent> {
-        let path = endpoints::vector_stores::file_by_id(&vector_store_id.into(), &file_id.into());
-        self.http_client.get(&format!("{path}/content")).await
+        let path = path(&[
+            "vector_stores",
+            &vector_store_id.into(),
+            "files",
+            &file_id.into(),
+            "content",
+        ])?;
+        self.http_client.get(&path).await
     }
 
     /// Search a vector store for relevant chunks
@@ -671,7 +689,7 @@ impl VectorStoresApi {
         filters: Option<serde_json::Value>,
     ) -> Result<serde_json::Value> {
         let vector_store_id = vector_store_id.into();
-        let path = format!("/v1/vector_stores/{vector_store_id}/search");
+        let path = path(&["vector_stores", &vector_store_id, "search"])?;
         let mut body = serde_json::json!({ "query": query });
         if let Some(max) = max_num_results {
             body["max_num_results"] = serde_json::json!(max);
@@ -697,7 +715,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFile> {
         let vector_store_id = vector_store_id.into();
         let file_id = file_id.into();
-        let path = endpoints::vector_stores::file_by_id(&vector_store_id, &file_id);
+        let path = path(&["vector_stores", &vector_store_id, "files", &file_id])?;
         let body = serde_json::json!({ "attributes": attributes });
         self.http_client.post(&path, &body).await
     }
@@ -719,13 +737,20 @@ impl VectorStoresApi {
     ) -> Result<serde_json::Value> {
         let vector_store_id = vector_store_id.into();
         let file_id = file_id.into();
-        let path = format!("/v1/vector_stores/{vector_store_id}/files/{file_id}/content");
+        let path = path(&[
+            "vector_stores",
+            &vector_store_id,
+            "files",
+            &file_id,
+            "content",
+        ])?;
         self.http_client.get(&path).await
     }
 
     /// Convenience method to wait for a vector store to be ready
     ///
-    /// This method polls the vector store status until it's completed, failed, or cancelled.
+    /// This method polls the vector store until it's no longer in progress. Check
+    /// [`VectorStore::is_ready`] on the result, as it can also have failed or expired.
     ///
     /// # Arguments
     ///
@@ -763,8 +788,8 @@ impl VectorStoresApi {
         loop {
             let vector_store = self.retrieve_vector_store(&vector_store_id).await?;
 
-            // Check if processing is complete
-            if vector_store.is_ready() || vector_store.has_failed() {
+            // Any other status is final: `expired` for one never becomes ready
+            if !vector_store.is_processing() {
                 return Ok(vector_store);
             }
 
@@ -846,6 +871,24 @@ impl VectorStoresApi {
         }
     }
 
+    /// Read every page of the list of vector stores
+    async fn all_vector_stores(&self) -> Result<ListVectorStoresResponse> {
+        let mut params = ListVectorStoresParams::new().with_limit(100);
+        let mut stores = Vec::new();
+        loop {
+            let page = self.list_vector_stores(Some(params.clone())).await?;
+            let more = page.has_more && !page.data.is_empty();
+            stores.extend(page.data);
+            match page.last_id {
+                // The same cursor again would read the same page for ever
+                Some(last_id) if more && params.after.as_ref() != Some(&last_id) => {
+                    params = params.with_after(last_id);
+                }
+                _ => return Ok(ListVectorStoresResponse::with_data(stores)),
+            }
+        }
+    }
+
     /// Get usage statistics for vector stores
     ///
     /// Returns statistics about vector stores in the organization.
@@ -869,7 +912,7 @@ impl VectorStoresApi {
     /// # });
     /// ```
     pub async fn get_usage_statistics(&self) -> Result<HashMap<String, String>> {
-        let stores = self.list_vector_stores(None).await?;
+        let stores = self.all_vector_stores().await?;
         let mut stats = HashMap::new();
 
         stats.insert("total_stores".to_string(), stores.data.len().to_string());

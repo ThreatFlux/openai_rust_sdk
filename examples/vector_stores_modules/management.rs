@@ -92,7 +92,12 @@ pub async fn demo_error_handling(
         .await
     {
         Ok(_) => println!("   Unexpected: Found non-existent vector store"),
-        Err(OpenAIError::ApiError { status: 404, .. }) => {
+        Err(
+            OpenAIError::Api {
+                status_code: 404, ..
+            }
+            | OpenAIError::ApiError { status: 404, .. },
+        ) => {
             println!("✅ Correctly handled 404 error for non-existent vector store");
         }
         Err(e) => println!("   Unexpected error: {e}"),

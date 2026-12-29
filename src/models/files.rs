@@ -235,9 +235,7 @@ impl File {
     /// Get the creation date as a formatted string
     #[must_use]
     pub fn created_at_formatted(&self) -> String {
-        use std::time::UNIX_EPOCH;
-        let datetime = UNIX_EPOCH + std::time::Duration::from_secs(self.created_at);
-        format!("{datetime:?}")
+        crate::models::vector_stores::common_utils::format_timestamp(self.created_at)
     }
 }
 
@@ -485,7 +483,7 @@ crate::impl_response_constructors!(FileDeleteResponse, id, "file");
 pub struct ListFilesParams {
     /// Filter files by purpose
     pub purpose: Option<FilePurpose>,
-    /// Maximum number of files to return (default 20, max 10,000)
+    /// Maximum number of files to return, up to 10,000, which is the default
     pub limit: Option<u32>,
     /// Pagination cursor - list files after this ID
     pub after: Option<String>,

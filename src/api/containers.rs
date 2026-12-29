@@ -82,6 +82,7 @@ impl ContainersApi {
         container_id: &str,
         metadata: serde_json::Value,
     ) -> Result<Container> {
+        validate_resource_id(container_id)?;
         let request = self
             .client
             .request(Method::PATCH, endpoints::containers::by_id(container_id))
@@ -241,6 +242,7 @@ impl ContainersApi {
         code: &str,
         timeout_ms: Option<u32>,
     ) -> Result<CodeExecutionResult> {
+        validate_resource_id(container_id)?;
         let request = CodeExecutionRequest {
             code: code.to_string(),
             timeout_ms,
@@ -264,6 +266,7 @@ impl ContainersApi {
         note = "the API has no such endpoint; set expires_after in ContainerConfig, which counts from the last activity"
     )]
     pub async fn keep_alive(&self, container_id: &str) -> Result<()> {
+        validate_resource_id(container_id)?;
         self.client
             .request(
                 Method::POST,

@@ -4,8 +4,8 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
+use crate::api::rest::path;
 use crate::error::Result;
-use crate::http_delete;
 use crate::http_get;
 use crate::models::models::{ListModelsResponse, Model, ModelDeleteResponse};
 
@@ -44,6 +44,16 @@ impl ModelsApi {
 
     // Generate HTTP client methods using macro
     http_get!(list_models, "/v1/models", ListModelsResponse);
-    http_get!(retrieve_model, "/v1/models/{}", model_id: impl AsRef<str>, Model);
-    http_delete!(delete_model, "/v1/models/{}", model_id: &str, ModelDeleteResponse);
+
+    /// Makes a GET request to /v1/models/{model_id}
+    pub async fn retrieve_model(&self, model_id: impl AsRef<str>) -> Result<Model> {
+        self.http_client
+            .get(&path(&["models", model_id.as_ref()])?)
+            .await
+    }
+
+    /// Makes a DELETE request to /v1/models/{model_id}
+    pub async fn delete_model(&self, model_id: &str) -> Result<ModelDeleteResponse> {
+        self.http_client.delete(&path(&["models", model_id])?).await
+    }
 }

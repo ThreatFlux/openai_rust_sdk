@@ -5,7 +5,7 @@
 
 use crate::api::base::HttpClient;
 use crate::error::{OpenAIError, Result};
-use std::path::Path;
+use std::path::{Component, Path};
 use tokio::fs;
 
 use super::reports::BatchReport;
@@ -111,6 +111,17 @@ impl<'a> BatchHelpers<'a> {
 
     /// Saves a YARA rule to the output directory
     async fn save_yara_rule(&self, rule_info: &YaraRuleInfo, output_dir: &Path) -> Result<()> {
+        // The ID comes from the results file and must not lead out of the directory
+        let mut parts = Path::new(&rule_info.custom_id).components();
+        if !matches!(
+            (parts.next(), parts.next()),
+            (Some(Component::Normal(name)), None) if name == rule_info.custom_id.as_str()
+        ) {
+            return Err(OpenAIError::FileError(format!(
+                "Custom ID {:?} can't be used as a file name",
+                rule_info.custom_id
+            )));
+        }
         let rule_filename = format!("{}.yar", rule_info.custom_id);
         let rule_path = output_dir.join(rule_filename);
         crate::helpers::write_string(&rule_path, &rule_info.rule_content).await
@@ -145,8 +156,8 @@ impl<'a> BatchHelpers<'a> {
             report.add_successful_response(response_content.len(), has_yara);
         }
 
-        // Handle error responses
-        if parsed.get("error").is_some() {
+        // Successful lines have an `error` field as well, set to null
+        if parsed.get("error").is_some_and(|error| !error.is_null()) {
             report.add_error_response(None);
         }
     }
@@ -191,9 +202,12 @@ impl<'a> BatchHelpers<'a> {
             return;
         };
 
+        // `error` is null when the request ran and the API refused it. The reply
+        // then holds the error.
         if let Some(error) = parsed.get("error") {
             let error_code = error
                 .get("code")
+                .or_else(|| parsed.pointer("/response/body/error/code"))
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             report.add_error_response(error_code);

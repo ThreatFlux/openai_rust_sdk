@@ -29,7 +29,7 @@ pub fn path(segments: &[&str]) -> Result<String> {
         }
         path.push('/');
         for byte in segment.bytes() {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b':') {
                 path.push(char::from(byte));
             } else {
                 let _ = write!(path, "%{byte:02X}");
@@ -189,6 +189,8 @@ mod tests {
             path(&["agents", "a/b?c#d é"]).unwrap(),
             "/v1/agents/a%2Fb%3Fc%23d%20%C3%A9"
         );
+        // Names of fine-tuned models hold colons, which a path segment may contain
+        assert_eq!(path(&["models", "ft:a::b"]).unwrap(), "/v1/models/ft:a::b");
         for bad in ["", ".", ".."] {
             assert!(path(&["agents", bad]).is_err());
         }

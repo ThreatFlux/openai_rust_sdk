@@ -227,9 +227,10 @@ pub mod utils {
     /// Format Unix timestamp as a human-readable string
     #[must_use]
     pub fn format_timestamp(timestamp: u64) -> String {
-        use std::time::UNIX_EPOCH;
-        let datetime = UNIX_EPOCH + std::time::Duration::from_secs(timestamp);
-        format!("{datetime:?}")
+        // The clock can't hold every value that a reply can
+        std::time::UNIX_EPOCH
+            .checked_add(std::time::Duration::from_secs(timestamp))
+            .map_or_else(|| timestamp.to_string(), |time| format!("{time:?}"))
     }
 
     /// Check if a timestamp is within the given number of seconds from now
@@ -240,7 +241,7 @@ pub mod utils {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
-            expires_at <= now + seconds
+            expires_at <= now.saturating_add(seconds)
         } else {
             false
         }
