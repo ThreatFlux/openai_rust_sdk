@@ -11,7 +11,8 @@ whose note names the replacement.
    deprecation warnings at everything that still works for now.
 2. Build request types with their constructors and `with_*` methods. Many are
    `#[non_exhaustive]` now, so that new fields no longer break callers. End
-   literals of the remaining types with `..Default::default()`.
+   literals of the remaining types with `..Default::default()`. Many reply
+   types have new fields as well, which matters if your tests build them.
 3. Add a `_` arm where you match on an enum of the API. New values decode as
    `Other`, `Unknown` or a new variant instead of failing.
 
@@ -54,6 +55,10 @@ transcript of what was said.
 | `stream: true` in `create_response` failed to parse the reply | Every `create_response` refuses it before sending |
 | `submit_function_results` accepted any call | It answers calls that this client received. Use `submit_function_results_to` for others. |
 | Transcription and translation errors were `ApiError` with raw JSON | They are `Api { status_code, message }` |
+| IDs went into the path of a request as given | They are escaped, and an empty ID, `.` or `..` is an `InvalidRequest` error. Files, uploads, Batch, vector stores, containers, conversations, skills, models and administration do this. Containers refuse every ID with other characters than letters, digits, `-` and `_`. |
+| `BatchApi::wait_for_completion` returned `RequestError` at its deadline | It returns `Timeout`, as the other polling helpers do |
+| `wait_for_vector_store_ready` waited on for a store that was cancelled or had expired | It returns the store. Check `is_ready()`. |
+| `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page |
 
 ## Realtime
 
@@ -62,14 +67,20 @@ are in `models::realtime`.
 
 | Before | Now |
 | --- | --- |
-| `RealtimeEvent` | `RealtimeClientEvent` to send, `RealtimeServerEvent` to receive |
+| `RealtimeEvent` | `RealtimeClientEvent` to send, `RealtimeServerEvent` to receive. `send_event` takes a reference. |
 | `ConversationItem`, `ContentPart`, `ConversationRole` | `RealtimeItem`, `RealtimeContent`, `RealtimeRole` |
 | `ResponseConfig`, `ResponseInfo`, `ResponseUsage` | `RealtimeResponseParams`, `RealtimeResponse`, `RealtimeUsage` |
 | `TurnDetectionConfig` | `RealtimeServerVad` or `RealtimeSemanticVad` |
 | `Pcm16`, `G711Ulaw`, `G711Alaw` | `pcm()`, `Pcmu`, `Pcma` |
+| `RealtimeVoice::Fable`, `Onyx`, `Nova` | Another voice, such as `Marin` or `Cedar` |
+| `InputAudioTranscriptionConfig` | `RealtimeTranscription`, set with `RealtimeSessionConfig::with_input_transcription` |
+| `RealtimeClientSecretSession`, `RealtimeClientSecretRequest.session` as JSON | `RealtimeSessionParams` |
+| `RealtimeSessionBuilder::build` returned a `RealtimeSessionRequest` | It returns the `RealtimeSessionConfig` that `create_session` takes |
+| `RealtimeError::new`, `is_rate_limit_error` and the other checks | Compare `error_type` |
 | `create_session` contacted the server | It prepares a session. Call `connect_webrtc` next, or `connect` for both steps. |
 | `event_stream().await`, `audio_stream().await`, `get_stats().await`, `connection_state().await` | The same calls without `.await`. Events arrive as `Result<RealtimeServerEvent>`. |
 | `start_audio_input`, `stop_audio_input`, `temperature` | Removed. They had no effect, or the API has no such setting. |
+| `RealtimeSession::new`, its `set_*` and `handle_*` methods, `AudioChannels`, `EventChannels` | Removed. They were internals. |
 
 `RealtimeSessionConfig`, `RealtimeTool`, `RealtimeVoice`, `RealtimeAudioFormat`,
 `RealtimeModality` and `RealtimeError` moved from `models::realtime_audio` to
@@ -80,13 +91,14 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 
 | Before | Now |
 | --- | --- |
-| `EnhancedTool::ComputerUse`, `ToolBuilder::computer_use()` | `ToolBuilder::computer()`, or `computer_use_preview(..)` |
+| `EnhancedTool::ComputerUse`, `ToolBuilder::computer_use()`, `ComputerUseConfig`, `ComputerUseBuilder` | `ToolBuilder::computer()`, or `computer_use_preview(..)` |
 | `McpApproval::Sensitive` | `Always`, `Never` or `Filter(..)` |
-| `McpTool` literals | `McpTool::server`, `connector` or `tunnel` |
-| `CodeInterpreterConfig` mode, ID and limits | `container` |
+| `McpTool` literals | `McpTool::server`, `connector` or `tunnel`. `server_url` and `require_approval` are `Option`, and `timeout_ms` is gone. |
+| `CodeInterpreterConfig` mode, ID and limits, and their builder methods | `container` |
 | `FileSearchConfig.max_chunks`, `file_types` | `max_num_results`, `filters` |
 | `SearchFilters.include_domains` | `allowed_domains`. The other filters are gone, because the API has none. |
-| `ImageGenerationConfig` `style` and `n` | Removed |
+| `WebSearchConfig` `max_results` and `time_range` | Removed, with their builder methods. `search_context_size` sets how much is read. |
+| `ImageGenerationConfig` `style` and `n` | Removed, with the builder methods `style` and `count` |
 
 `EnhancedTool::Raw` sends a tool that the crate doesn't know.
 
@@ -103,16 +115,28 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 ## Conversations, containers and skills
 
 - `ConversationItem`: `id` is an `Option`, and fields of the item type are in
-  `extra`. `delete_conversation_item` returns the `Conversation`.
+  `extra`. `object`, `conversation_id` and `created_at` are gone, because the API
+  doesn't send them. `delete_conversation_item` returns the `Conversation`.
 - `Container`: `last_activity_at` is `last_active_at`, and `expires_at` is
-  `expires_after`. `ContainerBuilder` is replaced by
-  `ContainerConfig::new(name).with_*`.
-- Container files: `filename` is `path`, and `size` is `bytes`.
+  `expires_after`. The fields that the API never sent are gone: `python_version`,
+  `libraries`, `metadata`, `files`, `memory_usage_mb` and `cpu_usage_percent`.
+- `ContainerConfig` needs a name and has no `Default`. `ContainerBuilder` is
+  replaced by `ContainerConfig::new(name).with_*`, `memory_limit_mb` by
+  `memory_limit`, and `expiration_minutes` by `expires_after`. The API has no
+  `python_version`, `libraries`, `cpu_limit` or `metadata`.
+- `ContainerStatus`: `Creating`, `Idle`, `Deleting` and `Error` are gone. Other
+  values decode as `Other`.
+- `ListContainersParams` and `ListConversationItemsParams` have no `before`, and
+  the container list has no `status` filter.
+- Container files are `ContainerFileMetadata`: `filename` is `path`, and `size` is
+  `bytes`.
 - `create_skill` and `create_skill_version` take a `SkillUpload`, made with
-  `files`, `zip` or `from_dir`. `UpdateSkillRequest` sets only the default
-  version. Skill content is a zip as `Vec<u8>`.
+  `files`, `zip` or `from_dir`, in place of `CreateSkillRequest` and
+  `CreateSkillVersionRequest`. The latter also takes whether the version becomes
+  the default. `UpdateSkillRequest` sets only the default version. Skill content is
+  a zip as `Vec<u8>`, so `SkillContent` and `SkillVersionContent` are gone.
 - `Skill`: `latest_version_id` is `latest_version`, and `active_version_id` is
-  `default_version`.
+  `default_version`. Skills and versions have no `metadata`.
 
 ## Images and audio
 
@@ -134,8 +158,14 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 ## Administration
 
 - `Invite.invited_at` is `created_at`. `AuditLog.effective_at` is a `u64`, and
-  `event_details()` replaces `details`.
+  `event_details()` replaces `details` and `api_key`.
 - Names, emails and other values that the API may leave out are `Option`.
+  `UpdateUserRequest.role`, `UpdateProjectRequest.name` and
+  `CreateProjectUserRequest.user_id` are too, because they became optional in the
+  request. The `new` functions still take them.
+- `UserList`, `ProjectList` and the other lists are aliases of `AdminList<T>`.
+- `AdminApiKey.value` is a `Secret`, which stays out of `Debug` output. Read it
+  with `expose()`.
 - `ProjectRateLimit.batch` is `batch_1_day_max_input_tokens`.
 - The methods that returned plain JSON are deprecated in favor of typed handles,
   such as `admin.webhook_endpoints().list(..)` or

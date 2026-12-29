@@ -26,6 +26,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `ResponsesApi` and `StreamingApi` refuse settings that Chat Completions doesn't
   have, such as `previous_response_id` and `enhanced_tools`, instead of ignoring them.
 - `ResponseOutput` and `StreamDelta` have a new field, `refusal`.
+- `AdminApiKey.value` is a `Secret`, and `BatchApi::wait_for_completion` returns
+  `Timeout` at its deadline.
 
 ### Added
 
@@ -112,6 +114,20 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   ones, which it counts, instead of the sent ones.
 - `AudioBuffer::peak_amplitude` and the noise gate of `AudioProcessor` handle the
   lowest 16-bit sample, which made debug builds panic.
+- Debug output of administration replies no longer shows new API keys and signing
+  secrets.
+- IDs are escaped in the paths of files, uploads, Batch, vector stores, containers,
+  models and administration, and an empty ID, `.` or `..` is refused. Before,
+  `delete_project_user("..", user)` removed the user from the organization.
+- `wait_for_vector_store_ready` returns when the store was cancelled or has expired.
+- `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics`
+  read every page of the list.
+- `upload_files_parallel` with a limit of 0 waited for ever.
+- Batch reports counted each successful line as an error too, and left out the error
+  code of refused requests. `process_yara_results` wrote outside the output directory
+  if a custom ID in the results named another path.
+- `WebhookVerifier::unwrap` accepts deliveries without `object`.
+- Timestamps beyond the range of the system clock no longer panic when formatted.
 
 ### Deprecated
 

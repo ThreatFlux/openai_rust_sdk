@@ -135,7 +135,9 @@ admin key before sending a request.
 The Administration client has a typed method for every documented operation:
 
 ```rust,no_run
-use openai_rust_sdk::{AdminApi, CreateAdminApiKeyRequest};
+use openai_rust_sdk::api::common::ApiClientConstructors;
+use openai_rust_sdk::models::admin::CreateAdminApiKeyRequest;
+use openai_rust_sdk::AdminApi;
 
 # async fn example() -> openai_rust_sdk::Result<()> {
 let admin = AdminApi::new(std::env::var("OPENAI_ADMIN_KEY").unwrap())?;
