@@ -4,7 +4,8 @@ use super::constants::SCORE_MAPPINGS;
 use crate::{De, Ser};
 
 /// Confidence scores for each category (0.0 to 1.0)
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, PartialEq, Ser, De)]
+#[serde(default)]
 pub struct CategoryScores {
     /// Hate confidence score
     pub hate: f64,
@@ -45,6 +46,21 @@ pub struct CategoryScores {
     /// Harassment/threatening confidence score
     #[serde(rename = "harassment/threatening")]
     pub harassment_threatening: f64,
+
+    /// Score of the illicit category
+    pub illicit: f64,
+
+    /// Score of the illicit category with violence
+    #[serde(rename = "illicit/violent")]
+    pub illicit_violent: f64,
+
+    /// Score of likely sexual abuse material of children, from the CSAM model
+    #[serde(rename = "likely-csam", skip_serializing_if = "Option::is_none")]
+    pub likely_csam: Option<f64>,
+
+    /// The same for material made by generative AI, from the CSAM model
+    #[serde(rename = "likely-csam/gen-ai", skip_serializing_if = "Option::is_none")]
+    pub likely_csam_gen_ai: Option<f64>,
 }
 
 impl CategoryScores {

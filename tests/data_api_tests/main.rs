@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 mod batch;
 mod files;
+mod moderations;
 mod vector_stores;
 #[path = "../support/wire.rs"]
 mod wire;

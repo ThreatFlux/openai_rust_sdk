@@ -3,7 +3,9 @@
 use crate::{De, Ser};
 
 /// Category flags indicating which policies are violated
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Ser, De)]
+#[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct ModerationCategories {
     /// Content that expresses, incites, or promotes hate based on race, gender, ethnicity, religion, nationality, sexual orientation, disability status, or caste
     pub hate: bool,
@@ -44,4 +46,25 @@ pub struct ModerationCategories {
     /// Harassment content that also includes violence or serious harm towards any target
     #[serde(rename = "harassment/threatening")]
     pub harassment_threatening: bool,
+
+    /// Advice or instruction on wrongdoing. False on older models, which don't have it.
+    #[serde(deserialize_with = "crate::models::wire::null_as_default")]
+    pub illicit: bool,
+
+    /// Wrongdoing that includes violence or getting a weapon. False on older models,
+    /// which don't have it.
+    #[serde(
+        rename = "illicit/violent",
+        deserialize_with = "crate::models::wire::null_as_default"
+    )]
+    pub illicit_violent: bool,
+
+    /// Likely sexual abuse material of children. Only from the CSAM model, which has no
+    /// other categories.
+    #[serde(rename = "likely-csam", skip_serializing_if = "Option::is_none")]
+    pub likely_csam: Option<bool>,
+
+    /// The same, made by generative AI. Only from the CSAM model.
+    #[serde(rename = "likely-csam/gen-ai", skip_serializing_if = "Option::is_none")]
+    pub likely_csam_gen_ai: Option<bool>,
 }

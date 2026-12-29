@@ -1,7 +1,10 @@
 //! Response structures for the moderations API
 
-use super::{CategoryScores, ModerationCategories, constants::CATEGORY_MAPPINGS};
+use super::{
+    CategoryScores, ModerationCategories, ModerationInputType, constants::CATEGORY_MAPPINGS,
+};
 use crate::{De, Ser};
+use std::collections::BTreeMap;
 
 /// Response from moderations API
 #[derive(Debug, Clone, Ser, De)]
@@ -27,6 +30,10 @@ pub struct ModerationResult {
 
     /// Category-specific confidence scores
     pub category_scores: CategoryScores,
+
+    /// For each category, the kinds of input its score applies to. Empty on older models.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub category_applied_input_types: BTreeMap<String, Vec<ModerationInputType>>,
 }
 
 impl ModerationResponse {
@@ -61,6 +68,14 @@ impl ModerationResponse {
 }
 
 impl ModerationResult {
+    /// The kinds of input that the score of a category, such as `violence`, applies to
+    #[must_use]
+    pub fn applied_input_types(&self, category: &str) -> &[ModerationInputType] {
+        self.category_applied_input_types
+            .get(category)
+            .map_or(&[], Vec::as_slice)
+    }
+
     /// Check if this result has any violations in specific categories
     #[must_use]
     pub fn has_hate_violations(&self) -> bool {

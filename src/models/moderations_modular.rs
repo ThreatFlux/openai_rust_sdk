@@ -22,6 +22,7 @@ mod tests {
             violence_graphic: 0.1,
             harassment: 0.1,
             harassment_threatening: 0.1,
+            ..Default::default()
         }
     }
 
@@ -39,6 +40,7 @@ mod tests {
             violence_graphic: false,
             harassment: false,
             harassment_threatening: false,
+            ..Default::default()
         }
     }
 
@@ -56,6 +58,7 @@ mod tests {
             violence_graphic: true,
             harassment: true,
             harassment_threatening: true,
+            ..Default::default()
         }
     }
 
@@ -124,6 +127,7 @@ mod tests {
             violence_graphic: 0.0,
             harassment: 0.5,
             harassment_threatening: 0.0,
+            ..Default::default()
         };
 
         assert_eq!(scores.max_score(), 0.9);
@@ -143,6 +147,7 @@ mod tests {
             violence_graphic: 0.0,
             harassment: 0.5,
             harassment_threatening: 0.0,
+            ..Default::default()
         };
 
         let high_scores = scores.scores_above_threshold(0.7);
@@ -165,6 +170,7 @@ mod tests {
             violence_graphic: false,
             harassment: false,
             harassment_threatening: false,
+            ..Default::default()
         };
 
         let scores = CategoryScores {
@@ -179,12 +185,14 @@ mod tests {
             violence_graphic: 0.1,
             harassment: 0.1,
             harassment_threatening: 0.0,
+            ..Default::default()
         };
 
         let result = ModerationResult {
             flagged: true,
             categories,
             category_scores: scores,
+            category_applied_input_types: Default::default(),
         };
 
         assert!(result.has_hate_violations());
@@ -224,6 +232,7 @@ mod tests {
                 flagged,
                 categories: categories_creator(),
                 category_scores: scores.clone(),
+                category_applied_input_types: Default::default(),
             };
 
             let violations = result.violated_categories();

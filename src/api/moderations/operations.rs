@@ -2,7 +2,7 @@
 
 use super::client::ModerationsApi;
 use crate::error::{OpenAIError, Result};
-use crate::models::moderations::{ModerationRequest, ModerationResult};
+use crate::models::moderations::{ModerationInputItem, ModerationRequest, ModerationResult};
 
 impl ModerationsApi {
     /// Moderate a single text input (convenience method)
@@ -24,6 +24,21 @@ impl ModerationsApi {
         model: &str,
     ) -> Result<ModerationResult> {
         let request = ModerationRequest::new(text).with_model(model);
+        let response = self.create_moderation(&request).await?;
+
+        response
+            .results
+            .into_iter()
+            .next()
+            .ok_or_else(|| OpenAIError::ParseError("No moderation result returned".to_string()))
+    }
+
+    /// Classify text and images that belong together. The result covers all of them.
+    pub async fn moderate_items(
+        &self,
+        items: Vec<ModerationInputItem>,
+    ) -> Result<ModerationResult> {
+        let request = ModerationRequest::new_multi_modal(items);
         let response = self.create_moderation(&request).await?;
 
         response
