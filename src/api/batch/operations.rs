@@ -4,10 +4,11 @@
 //! cancellation, listing, and completion waiting.
 
 use crate::api::base::HttpClient;
+use crate::api::polling::poll;
 use crate::api::rest::path;
-use crate::error::{OpenAIError, Result};
+use crate::error::Result;
 use reqwest::Method;
-use tokio::time;
+use std::time::Duration;
 
 use super::models::{Batch, BatchList, CreateBatchRequest};
 use super::types::BatchStatus;
@@ -79,44 +80,34 @@ impl<'a> BatchOperations<'a> {
             .await
     }
 
-    /// Waits for a batch to complete, polling the status at regular intervals
+    /// Waits for a batch to complete, polling the status at regular intervals.
+    ///
+    /// `max_wait_secs` (24 hours by default) covers the pauses and the requests. With 0 the
+    /// status is checked once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Timeout`](crate::OpenAIError::Timeout) when the batch isn't finished by then, and an error if
+    /// a request fails.
     pub async fn wait_for_completion(
         &self,
         batch_id: &str,
         poll_interval_secs: Option<u64>,
         max_wait_secs: Option<u64>,
     ) -> Result<Batch> {
-        let poll_interval = time::Duration::from_secs(poll_interval_secs.unwrap_or(30));
-        let max_wait = time::Duration::from_secs(max_wait_secs.unwrap_or(24 * 60 * 60)); // 24 hours
-        let start_time = std::time::Instant::now();
-
-        loop {
+        let interval = Duration::from_secs(poll_interval_secs.unwrap_or(30));
+        let limit = Duration::from_secs(max_wait_secs.unwrap_or(24 * 60 * 60));
+        poll(&format!("Batch {batch_id}"), interval, limit, || async {
             let batch = self.get_batch_status(batch_id).await?;
-
-            // Check if batch has reached a terminal state
-            match batch.status {
+            let finished = matches!(
+                batch.status,
                 BatchStatus::Completed
-                | BatchStatus::Failed
-                | BatchStatus::Expired
-                | BatchStatus::Cancelled => {
-                    return Ok(batch);
-                }
-                _ => {
-                    // Continue polling
-                }
-            }
-
-            // Check if we've exceeded the maximum wait time
-            let remaining = max_wait.saturating_sub(start_time.elapsed());
-            if remaining.is_zero() {
-                return Err(OpenAIError::Timeout(format!(
-                    "Timeout waiting for batch {} to complete after {} seconds",
-                    batch_id,
-                    max_wait.as_secs()
-                )));
-            }
-
-            time::sleep(poll_interval.min(remaining)).await;
-        }
+                    | BatchStatus::Failed
+                    | BatchStatus::Expired
+                    | BatchStatus::Cancelled
+            );
+            Ok(finished.then_some(batch))
+        })
+        .await
     }
 }

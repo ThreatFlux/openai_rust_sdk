@@ -47,16 +47,18 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
+use crate::api::polling::poll;
 use crate::api::rest::path;
 use crate::error::{OpenAIError, Result};
 use crate::models::vector_stores::{
     ListVectorStoreFilesParams, ListVectorStoreFilesResponse, ListVectorStoresParams,
     ListVectorStoresResponse, QueryParamBuilder, VectorStore, VectorStoreDeleteResponse,
-    VectorStoreFile, VectorStoreFileBatch, VectorStoreFileBatchRequest, VectorStoreFileContent,
-    VectorStoreFileDeleteResponse, VectorStoreFileRequest, VectorStoreRequest,
-    VectorStoreSearchRequest, VectorStoreSearchResults,
+    VectorStoreFile, VectorStoreFileBatch, VectorStoreFileBatchRequest, VectorStoreFileBatchStatus,
+    VectorStoreFileContent, VectorStoreFileDeleteResponse, VectorStoreFileRequest,
+    VectorStoreRequest, VectorStoreSearchRequest, VectorStoreSearchResults,
 };
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// `OpenAI` Vector Stores API client for vector store management operations
 #[derive(Debug, Clone)]
@@ -755,7 +757,8 @@ impl VectorStoresApi {
     /// # Arguments
     ///
     /// * `vector_store_id` - The ID of the vector store to wait for
-    /// * `max_wait_seconds` - Maximum time to wait before giving up (default: 300 seconds)
+    /// * `max_wait_seconds` - Longest wait, requests included (default: 300 seconds). With 0 the
+    ///   status is checked once.
     /// * `poll_interval_seconds` - How often to check the status (default: 5 seconds)
     ///
     /// # Returns
@@ -780,29 +783,15 @@ impl VectorStoresApi {
         max_wait_seconds: Option<u64>,
         poll_interval_seconds: Option<u64>,
     ) -> Result<VectorStore> {
-        let vector_store_id = vector_store_id.into();
-        let max_wait = max_wait_seconds.unwrap_or(300);
-        let poll_interval = poll_interval_seconds.unwrap_or(5);
-        let start_time = std::time::Instant::now();
-
-        loop {
-            let vector_store = self.retrieve_vector_store(&vector_store_id).await?;
-
+        let id = vector_store_id.into();
+        let interval = Duration::from_secs(poll_interval_seconds.unwrap_or(5));
+        let limit = Duration::from_secs(max_wait_seconds.unwrap_or(300));
+        poll(&format!("Vector store {id}"), interval, limit, || async {
+            let vector_store = self.retrieve_vector_store(&id).await?;
             // Any other status is final: `expired` for one never becomes ready
-            if !vector_store.is_processing() {
-                return Ok(vector_store);
-            }
-
-            // Check timeout
-            if start_time.elapsed().as_secs() >= max_wait {
-                return Err(OpenAIError::Timeout(format!(
-                    "Vector store {vector_store_id} did not become ready within {max_wait} seconds"
-                )));
-            }
-
-            // Wait before next poll
-            tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval)).await;
-        }
+            Ok((!vector_store.is_processing()).then_some(vector_store))
+        })
+        .await
     }
 
     /// Convenience method to wait for a file batch to complete
@@ -813,7 +802,8 @@ impl VectorStoresApi {
     ///
     /// * `vector_store_id` - The ID of the vector store
     /// * `batch_id` - The ID of the batch to wait for
-    /// * `max_wait_seconds` - Maximum time to wait before giving up (default: 300 seconds)
+    /// * `max_wait_seconds` - Longest wait, requests included (default: 300 seconds). With 0 the
+    ///   status is checked once.
     /// * `poll_interval_seconds` - How often to check the status (default: 5 seconds)
     ///
     /// # Returns
@@ -840,35 +830,17 @@ impl VectorStoresApi {
         max_wait_seconds: Option<u64>,
         poll_interval_seconds: Option<u64>,
     ) -> Result<VectorStoreFileBatch> {
-        let vector_store_id = vector_store_id.into();
-        let batch_id = batch_id.into();
-        let max_wait = max_wait_seconds.unwrap_or(300);
-        let poll_interval = poll_interval_seconds.unwrap_or(5);
-        let start_time = std::time::Instant::now();
-
-        loop {
+        let (store_id, id) = (vector_store_id.into(), batch_id.into());
+        let interval = Duration::from_secs(poll_interval_seconds.unwrap_or(5));
+        let limit = Duration::from_secs(max_wait_seconds.unwrap_or(300));
+        poll(&format!("File batch {id}"), interval, limit, || async {
             let batch = self
-                .retrieve_vector_store_file_batch(&vector_store_id, &batch_id)
+                .retrieve_vector_store_file_batch(&store_id, &id)
                 .await?;
-
-            // Check if processing is complete
-            if !matches!(
-                batch.status,
-                crate::models::vector_stores::VectorStoreFileBatchStatus::InProgress
-            ) {
-                return Ok(batch);
-            }
-
-            // Check timeout
-            if start_time.elapsed().as_secs() >= max_wait {
-                return Err(OpenAIError::Timeout(format!(
-                    "File batch {batch_id} did not complete within {max_wait} seconds"
-                )));
-            }
-
-            // Wait before next poll
-            tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval)).await;
-        }
+            let running = matches!(batch.status, VectorStoreFileBatchStatus::InProgress);
+            Ok((!running).then_some(batch))
+        })
+        .await
     }
 
     /// Read every page of the list of vector stores

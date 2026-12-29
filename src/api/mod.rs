@@ -54,6 +54,8 @@ pub mod models;
 pub mod moderations;
 /// File parts and form fields for multipart uploads
 pub mod multipart;
+/// Waiting for background jobs
+mod polling;
 /// Realtime API: client secrets, calls and WebSocket sessions
 pub mod realtime;
 /// Realtime over WebRTC, and local audio helpers

@@ -2,7 +2,7 @@
 
 use super::*;
 use openai_rust_sdk::OpenAIError;
-use openai_rust_sdk::api::batch::BatchApi;
+use openai_rust_sdk::api::batch::{BatchApi, BatchStatus};
 use openai_rust_sdk::api::common::ApiClientConstructors;
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::api::models::ModelsApi;
@@ -135,26 +135,51 @@ async fn waiting_for_a_vector_store_ends_with_any_final_status() {
     }
 }
 
-#[tokio::test]
-async fn waiting_past_the_deadline_is_a_timeout() {
+/// Wait at most `limit` seconds, with status requests that take `delay` to answer.
+/// Returns the result and how many were made, some time after the end.
+async fn wait_for_batch(
+    status: &str,
+    delay: Duration,
+    interval: u64,
+    limit: u64,
+) -> (Result<BatchStatus, OpenAIError>, usize) {
     let server = MockServer::start().await;
+    let batch = json!({
+        "id": "batch_1", "object": "batch", "endpoint": "/v1/responses", "errors": null,
+        "input_file_id": "file_1", "completion_window": "24h", "status": status, "created_at": 1});
+    let reply = ResponseTemplate::new(200).set_body_json(batch);
     Mock::given(path("/v1/batches/batch_1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "batch_1", "object": "batch", "endpoint": "/v1/responses", "errors": null,
-            "input_file_id": "file_1", "completion_window": "24h", "status": "in_progress",
-            "created_at": 1})))
+        .respond_with(reply.set_delay(delay))
         .mount(&server)
         .await;
     let api: BatchApi = client(&server);
-    for limit in [0, 1] {
-        // The interval is longer than the limit, which still holds.
-        let wait = api.wait_for_completion("batch_1", Some(30), Some(limit));
-        let error = tokio::time::timeout(Duration::from_secs(10), wait)
-            .await
-            .expect("the wait goes past its limit")
-            .unwrap_err();
+    let wait = api.wait_for_completion("batch_1", Some(interval), Some(limit));
+    let result = tokio::time::timeout(Duration::from_secs(limit + 2), wait)
+        .await
+        .expect("the wait goes past its limit");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let requests = server.received_requests().await.unwrap().len();
+    (result.map(|batch| batch.status), requests)
+}
+
+#[tokio::test]
+async fn a_wait_ends_at_its_limit() {
+    let (now, late) = (Duration::ZERO, Duration::from_secs(5));
+    // An interval longer than the limit or as long, a request that is still running, and
+    // a limit of zero, which checks once
+    for (status, delay, interval, limit) in [
+        ("in_progress", now, 30, 1),
+        ("in_progress", now, 1, 1),
+        ("completed", late, 30, 1),
+        ("in_progress", now, 30, 0),
+    ] {
+        let (result, requests) = wait_for_batch(status, delay, interval, limit).await;
+        let error = result.unwrap_err();
         assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
+        assert_eq!(requests, 1, "{status} {interval} {limit}");
     }
+    let (result, requests) = wait_for_batch("completed", now, 30, 0).await;
+    assert_eq!((result.unwrap(), requests), (BatchStatus::Completed, 1));
 }
 
 #[tokio::test]
