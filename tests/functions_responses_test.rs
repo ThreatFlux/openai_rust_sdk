@@ -615,3 +615,106 @@ async fn function_results_can_be_sent_again_after_an_error() {
         .unwrap_err();
     assert!(error.to_string().contains("no function results"));
 }
+
+#[tokio::test]
+async fn a_function_conversation_answers_every_reply_in_turn() {
+    // Through Responses, where each round names the response it answers
+    let server = MockServer::start_async().await;
+    let tools = json!([responses_weather()]);
+    let first = expect(
+        &server,
+        RESPONSES,
+        json!({"model": "gpt-6-luna", "tools": tools, "input": [{"type": "message",
+            "role": "user", "content": [{"type": "input_text", "text": "Compare"}]}]}),
+        response(
+            "resp_1",
+            "completed",
+            json!([function_item("call_1", "Oslo")]),
+        ),
+    )
+    .await;
+    let mut rounds = Vec::new();
+    for (id, call, next) in [
+        ("resp_1", "call_1", "resp_2"),
+        ("resp_2", "call_2", "resp_3"),
+    ] {
+        let output = if next == "resp_2" {
+            json!([function_item("call_2", "Rome")])
+        } else {
+            json!([text_item("Rome is warmer")])
+        };
+        rounds.push(
+            server
+                .mock_async(|when, then| {
+                    when.method(POST)
+                        .path(RESPONSES)
+                        .body_includes(format!("\"previous_response_id\":\"{id}\""))
+                        .body_includes(format!("\"call_id\":\"{call}\""));
+                    then.status(200)
+                        .json_body(response(next, "completed", output));
+                })
+                .await,
+        );
+    }
+    let client = OpenAIClient::with_base_url("test-key", server.base_url()).unwrap();
+    let ask = |max| {
+        let question = vec![Message::user("Compare")];
+        client.function_conversation("gpt-6-luna", question, vec![weather()], max)
+    };
+    let results = ask(None).await.unwrap();
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[2].content.as_deref(), Some("Rome is warmer"));
+    first.assert_calls_async(1).await;
+    for round in &rounds {
+        round.assert_calls_async(1).await;
+    }
+
+    // Calls that are left when the rounds are over stay visible.
+    let results = ask(Some(1)).await.unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[1].function_calls[0].call_id, "call_2");
+    assert!(ask(Some(0)).await.unwrap().is_empty());
+    first.assert_calls_async(2).await;
+}
+
+#[tokio::test]
+async fn a_function_conversation_keeps_its_messages_in_chat_completions() {
+    let server = MockServer::start_async().await;
+    let call = |id: &str, city: &str| json!({"role": "assistant", "content": null, "tool_calls": [chat_call(id, city)]});
+    let mocks = [
+        (1, completion(call("call_1", "Oslo"))),
+        (3, completion(call("call_2", "Rome"))),
+        (
+            5,
+            completion(json!({"role": "assistant", "content": "Rome is warmer"})),
+        ),
+    ];
+    let mut expected = Vec::new();
+    for (length, reply) in mocks {
+        expected.push(
+            server
+                .mock_async(|when, then| {
+                    when.method(POST).path(CHAT).is_true(move |request| {
+                        let body: Value = serde_json::from_slice(request.body_ref()).unwrap();
+                        body["messages"].as_array().unwrap().len() == length
+                    });
+                    then.status(200).json_body(reply);
+                })
+                .await,
+        );
+    }
+    let results = OpenAIClient::with_base_url("test-key", server.base_url())
+        .unwrap()
+        .function_conversation(
+            "gpt-4.1",
+            vec![Message::user("Compare")],
+            vec![weather()],
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(results[2].content.as_deref(), Some("Rome is warmer"));
+    for mock in expected {
+        mock.assert_async().await;
+    }
+}
