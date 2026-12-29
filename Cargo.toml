@@ -44,7 +44,6 @@ tokio-stream = "0.1.19"
 # Frame codec only. The HTTP upgrade goes through reqwest, so no TLS or connector
 # features are needed; "handshake" provides the Sec-WebSocket-Accept digest.
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
-eventsource-stream = "0.2.3"
 futures = "0.3.34"
 jiff = { version = "1.1.1", features = ["serde"] }
 indexmap = { version = "2.15.0", features = ["serde"] }

@@ -4,12 +4,12 @@ use super::{DeleteResponseAck, ResponseInputItemList, ResponsesEnvelopeStream};
 use crate::api::base::{ApiRequest, HttpClient};
 use crate::api::common::{StandardListParams, build_list_query_params};
 use crate::api::rest::{Query, Rest};
+use crate::api::sse::events;
 use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
     InputTokenCountResponse, ResponseInclude, ResponseObject, ResponseStreamEnvelope,
     RetrieveResponseOptions,
 };
-use eventsource_stream::Eventsource;
 use futures::StreamExt;
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderValue};
@@ -155,28 +155,7 @@ pub(super) fn include_query(include: &[ResponseInclude]) -> Query {
 /// Send a request and decode its server-sent events
 async fn stream(request: ApiRequest<'_>) -> Result<ResponsesEnvelopeStream> {
     let request = request.header(ACCEPT, HeaderValue::from_static("text/event-stream"));
-    let events = request
-        .send_raw()
-        .await?
-        .bytes_stream()
-        .eventsource()
-        .take_while(|event| {
-            std::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
-        })
-        .filter_map(|event| std::future::ready(parse_sse_envelope(event)));
+    let events = events(request.send_raw().await?)
+        .map(|event| event.and_then(ResponseStreamEnvelope::from_sse));
     Ok(Box::pin(events))
-}
-
-/// Parse one framed event, retaining wire metadata and explicit errors.
-pub(super) fn parse_sse_envelope(
-    event: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
-    >,
-) -> Option<Result<ResponseStreamEnvelope>> {
-    match event {
-        Ok(event) if event.event == "ping" || event.data.trim() == "[DONE]" => None,
-        Ok(event) => Some(ResponseStreamEnvelope::from_sse(event)),
-        Err(err) => Some(Err(OpenAIError::streaming(err.to_string()))),
-    }
 }

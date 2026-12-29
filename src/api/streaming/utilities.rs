@@ -1,5 +1,6 @@
 //! Utility functions for streaming operations
 
+use crate::api::sse::SseEvent;
 use crate::error::{ApiErrorResponse, OpenAIError, Result};
 use crate::models::responses::{ResponseChoice, ResponseOutput, ResponseResult, StreamChunk};
 use serde::Serialize;
@@ -49,12 +50,7 @@ pub fn to_streaming_json<T: Serialize>(request: &T) -> Result<serde_json::Value>
 }
 
 /// Process individual stream events
-pub fn process_stream_event(
-    event_result: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
-    >,
-) -> Option<Result<StreamChunk>> {
+pub fn process_stream_event(event_result: Result<SseEvent>) -> Option<Result<StreamChunk>> {
     match event_result {
         Ok(event) => {
             if event.data == "[DONE]" {

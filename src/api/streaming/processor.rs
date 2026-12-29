@@ -103,19 +103,29 @@ fn function_event(
         | ResponseStreamEvent::ResponseIncomplete { response, .. } => {
             return Ok((Some(completed(&response)), true));
         }
+        other => {
+            check_failure(other)?;
+            None
+        }
+    };
+    Ok((event, false))
+}
+
+/// Turn an event that reports a failure into an error
+fn check_failure(event: ResponseStreamEvent) -> Result<()> {
+    match event {
         ResponseStreamEvent::ResponseFailed { response, .. } => {
             ensure_answered(&response)?;
-            return Err(OpenAIError::streaming("the response failed"));
+            Err(OpenAIError::streaming("the response failed"))
         }
         ResponseStreamEvent::StreamError { error, .. } => {
             let message = error.message.or(error.code);
-            return Err(OpenAIError::streaming(
-                message.unwrap_or_else(|| "the stream reported an error".to_string()),
-            ));
+            Err(OpenAIError::streaming(message.unwrap_or_else(|| {
+                "the stream reported an error".to_string()
+            })))
         }
-        _ => None,
-    };
-    Ok((event, false))
+        _ => Ok(()),
+    }
 }
 
 /// Whether the model was stopped while it wrote this item

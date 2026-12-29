@@ -60,6 +60,9 @@ transcript of what was said.
 | `wait_for_vector_store_ready` waited on for a store that was cancelled or had expired | It returns the store. Check `is_ready()`. |
 | `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page |
 
+`api::streaming::process_stream_event` takes the crate's own `SseEvent` instead of a
+type of the `eventsource-stream` crate.
+
 ## Realtime
 
 The pre-GA types described messages that the server no longer sends. The GA types

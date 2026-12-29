@@ -7,11 +7,11 @@ use crate::api::functions::parsing::{needs_responses, tools as with_strict_mode}
 use crate::api::legacy_responses::to_modern_request;
 use crate::api::responses::ResponsesApi;
 use crate::api::responses_v2::ResponsesApiV2;
+use crate::api::sse::events;
 use crate::constants::endpoints;
 use crate::error::{ApiErrorResponse, OpenAIError, Result};
 use crate::models::functions::{Tool, ToolChoice};
 use crate::models::responses::{Message, ResponseRequest};
-use eventsource_stream::Eventsource;
 use futures::StreamExt as FuturesStreamExt;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
@@ -60,13 +60,8 @@ impl StreamingApi {
             .await?;
 
         // Convert the response to a stream with event processing
-        let stream = response
-            .bytes_stream()
-            .eventsource()
-            .take_while(|event| {
-                std::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
-            })
-            .filter_map(|event_result| async move { process_stream_event(event_result) });
+        let stream =
+            events(response).filter_map(|event| std::future::ready(process_stream_event(event)));
 
         Ok(Box::pin(stream))
     }

@@ -28,7 +28,7 @@ where
             "the API answered with plain JSON; the model may not support streaming",
         ));
     }
-    let stream = crate::api::rest::events(response).map(|event| decode_event(&event?.data));
+    let stream = crate::api::sse::events(response).map(|event| decode_event(&event?.data));
     Ok(Box::pin(stream))
 }
 

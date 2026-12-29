@@ -50,7 +50,7 @@ impl AgentEventEnvelope {
 
 /// Decode the events of a session stream
 pub(super) fn decode(
-    events: impl Stream<Item = Result<eventsource_stream::Event>> + Send + 'static,
+    events: impl Stream<Item = Result<crate::api::sse::SseEvent>> + Send + 'static,
 ) -> AgentEventStream {
     Box::pin(events.map(|event| {
         let event = event?;

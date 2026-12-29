@@ -114,6 +114,9 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   ones, which it counts, instead of the sent ones.
 - `AudioBuffer::peak_amplitude` and the noise gate of `AudioProcessor` handle the
   lowest 16-bit sample, which made debug builds panic.
+- Replace `eventsource-stream`, which panics when a stream starts with a byte order
+  mark ([RUSTSEC-2026-0733](https://rustsec.org/advisories/RUSTSEC-2026-0733)), with
+  a parser of the crate's own.
 - Debug output of administration replies no longer shows new API keys and signing
   secrets.
 - IDs are escaped in the paths of files, uploads, Batch, vector stores, containers,

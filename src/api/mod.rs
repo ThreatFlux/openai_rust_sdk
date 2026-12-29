@@ -70,6 +70,8 @@ pub mod responses_v2;
 pub mod responses_websocket;
 /// Runs API client (closed by OpenAI on 2026-08-26)
 pub mod runs;
+/// Server-sent event framing
+pub mod sse;
 /// Streaming API implementation
 pub mod streaming;
 /// Helper functions for streaming API

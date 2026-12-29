@@ -2,8 +2,8 @@
 //! server-sent events, and the macro that declares simple endpoints
 
 use crate::api::base::{ApiRequest, HttpClient};
+use crate::api::sse::{SseEvent, events};
 use crate::error::{OpenAIError, Result};
-use eventsource_stream::{Event, Eventsource};
 use futures::{Stream, StreamExt};
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderValue};
@@ -53,18 +53,6 @@ pub fn file_name(path: &Path) -> Result<&str> {
     path.file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| OpenAIError::FileError(format!("Invalid file name: {}", path.display())))
-}
-
-/// Server-sent events of a response, without pings and the closing `[DONE]`
-pub fn events(response: reqwest::Response) -> impl Stream<Item = Result<Event>> + Send {
-    response
-        .bytes_stream()
-        .eventsource()
-        .take_while(|event| {
-            std::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
-        })
-        .filter(|event| std::future::ready(!matches!(event, Ok(event) if event.event == "ping")))
-        .map(|event| event.map_err(|error| OpenAIError::streaming(error.to_string())))
 }
 
 /// An HTTP client together with the beta header of one API group
@@ -125,7 +113,7 @@ impl Rest {
     /// Send a request whose reply is a stream of server-sent events
     pub async fn stream(
         request: ApiRequest<'_>,
-    ) -> Result<impl Stream<Item = Result<Event>> + Send + use<>> {
+    ) -> Result<impl Stream<Item = Result<SseEvent>> + Send + use<>> {
         let request = request.header(ACCEPT, HeaderValue::from_static("text/event-stream"));
         Ok(events(request.send_raw().await?))
     }

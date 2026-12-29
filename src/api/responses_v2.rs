@@ -309,27 +309,19 @@ impl ListQueryParams for ListResponsesParams {
     }
 }
 
-/// Parse an SSE event into a ResponseStreamEvent
-///
-/// Returns None for ping events (keep-alive), and Some(Result) for data events
-#[cfg(test)]
-fn parse_sse_event(
-    event: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
-    >,
-) -> Option<Result<ResponseStreamEvent>> {
-    endpoints::parse_sse_envelope(event).map(|result| result.map(|envelope| envelope.event))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::sse::SseEvent as Event;
     use crate::models::responses_v2::CreateResponseRequest;
-    use eventsource_stream::{Event, EventStreamError};
+    use crate::models::responses_v2::ResponseStreamEnvelope;
     use futures::StreamExt;
     use httpmock::prelude::*;
     use serde_json::json;
+
+    fn parse_sse_event(event: Event) -> Result<ResponseStreamEvent> {
+        ResponseStreamEnvelope::from_sse(event).map(|envelope| envelope.event)
+    }
 
     #[test]
     fn parse_known_event_returns_variant() {
@@ -346,7 +338,7 @@ mod tests {
             retry: None,
         };
 
-        let parsed = parse_sse_event(Ok(event)).expect("some").expect("ok");
+        let parsed = parse_sse_event(event).expect("ok");
         match parsed {
             ResponseStreamEvent::OutputTextDelta { delta, .. } => assert_eq!(delta, "Hello"),
             other => panic!("unexpected event: {:?}", other),
@@ -370,7 +362,7 @@ mod tests {
             retry: None,
         };
 
-        let parsed = parse_sse_event(Ok(event)).expect("some").expect("ok");
+        let parsed = parse_sse_event(event).expect("ok");
         match parsed {
             ResponseStreamEvent::ReasoningSummaryTextDelta { delta, .. } => {
                 assert_eq!(delta, "Planning");
@@ -402,16 +394,8 @@ mod tests {
             retry: None,
         };
 
-        let parsed = parse_sse_event(Ok(event)).expect("some").expect("ok");
+        let parsed = parse_sse_event(event).expect("ok");
         assert!(matches!(parsed, ResponseStreamEvent::ResponseFailed { .. }));
-    }
-
-    #[test]
-    fn parse_event_error_surface() {
-        let utf8_error = String::from_utf8(vec![0xFF]).unwrap_err();
-        let error = EventStreamError::Utf8(utf8_error);
-        let result = parse_sse_event(Err(error)).expect("some");
-        assert!(result.is_err());
     }
 
     fn sample_response(text: &str) -> serde_json::Value {
