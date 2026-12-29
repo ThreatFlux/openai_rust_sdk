@@ -16,12 +16,18 @@ pub mod admin;
 pub mod assistants;
 /// Audio models for text-to-speech, transcription, and translation
 pub mod audio;
+/// Stored chat completions and token usage
+pub mod chat_completions;
+/// Models of the legacy Completions API
+pub mod completions;
 /// Container management models for Code Interpreter
 pub mod containers;
 /// Content provenance check models
 pub mod content_provenance;
 /// Conversations API models for conversation and item management
 pub mod conversations;
+/// Decisions models: questions, answers and probabilities
+pub mod decisions;
 /// Embeddings models for vector representations
 pub mod embeddings;
 /// Evals models for evaluation management and runs

@@ -155,9 +155,9 @@ pub use api::batch::BatchApi;
 pub use api::streaming::StreamingApi;
 #[allow(deprecated)] // Closed APIs stay exported until they are removed.
 pub use api::{
-    AdminApi, AssistantsApi, ConversationsApi, CustomToolsApi, EvalsApi, FineTuningApi,
-    FunctionsApi, RealtimeAudioApi, ResponsesApi, RunsApi, SkillsApi, ThreadsApi, UploadsApi,
-    VectorStoresApi, VideosApi,
+    AdminApi, AssistantsApi, CompletionsApi, ConversationsApi, CustomToolsApi, DecisionsApi,
+    EvalsApi, FineTuningApi, FunctionsApi, RealtimeAudioApi, ResponsesApi, RunsApi, SkillsApi,
+    StoredChatCompletionsApi, ThreadsApi, UploadsApi, VectorStoresApi, VideosApi,
 };
 pub use builders::{FunctionBuilder, ObjectSchemaBuilder};
 pub use client::{ChatBuilder, OpenAIClient, from_env, from_env_with_base_url};

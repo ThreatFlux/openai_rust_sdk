@@ -14,12 +14,18 @@ pub mod audio;
 pub mod base;
 /// Batch API implementation for asynchronous processing
 pub mod batch;
+/// Stored chat completions: list, read, update and delete
+pub mod chat_completions;
 /// Common API client trait and implementations
 pub mod client;
+/// Completions API client (legacy)
+pub mod completions;
 /// Container management API for Code Interpreter
 pub mod containers;
 /// Custom tools support
 pub mod custom_tools;
+/// Decisions API for classification and scoring questions
+pub mod decisions;
 /// Embeddings API for vector representations
 pub mod embeddings;
 /// Typed server-sent event streams
@@ -114,7 +120,10 @@ pub use vector_stores::*;
 // New API clients
 pub use admin::AdminApi;
 pub use content_provenance::ContentProvenanceApi;
+pub use chat_completions::StoredChatCompletionsApi;
+pub use completions::CompletionsApi;
 pub use conversations::ConversationsApi;
+pub use decisions::DecisionsApi;
 #[allow(deprecated)]
 pub use evals::EvalsApi;
 pub use skills::SkillsApi;
