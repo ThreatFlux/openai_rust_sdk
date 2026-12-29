@@ -301,6 +301,10 @@ pub struct PromptTemplateBuilder {
 
 impl PromptTemplateBuilder {
     /// Create a new prompt template builder
+    #[deprecated(
+        since = "4.0.0",
+        note = "stored prompts ended on 2026-11-30 and the API rejects them; keep prompts in code"
+    )]
     pub fn new(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -524,6 +528,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn test_prompt_template_builder() {
         let template = PromptTemplateBuilder::new("pmpt_test")
             .with_version("1.0")

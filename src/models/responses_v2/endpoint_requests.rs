@@ -90,6 +90,7 @@ impl CompactResponseRequest {
 impl TryFrom<&CreateResponseRequest> for CompactResponseRequest {
     type Error = OpenAIError;
 
+    #[allow(deprecated)] // Rejects `prompt` until the field is removed.
     fn try_from(request: &CreateResponseRequest) -> Result<Self> {
         if request.conversation.is_some() || request.prompt.is_some() {
             return Err(OpenAIError::invalid_request(
@@ -216,6 +217,7 @@ impl CreateResponseRequest {
 
     /// Project the request and the options that affect counting, such as
     /// `access_programs`, onto the input-token-count schema.
+    #[allow(deprecated)] // Rejects `prompt` until the field is removed.
     pub fn to_input_token_payload_with_options(
         &self,
         options: &ResponseCreateOptions,

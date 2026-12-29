@@ -290,6 +290,11 @@ impl OpenAIClient {
     }
 
     /// List responses for the current project using the modern Responses API
+    #[deprecated(
+        since = "4.0.0",
+        note = "the OpenAI API has no such operation; keep the response IDs, or use the Conversations API"
+    )]
+    #[allow(deprecated)]
     pub async fn list_responses_v2(&self, params: &ResponsesListParams) -> Result<ResponseList> {
         self.responses_api_v2.list_responses(params).await
     }

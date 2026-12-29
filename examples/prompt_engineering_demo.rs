@@ -102,6 +102,7 @@ async fn demo_message_roles(api: &ResponsesApi) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
+#[allow(deprecated)] // Stored prompts ended on 2026-11-30.
 async fn demo_prompt_templates(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
     println!("📋 Example 2: Reusable Prompt Templates");
     println!("────────────────────────────────────────");

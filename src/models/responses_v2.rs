@@ -12,6 +12,7 @@ use crate::schema::SchemaBuilder;
 
 mod current_options;
 mod endpoint_requests;
+#[allow(deprecated)] // Copies `prompt` until the field is removed.
 mod legacy;
 mod multi_agent;
 mod response_details;
@@ -550,6 +551,10 @@ pub struct CreateResponseRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_options: Option<StreamOptions>,
     /// Prompt template reference
+    #[deprecated(
+        since = "4.0.0",
+        note = "stored prompts ended on 2026-11-30 and the API rejects them; keep prompts in code"
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<PromptTemplate>,
     /// Prompt cache key for cache-aware routing
@@ -1019,6 +1024,7 @@ impl CreateResponseRequest {
     }
 
     /// Add remaining optional fields to the payload
+    #[allow(deprecated)] // `prompt` is sent until the field is removed.
     fn add_optional_fields_to_payload(
         &self,
         payload: &mut Map<String, Value>,

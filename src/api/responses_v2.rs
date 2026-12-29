@@ -152,6 +152,10 @@ impl ResponsesApiV2 {
     /// `GET /v1/responses` is not listed in the current official Responses
     /// reference. This existing convenience is retained for compatible custom
     /// servers; it does not establish support for an official list operation.
+    #[deprecated(
+        since = "4.0.0",
+        note = "the OpenAI API has no such operation; keep the response IDs, or use the Conversations API"
+    )]
     pub async fn list_responses(&self, params: &ListResponsesParams) -> Result<ResponseList> {
         let mut query = build_list_query_params(params);
         if let Some(model) = &params.model {
@@ -624,6 +628,7 @@ event: response.completed\ndata: {}\n\n",
             model: Some("gpt-4o-mini".into()),
             ..Default::default()
         };
+        #[allow(deprecated)]
         let listed = api.list_responses(&list_params).await.unwrap();
         assert_eq!(listed.data.len(), 1);
 

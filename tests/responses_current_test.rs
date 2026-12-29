@@ -261,6 +261,7 @@ fn mock_responses_http_errors(server: &MockServer) {
 }
 
 #[tokio::test]
+#[allow(deprecated)] // `list_responses` stays callable until it is removed.
 async fn response_reads_and_streaming_preserve_http_status_errors() {
     let server = MockServer::start_async().await;
     mock_responses_http_errors(&server);

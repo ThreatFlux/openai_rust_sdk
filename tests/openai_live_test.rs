@@ -250,6 +250,7 @@ fn create_chat_request() -> ResponseRequest {
         previous_response_id: None,
         reasoning: None,
         text: None,
+        #[allow(deprecated)]
         prompt: None,
         top_p: None,
         frequency_penalty: None,
@@ -290,6 +291,7 @@ fn create_invalid_request() -> ResponseRequest {
         previous_response_id: None,
         reasoning: None,
         text: None,
+        #[allow(deprecated)]
         prompt: None,
         top_p: None,
         frequency_penalty: None,

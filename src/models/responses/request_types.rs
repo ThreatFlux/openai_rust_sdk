@@ -72,6 +72,10 @@ pub struct ResponseRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream: Option<bool>,
     /// Prompt template for reusable prompts
+    #[deprecated(
+        since = "4.0.0",
+        note = "stored prompts ended on 2026-11-30 and the API rejects them; keep prompts in code"
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<PromptTemplate>,
     /// Top-p sampling parameter
@@ -106,6 +110,7 @@ pub struct ResponseRequest {
     pub response_format: Option<ResponseFormat>,
 }
 
+#[allow(deprecated)] // `prompt` stays settable until it is removed.
 impl ResponseRequest {
     /// Create a new response request with text input
     pub fn new_text(model: impl Into<String>, input: impl Into<String>) -> Self {
@@ -187,6 +192,10 @@ impl ResponseRequest {
     }
 
     /// Set prompt template for reusable prompts
+    #[deprecated(
+        since = "4.0.0",
+        note = "stored prompts ended on 2026-11-30 and the API rejects them; keep prompts in code"
+    )]
     #[must_use]
     pub fn with_prompt(mut self, template: PromptTemplate) -> Self {
         self.prompt = Some(template);
@@ -194,6 +203,10 @@ impl ResponseRequest {
     }
 
     /// Set prompt template with just ID
+    #[deprecated(
+        since = "4.0.0",
+        note = "stored prompts ended on 2026-11-30 and the API rejects them; keep prompts in code"
+    )]
     pub fn with_prompt_id(mut self, id: impl Into<String>) -> Self {
         self.prompt = Some(PromptTemplate {
             id: id.into(),
@@ -204,6 +217,10 @@ impl ResponseRequest {
     }
 
     /// Set prompt template with ID and version
+    #[deprecated(
+        since = "4.0.0",
+        note = "stored prompts ended on 2026-11-30 and the API rejects them; keep prompts in code"
+    )]
     pub fn with_prompt_template(
         mut self,
         id: impl Into<String>,
@@ -218,6 +235,10 @@ impl ResponseRequest {
     }
 
     /// Set prompt template with ID and variables
+    #[deprecated(
+        since = "4.0.0",
+        note = "stored prompts ended on 2026-11-30 and the API rejects them; keep prompts in code"
+    )]
     pub fn with_prompt_variables(
         mut self,
         id: impl Into<String>,

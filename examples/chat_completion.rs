@@ -215,6 +215,7 @@ async fn custom_parameters(client: &OpenAIClient) -> Result<(), Box<dyn std::err
 }
 
 /// Example 6: Prompt template usage
+#[allow(deprecated)] // Stored prompts ended on 2026-11-30.
 async fn prompt_template_usage(client: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("📝 Example 6: Prompt Template Usage");
     println!("----------------------------------");
