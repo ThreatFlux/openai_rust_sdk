@@ -18,7 +18,8 @@ use super::{WebhookError, WebhookResult};
 pub struct WebhookEvent {
     /// The provider event identifier.
     pub id: String,
-    /// The object discriminator, `event`.
+    /// The object discriminator, `event`. Deliveries may leave it out.
+    #[serde(default = "event_object")]
     pub object: String,
     #[serde(rename = "type")]
     /// The event type, including future provider types.
@@ -30,6 +31,11 @@ pub struct WebhookEvent {
     #[serde(flatten)]
     /// Additional event envelope fields.
     pub extra: BTreeMap<String, Value>,
+}
+
+/// The only object discriminator of a delivery
+fn event_object() -> String {
+    "event".to_string()
 }
 
 impl WebhookEvent {
