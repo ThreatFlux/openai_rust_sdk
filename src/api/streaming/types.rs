@@ -83,7 +83,7 @@ pub(crate) struct FunctionCallBuilder {
     pub call_id: Option<String>,
     /// Name of the function being called
     pub name: Option<String>,
-    /// JSON arguments for the function call
+    /// JSON arguments of a function, or the raw input of a custom tool
     pub arguments: String,
 }
 

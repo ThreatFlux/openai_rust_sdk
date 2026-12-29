@@ -423,11 +423,13 @@ async fn function_events(
             }
             Ok(FunctionStreamEvent::Completed { response }) => {
                 let choice = &response.choices[0];
+                let calls = choice.message.function_calls.iter().flatten();
+                let calls: Vec<_> = calls.map(|call| call.arguments.as_str()).collect();
                 Ok(format!(
                     "end {} text={:?} calls={}",
                     choice.finish_reason.as_deref().unwrap(),
                     choice.message.content,
-                    choice.message.function_calls.iter().flatten().count(),
+                    calls.join("|"),
                 ))
             }
             Ok(FunctionStreamEvent::Error { message }) => Err(message),
@@ -468,7 +470,8 @@ async fn chat_function_streams_send_the_tools_and_keep_the_order_of_calls() {
     }
     events.push(chunk(json!({}), json!("tool_calls")));
     expected.extend((0..8).map(|index| format!("call call_{index} {{}}")));
-    expected.push("end tool_calls text=Some(\"Hm\") calls=8".to_string());
+    let calls = ["{}"; 8].join("|");
+    expected.push(format!("end tool_calls text=Some(\"Hm\") calls={calls}"));
 
     let body = sse(&events) + "data: [DONE]\n\n";
     let events = function_events("gpt-4.1", CHAT, &chat_request(), body).await;
@@ -497,7 +500,7 @@ async fn chat_function_streams_deliver_custom_tool_calls() {
         "delta call_sql 1",
         "call call_sql SELECT 1",
         "call call_1 {}",
-        "end tool_calls text=None calls=2",
+        "end tool_calls text=None calls=SELECT 1|{}",
     ];
     assert_eq!(events, ok(&expected));
 }
@@ -533,7 +536,7 @@ async fn chat_function_streams_report_errors_and_cut_off_calls() {
 
     let cut_off = sse(&[start, chunk(json!({}), json!("length"))]);
     let events = function_events("gpt-4.1", CHAT, &chat_request(), cut_off).await;
-    assert_eq!(events[2..], ok(&["end length text=None calls=1"])[..]);
+    assert_eq!(events[2..], ok(&["end length text=None calls={\"ci"])[..]);
 }
 
 #[tokio::test]
@@ -565,7 +568,7 @@ async fn current_models_stream_function_calls_through_responses() {
         sse(&[added.clone(), delta.clone(), done, completed]),
     )
     .await;
-    let end = "end tool_calls text=None calls=1";
+    let end = "end tool_calls text=None calls={}";
     assert_eq!(events, ok(&[begun[0], begun[1], "call call_1 {}", end]));
 
     let done = json!({"type": "response.output_item.done", "output_index": 1,
@@ -584,7 +587,7 @@ async fn current_models_stream_function_calls_through_responses() {
         ]),
     )
     .await;
-    let end = "end length text=None calls=1";
+    let end = "end length text=None calls={";
     assert_eq!(events, ok(&[begun[0], begun[1], end]));
 
     let mut failed = response("failed", json!([]));

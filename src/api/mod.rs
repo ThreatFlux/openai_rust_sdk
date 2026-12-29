@@ -76,8 +76,6 @@ pub mod runs;
 pub mod sse;
 /// Streaming API implementation
 pub mod streaming;
-/// Helper functions for streaming API
-mod streaming_helpers;
 /// Threads API client (closed by OpenAI on 2026-08-26)
 pub mod threads;
 /// Vaults API client (public beta)
