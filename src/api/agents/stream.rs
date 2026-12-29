@@ -32,11 +32,14 @@ impl AgentEventEnvelope {
     ///
     /// # Errors
     ///
-    /// Returns an error if the event has no `type`.
+    /// Returns an error if the event has no `type`, with the server's message if it is an
+    /// error.
     pub fn from_payload(payload: Value) -> Result<Self> {
         let text = |name: &str| payload.get(name).and_then(Value::as_str).map(str::to_owned);
-        let event_type = text("type")
-            .ok_or_else(|| OpenAIError::streaming("Agent session event has no type"))?;
+        let event_type = text("type").ok_or_else(|| {
+            let message = payload.pointer("/error/message").and_then(Value::as_str);
+            OpenAIError::streaming(message.unwrap_or("Agent session event has no type"))
+        })?;
         Ok(Self {
             event: serde_json::from_value(payload.clone())?,
             event_type,

@@ -2,6 +2,7 @@
 
 use crate::error::{OpenAIError, Result};
 use futures::{Stream, StreamExt};
+use reqwest::header::CONTENT_TYPE;
 use std::collections::VecDeque;
 use std::fmt::Display;
 use std::time::Duration;
@@ -127,13 +128,29 @@ where
     })
 }
 
-/// Server-sent events of a response, without pings and the closing `[DONE]`
-pub fn events(response: reqwest::Response) -> impl Stream<Item = Result<SseEvent>> + Send {
-    decode(response.bytes_stream())
+/// Server-sent events of a response, without pings and the closing `[DONE]`.
+///
+/// Some models and servers ignore `stream` and answer with plain JSON, which is an
+/// error here because the caller would otherwise see an empty stream.
+pub fn events(
+    response: reqwest::Response,
+) -> Result<impl Stream<Item = Result<SseEvent>> + Send + use<>> {
+    let is_json = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("application/json"));
+    if is_json {
+        return Err(OpenAIError::streaming(
+            "the API answered with plain JSON; the model may not support streaming",
+        ));
+    }
+    let events = decode(response.bytes_stream())
         .take_while(|event| {
             std::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
         })
-        .filter(|event| std::future::ready(!matches!(event, Ok(event) if event.event == "ping")))
+        .filter(|event| std::future::ready(!matches!(event, Ok(event) if event.event == "ping")));
+    Ok(events)
 }
 
 #[cfg(test)]

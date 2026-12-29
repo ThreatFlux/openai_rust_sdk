@@ -31,6 +31,7 @@ use std::marker::PhantomData;
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
@@ -106,6 +107,7 @@ impl WebSocketSender {
         let close = self.sink.send(Message::Close(None));
         match tokio::time::timeout(CLOSE_TIMEOUT, close).await {
             Ok(Ok(())) => Ok(()),
+            Ok(Err(WsError::Protocol(ProtocolError::SendAfterClosing))) => Ok(()),
             Ok(Err(error)) if is_closed(&error) => Ok(()),
             Ok(Err(error)) => Err(failure("Failed to close the WebSocket", &error)),
             Err(_) => Err(OpenAIError::Timeout(format!(

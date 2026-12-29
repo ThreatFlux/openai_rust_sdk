@@ -38,7 +38,7 @@ use crate::api::common::ApiClientConstructors;
 use crate::api::websocket::{EventConnection, WebSocketConnection};
 use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
-    CreateResponseRequest, ResponseCreateOptions, ResponseStreamEnvelope,
+    CreateResponseRequest, ResponseCreateOptions, ResponseStreamEnvelope, nest_error,
 };
 use crate::models::typed_events::decode_payload;
 use crate::models::wire::{open_enum, reply};
@@ -560,6 +560,10 @@ impl TryFrom<Value> for ResponsesServerEvent {
             Some("content_part_buffer.created") => decode_payload(event).map(Self::BufferCreated),
             Some("content_part_buffer.appended") => decode_payload(event).map(Self::BufferAppended),
             Some("content_part_buffer.deleted") => decode_payload(event).map(Self::BufferDeleted),
+            // The API also writes errors flat, without an `error` object.
+            Some("error") if event.get("error").is_none() => {
+                decode_payload(nest_error(&event)).map(Self::Error)
+            }
             Some("error") => decode_payload(event).map(Self::Error),
             _ => {
                 let stream_id = event

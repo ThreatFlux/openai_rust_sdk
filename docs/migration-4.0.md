@@ -53,6 +53,7 @@ transcript of what was said.
 | `ResponsesApi` and `StreamingApi` ignored `previous_response_id`, `enhanced_tools`, `enhanced_tool_choice`, `prompt` and `text.format` | These settings are errors, because Chat Completions has none of them. Use `OpenAIClient::create_response`. |
 | Function streams never sent the tools, and ended without a word on an error | The tools are sent. The stream ends with `Completed` or an `Err` item. |
 | `stream: true` in `create_response` failed to parse the reply | Every `create_response` refuses it before sending |
+| `collect_stream_response` and `collect_content` returned what they had when a stream was cut off | They return an error |
 | `submit_function_results` accepted any call | It answers calls that this client received. Use `submit_function_results_to` for others. |
 | Transcription and translation errors were `ApiError` with raw JSON | They are `Api { status_code, message }` |
 | IDs went into the path of a request as given | They are escaped, and an empty ID, `.` or `..` is an `InvalidRequest` error. Files, uploads, Batch, vector stores, containers, conversations, skills, models and administration do this. Containers refuse every ID with other characters than letters, digits, `-` and `_`. |
@@ -158,6 +159,8 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `ModelUtils::sort_by_preference` and `get_recommended_model` prefer the newer model
   within a tier. The context window only breaks a tie, because it isn't known for
   every model.
+- `BatchApi::generate_batch_report` returns an error when it can't read one of its files,
+  instead of a report without them.
 - `is_available()` means that a model has not shut down. Use `!is_deprecated()`
   for the old meaning. Built-in prices are mostly `None`.
 

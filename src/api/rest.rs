@@ -115,7 +115,7 @@ impl Rest {
         request: ApiRequest<'_>,
     ) -> Result<impl Stream<Item = Result<SseEvent>> + Send + use<>> {
         let request = request.header(ACCEPT, HeaderValue::from_static("text/event-stream"));
-        Ok(events(request.send_raw().await?))
+        events(request.send_raw().await?)
     }
 }
 

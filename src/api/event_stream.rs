@@ -10,25 +10,12 @@ use std::pin::Pin;
 /// Dropping the stream closes the HTTP response.
 pub type EventStream<T> = Pin<Box<dyn futures::Stream<Item = Result<T>> + Send>>;
 
-/// Decode the events of a streamed reply.
-///
-/// The API ignores `stream` for some models and answers with plain JSON, which
-/// is an error here because the caller would otherwise see an empty stream.
+/// Decode the events of a streamed reply
 pub(crate) fn decode_events<T>(response: reqwest::Response) -> Result<EventStream<T>>
 where
     T: TryFrom<Value, Error = OpenAIError> + Send + 'static,
 {
-    let is_json = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("application/json"));
-    if is_json {
-        return Err(OpenAIError::streaming(
-            "the API answered with plain JSON; the model may not support streaming",
-        ));
-    }
-    let stream = crate::api::sse::events(response).map(|event| decode_event(&event?.data));
+    let stream = crate::api::sse::events(response)?.map(|event| decode_event(&event?.data));
     Ok(Box::pin(stream))
 }
 

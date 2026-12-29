@@ -146,11 +146,45 @@ async fn waiting_past_the_deadline_is_a_timeout() {
         .mount(&server)
         .await;
     let api: BatchApi = client(&server);
+    for limit in [0, 1] {
+        // The interval is longer than the limit, which still holds.
+        let wait = api.wait_for_completion("batch_1", Some(30), Some(limit));
+        let error = tokio::time::timeout(Duration::from_secs(10), wait)
+            .await
+            .expect("the wait goes past its limit")
+            .unwrap_err();
+        assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn a_batch_without_results_still_gives_its_errors() {
+    let server = MockServer::start().await;
+    for (id, error_file) in [("batch_1", json!("file-x")), ("batch_2", Value::Null)] {
+        Mock::given(path(format!("/v1/batches/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": id, "object": "batch", "endpoint": "/v1/responses", "errors": null,
+                "input_file_id": "file_1", "completion_window": "24h", "status": "completed",
+                "output_file_id": null, "error_file_id": error_file, "created_at": 1})))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(path("/v1/files/file-x/content"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}\n{}\n"))
+        .mount(&server)
+        .await;
+    let api: BatchApi = client(&server);
+    let folder = tempfile::tempdir().unwrap();
+    let counts = api.download_all_batch_files("batch_1", folder.path()).await;
+    assert_eq!(counts.unwrap(), (0, 2));
+    let read = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
+    assert_eq!(read("batch_1_errors.jsonl"), "{}\n{}\n");
+    assert_eq!(read("batch_1_results.jsonl"), "");
     let error = api
-        .wait_for_completion("batch_1", Some(0), Some(0))
+        .download_all_batch_files("batch_2", folder.path())
         .await
         .unwrap_err();
-    assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
+    assert!(error.to_string().contains("no output file"), "{error}");
 }
 
 #[tokio::test]
@@ -231,7 +265,10 @@ async fn a_batch_report_counts_each_line_once() {
     let folder = tempfile::tempdir().unwrap();
     let results = folder.path().join("results.jsonl");
     let errors = folder.path().join("errors.jsonl");
-    let lines = [output_line("a", "hello"), output_line("b", "world")];
+    let responses = json!({"custom_id": "b", "error": null, "response": {"status_code": 200,
+        "body": {"output": [{"type": "reasoning", "summary": []}, {"type": "message",
+            "content": [{"type": "output_text", "text": "world"}]}]}}});
+    let lines = [output_line("a", "hello"), responses.to_string()];
     std::fs::write(&results, lines.join("\n")).unwrap();
     let refused = json!({"id": "batch_req_2", "custom_id": "c", "error": null, "response": {
         "status_code": 400, "request_id": "r", "body": {"error": {"code": "invalid_model"}}}});
@@ -239,9 +276,18 @@ async fn a_batch_report_counts_each_line_once() {
         "error": {"code": "batch_expired", "message": "m"}});
     std::fs::write(&errors, format!("{refused}\n{expired}\n")).unwrap();
 
-    let report = BatchApi::new("test-key")
-        .unwrap()
-        .generate_batch_report(&results, Some(&errors), &folder.path().join("report.md"))
+    let api = BatchApi::new("test-key").unwrap();
+    let output = folder.path().join("report.md");
+    let missing = folder.path().join("missing.jsonl");
+    for (results, errors) in [(&missing, &errors), (&results, &missing)] {
+        let report = api
+            .generate_batch_report(results, Some(errors), &output)
+            .await;
+        assert!(report.is_err());
+        assert!(!output.exists());
+    }
+    let report = api
+        .generate_batch_report(&results, Some(&errors), &output)
         .await
         .unwrap();
     assert_eq!(report.successful_responses, 2);

@@ -107,7 +107,8 @@ impl<'a> BatchOperations<'a> {
             }
 
             // Check if we've exceeded the maximum wait time
-            if start_time.elapsed() > max_wait {
+            let remaining = max_wait.saturating_sub(start_time.elapsed());
+            if remaining.is_zero() {
                 return Err(OpenAIError::Timeout(format!(
                     "Timeout waiting for batch {} to complete after {} seconds",
                     batch_id,
@@ -115,7 +116,7 @@ impl<'a> BatchOperations<'a> {
                 )));
             }
 
-            time::sleep(poll_interval).await;
+            time::sleep(poll_interval.min(remaining)).await;
         }
     }
 }

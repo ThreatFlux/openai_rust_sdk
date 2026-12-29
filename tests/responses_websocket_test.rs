@@ -184,6 +184,18 @@ fn background_mode_is_refused() {
 }
 
 #[test]
+fn a_flat_error_keeps_its_message_and_lane() {
+    let event = json!({"type": "error", "code": "server_error", "message": "boom",
+        "param": null, "sequence_number": 3, "stream_id": "lane"});
+    let Ok(ResponsesServerEvent::Error(event)) = ResponsesServerEvent::try_from(event) else {
+        panic!("no error event");
+    };
+    assert_eq!(event.error.message, "boom");
+    assert_eq!(event.error.code.as_deref(), Some("server_error"));
+    assert_eq!(event.stream_id.as_deref(), Some("lane"));
+}
+
+#[test]
 fn server_events_beyond_the_http_stream_decode() {
     let decode = |event| ResponsesServerEvent::try_from(event).unwrap();
     let ResponsesServerEvent::SteerPending(pending) = decode(

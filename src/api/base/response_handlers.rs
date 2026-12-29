@@ -21,7 +21,35 @@ fn redact(text: &str) -> String {
     redacted
 }
 
+/// Convert an error that came up while reading a reply
+fn body_error(error: reqwest::Error) -> OpenAIError {
+    if error.is_timeout() {
+        OpenAIError::Timeout("the reply didn't arrive completely in time".to_string())
+    } else {
+        error.into()
+    }
+}
+
+/// Like [`body_error`], with a description of what was being read
+fn described_body_error(context: &str, error: reqwest::Error) -> OpenAIError {
+    if error.is_timeout() {
+        body_error(error)
+    } else {
+        OpenAIError::RequestError(format!("{context}: {error}"))
+    }
+}
+
 impl HttpClient {
+    /// Read the whole body of a reply, whatever it holds
+    pub(crate) async fn read_bytes(&self, response: reqwest::Response) -> Result<bytes::Bytes> {
+        let status = response.status();
+        if status.is_success() {
+            response.bytes().await.map_err(body_error)
+        } else {
+            self.handle_error_response(response, status).await
+        }
+    }
+
     /// Handle error response by extracting text and parsing as API error
     pub(crate) async fn handle_error_response<T>(
         &self,
@@ -56,13 +84,7 @@ impl HttpClient {
         let status = response.status();
 
         if status.is_success() {
-            let text = response.text().await.map_err(|error| {
-                if error.is_timeout() {
-                    OpenAIError::Timeout("the reply didn't arrive completely in time".to_string())
-                } else {
-                    error.into()
-                }
-            })?;
+            let text = response.text().await.map_err(body_error)?;
             let body = if text.trim().is_empty() {
                 "null"
             } else {
@@ -94,11 +116,9 @@ impl HttpClient {
         R: 'static,
     {
         if status.is_success() {
-            extractor(response).await.map_err(crate::map_err!(
-                RequestError,
-                error_context,
-                to_string
-            ))
+            extractor(response)
+                .await
+                .map_err(|error| described_body_error(error_context, error))
         } else {
             self.handle_error_response(response, status).await
         }
@@ -163,9 +183,10 @@ impl HttpClient {
                 .unwrap_or("application/octet-stream")
                 .to_string();
 
-            let bytes = response.bytes().await.map_err(|e| {
-                OpenAIError::RequestError(format!("Failed to read response bytes: {e}"))
-            })?;
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|error| described_body_error("Failed to read response bytes", error))?;
 
             Ok((bytes.to_vec(), content_type))
         } else {

@@ -5,6 +5,7 @@ use futures::Stream;
 use futures::StreamExt as FuturesStreamExt;
 use std::pin::Pin;
 
+use super::processor::ended_early;
 use super::types::ResponseStream;
 
 /// Helper trait for streaming operations
@@ -20,8 +21,13 @@ impl ResponseStreamExt for ResponseStream {
 }
 
 /// Collect all chunks from a stream into a single response
+///
+/// # Errors
+///
+/// Returns the error of the stream, or an error if it ends before the answer does.
 pub async fn collect_stream_response(mut stream: ResponseStream) -> Result<String> {
     let mut content = String::new();
+    let mut finished = false;
 
     while let Some(chunk_result) = FuturesStreamExt::next(&mut stream).await {
         let chunk = chunk_result?;
@@ -33,10 +39,15 @@ pub async fn collect_stream_response(mut stream: ResponseStream) -> Result<Strin
 
             // Check if we're done
             if choice.finish_reason.is_some() {
+                finished = true;
                 break;
             }
         }
     }
 
-    Ok(content)
+    if finished {
+        Ok(content)
+    } else {
+        Err(ended_early())
+    }
 }

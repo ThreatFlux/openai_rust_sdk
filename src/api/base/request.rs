@@ -150,7 +150,17 @@ impl ApiRequest<'_> {
         })
     }
 
-    /// Send the request and return the raw response, for streams and binary content
+    /// Send the request and read the whole reply as bytes, within the client's timeout
+    pub(crate) async fn send_bytes(self) -> Result<bytes::Bytes> {
+        let client = self.client;
+        let delivery = self.delivery(false);
+        let response = client.send_with(self.build()?, delivery).await?;
+        client.read_bytes(response).await
+    }
+
+    /// Send the request and return the raw response, for streams and binary content.
+    ///
+    /// The client's timeout covers the wait for the headers, not reading the body.
     ///
     /// # Errors
     ///

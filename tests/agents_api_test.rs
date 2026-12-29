@@ -474,7 +474,7 @@ fn sse(events: &[Value]) -> ResponseTemplate {
         .map(|event| {
             format!(
                 "event: {}\ndata: {event}\n\n",
-                event["type"].as_str().unwrap()
+                event["type"].as_str().unwrap_or("error")
             )
         })
         .collect();
@@ -536,6 +536,24 @@ async fn session_streams_keep_new_events_as_json() {
     // The plain call can't read a stream, so it refuses to ask for one.
     let streaming = request.with_stream(true);
     assert!(api.create_session(&streaming).await.is_err());
+}
+
+#[tokio::test]
+async fn session_streams_report_errors_of_any_shape() {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/agents/sessions/error/events"))
+        .respond_with(sse(&[json!({"error": {"message": "budget used up"}})]))
+        .mount(&server)
+        .await;
+    Mock::given(path("/v1/agents/sessions/plain/events"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    let api = agents(&server);
+    let mut stream = api.stream_session_events("error", None).await.unwrap();
+    let error = stream.next().await.unwrap().unwrap_err();
+    assert!(error.to_string().contains("budget used up"), "{error}");
+    assert!(api.stream_session_events("plain", None).await.is_err());
 }
 
 #[tokio::test]

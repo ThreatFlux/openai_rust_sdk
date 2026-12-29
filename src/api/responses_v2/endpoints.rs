@@ -155,7 +155,7 @@ pub(super) fn include_query(include: &[ResponseInclude]) -> Query {
 /// Send a request and decode its server-sent events
 async fn stream(request: ApiRequest<'_>) -> Result<ResponsesEnvelopeStream> {
     let request = request.header(ACCEPT, HeaderValue::from_static("text/event-stream"));
-    let events = events(request.send_raw().await?)
+    let events = events(request.send_raw().await?)?
         .map(|event| event.and_then(ResponseStreamEnvelope::from_sse));
     Ok(Box::pin(events))
 }

@@ -61,7 +61,7 @@ impl StreamingApi {
 
         // Convert the response to a stream with event processing
         let stream =
-            events(response).filter_map(|event| std::future::ready(process_stream_event(event)));
+            events(response)?.filter_map(|event| std::future::ready(process_stream_event(event)));
 
         Ok(Box::pin(stream))
     }

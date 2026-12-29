@@ -154,8 +154,8 @@ impl LiveApi {
     /// caller on the left channel and the model on the right
     pub async fn download_recording(&self, session_id: &str) -> Result<Vec<u8>> {
         let path = ["live", "sessions", session_id, "content"];
-        let response = self.rest.request(Method::GET, &path)?.send_raw().await?;
-        Ok(response.bytes().await?.to_vec())
+        let audio = self.rest.request(Method::GET, &path)?.send_bytes().await?;
+        Ok(audio.to_vec())
     }
 
     /// Send a control request, whose reply has no content. A transfer is never retried.

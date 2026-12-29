@@ -59,7 +59,7 @@ impl FunctionStreamProcessor {
 }
 
 /// The error for a stream without an end
-fn ended_early() -> OpenAIError {
+pub(super) fn ended_early() -> OpenAIError {
     OpenAIError::streaming("the stream ended before the answer was complete")
 }
 

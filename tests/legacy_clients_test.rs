@@ -582,3 +582,37 @@ async fn current_models_stream_function_calls_through_responses() {
         assert!(error.contains(message), "{error}");
     }
 }
+
+#[tokio::test]
+async fn collected_text_is_complete_or_an_error() {
+    async fn collect(content_type: &str, body: String) -> Result<String, String> {
+        let server = MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(POST).path("/v1/chat/completions");
+                then.status(200)
+                    .header("Content-Type", content_type)
+                    .body(body);
+            })
+            .await;
+        let api = StreamingApi::with_base_url("test-key", &server.base_url()).unwrap();
+        let stream = api.create_text_stream("gpt-4.1", "Hi").await;
+        StreamingApi::collect_stream_response(stream.map_err(|error| error.to_string())?)
+            .await
+            .map_err(|error| error.to_string())
+    }
+    let first = chunk(json!({"content": "Transfer 1"}), Value::Null);
+    let last = chunk(json!({"content": "00 dollars"}), json!("stop"));
+    let events = "text/event-stream";
+    assert_eq!(
+        collect(events, sse(&[first.clone(), last])).await.unwrap(),
+        "Transfer 100 dollars"
+    );
+    let error = collect(events, sse(&[first])).await.unwrap_err();
+    assert!(error.contains("ended before"), "{error}");
+    let plain = completion(json!({"role": "assistant", "content": "Hi"}), "stop");
+    let error = collect("application/json", plain.to_string())
+        .await
+        .unwrap_err();
+    assert!(error.contains("plain JSON"), "{error}");
+}

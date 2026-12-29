@@ -24,7 +24,8 @@ pub type TokenProvider = Arc<dyn Fn() -> Result<String> + Send + Sync>;
 /// [`ApiRequest::without_retries`](super::ApiRequest::without_retries) switches retries
 /// off for one request.
 ///
-/// Requests whose body can't be replayed, such as streamed uploads, are sent once.
+/// Requests whose body can't be replayed are sent once. That includes every upload of a
+/// file (`multipart/form-data`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetryPolicy {
     /// How many times a request may be sent again after the first attempt

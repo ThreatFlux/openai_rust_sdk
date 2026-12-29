@@ -47,6 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 pub use stream_envelope::ResponseStreamEnvelope;
+pub(crate) use stream_envelope::nest_error;
 pub use stream_events::ResponseStreamEvent;
 pub use stream_payloads::{
     AnnotationAdded, AudioDelta, AudioDone, CodeInterpreterCode, McpCallArguments, PartialImage,

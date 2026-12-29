@@ -160,12 +160,10 @@ impl AgentsApi {
             artifact_id,
             "content",
         ];
-        let response = self
-            .rest
+        self.rest
             .request(Method::GET, &segments)?
-            .send_raw()
-            .await?;
-        Ok(response.bytes().await?)
+            .send_bytes()
+            .await
     }
 }
 

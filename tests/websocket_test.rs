@@ -337,6 +337,20 @@ async fn a_server_that_keeps_the_closed_connection_open_does_not_block_the_reade
     let end = tokio::time::timeout(Duration::from_secs(10), socket.next());
     assert!(end.await.expect("next() hangs").is_none());
     assert_eq!(socket.close_reason().unwrap().code, 1005);
+    // Closing a closed connection is not an error.
+    assert_eq!(socket.close().await.unwrap().unwrap().code, 1005);
+}
+
+#[tokio::test]
+async fn closing_twice_is_not_an_error() {
+    let (url, _server) = ws::serve(|peer| async move {
+        std::future::pending::<()>().await;
+        drop(peer);
+    })
+    .await;
+    let (mut sender, _receiver) = connect(&url).await.split();
+    sender.close().await.unwrap();
+    sender.close().await.unwrap();
 }
 
 #[tokio::test]

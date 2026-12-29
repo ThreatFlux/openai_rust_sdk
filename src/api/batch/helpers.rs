@@ -5,6 +5,7 @@
 
 use crate::api::base::HttpClient;
 use crate::error::{OpenAIError, Result};
+use serde_json::Value;
 use std::path::{Component, Path};
 use tokio::fs;
 
@@ -44,7 +45,11 @@ impl<'a> BatchHelpers<'a> {
         Ok(rule_count)
     }
 
-    /// Generates a comprehensive report from batch results
+    /// Generates a comprehensive report from batch results.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if one of the files can't be read or the report can't be written.
     pub async fn generate_batch_report(
         &self,
         results_file: &Path,
@@ -75,7 +80,7 @@ impl<'a> BatchHelpers<'a> {
 
     /// Parses a single response line and extracts YARA rule information
     fn parse_yara_response_line(&self, line: &str) -> Result<Option<YaraRuleInfo>> {
-        let parsed: serde_json::Value = match serde_json::from_str(line) {
+        let parsed: Value = match serde_json::from_str(line) {
             Ok(val) => val,
             Err(_) => return Ok(None),
         };
@@ -85,7 +90,7 @@ impl<'a> BatchHelpers<'a> {
             return Ok(None);
         }
 
-        let yara_content = self.extract_yara_content_from_response(&parsed);
+        let yara_content = reply_text(&parsed);
         if let (Some(id), Some(content)) = (custom_id, yara_content)
             && let Some(yara_rule) = YaraProcessor::extract_yara_rule(&content)
         {
@@ -93,20 +98,6 @@ impl<'a> BatchHelpers<'a> {
         }
 
         Ok(None)
-    }
-
-    /// Extracts YARA content from a parsed response
-    fn extract_yara_content_from_response(&self, parsed: &serde_json::Value) -> Option<String> {
-        let content = parsed
-            .get("response")?
-            .get("body")?
-            .get("choices")?
-            .get(0)?
-            .get("message")?
-            .get("content")
-            .and_then(|v| v.as_str());
-
-        content.map(|s| s.to_string())
     }
 
     /// Saves a YARA rule to the output directory
@@ -133,9 +124,7 @@ impl<'a> BatchHelpers<'a> {
         report: &mut BatchReport,
         results_file: &Path,
     ) -> Result<()> {
-        let Ok(content) = crate::helpers::read_string(results_file).await else {
-            return Ok(()); // Skip if file can't be read
-        };
+        let content = crate::helpers::read_string(results_file).await?;
 
         for line in content.lines() {
             self.process_result_line(report, line);
@@ -146,12 +135,12 @@ impl<'a> BatchHelpers<'a> {
 
     /// Processes a single result line and updates the report
     fn process_result_line(&self, report: &mut BatchReport, line: &str) {
-        let Ok(parsed) = serde_json::from_str::<serde_json::Value>(line) else {
+        let Ok(parsed) = serde_json::from_str::<Value>(line) else {
             return;
         };
 
         // Handle successful responses
-        if let Some(response_content) = self.extract_response_content(&parsed) {
+        if let Some(response_content) = reply_text(&parsed) {
             let has_yara = YaraProcessor::extract_yara_rule(&response_content).is_some();
             report.add_successful_response(response_content.len(), has_yara);
         }
@@ -160,19 +149,6 @@ impl<'a> BatchHelpers<'a> {
         if parsed.get("error").is_some_and(|error| !error.is_null()) {
             report.add_error_response(None);
         }
-    }
-
-    /// Extracts response content from a parsed JSON value
-    fn extract_response_content(&self, parsed: &serde_json::Value) -> Option<String> {
-        parsed
-            .get("response")?
-            .get("body")?
-            .get("choices")?
-            .get(0)?
-            .get("message")?
-            .get("content")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
     }
 
     /// Analyzes the errors file and updates the report
@@ -185,9 +161,7 @@ impl<'a> BatchHelpers<'a> {
             return Ok(());
         };
 
-        let Ok(error_content) = crate::helpers::read_string(errors_path).await else {
-            return Ok(()); // Skip if file can't be read
-        };
+        let error_content = crate::helpers::read_string(errors_path).await?;
 
         for line in error_content.lines() {
             self.process_error_line(report, line);
@@ -198,7 +172,7 @@ impl<'a> BatchHelpers<'a> {
 
     /// Processes a single error line and updates the report
     fn process_error_line(&self, report: &mut BatchReport, line: &str) {
-        let Ok(parsed) = serde_json::from_str::<serde_json::Value>(line) else {
+        let Ok(parsed) = serde_json::from_str::<Value>(line) else {
             return;
         };
 
@@ -213,4 +187,26 @@ impl<'a> BatchHelpers<'a> {
             report.add_error_response(error_code);
         }
     }
+}
+
+/// Text of a reply in a batch output line, from any endpoint that generates text
+fn reply_text(line: &Value) -> Option<String> {
+    let body = line.pointer("/response/body")?;
+    let chat = body
+        .pointer("/choices/0/message/content")
+        .or_else(|| body.pointer("/choices/0/text"))
+        .and_then(Value::as_str);
+    if let Some(text) = chat {
+        return Some(text.to_string());
+    }
+    let parts: Vec<_> = body
+        .get("output")?
+        .as_array()?
+        .iter()
+        .filter_map(|item| item.get("content")?.as_array())
+        .flatten()
+        .filter(|part| part.get("type").and_then(Value::as_str) == Some("output_text"))
+        .filter_map(|part| part.get("text")?.as_str())
+        .collect();
+    (!parts.is_empty()).then(|| parts.concat())
 }

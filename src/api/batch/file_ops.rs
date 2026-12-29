@@ -53,15 +53,12 @@ impl<'a> FileOperations<'a> {
     pub async fn get_batch_results(&self, batch_id: &str) -> Result<String> {
         let batch = self.get_batch_status(batch_id).await?;
 
-        let output_file_id = batch.output_file_id.ok_or_else(|| OpenAIError::ApiError {
-            status: 400,
-            message: format!(
-                "Batch {} has no output file. Status: {}",
-                batch_id, batch.status
-            ),
-        })?;
+        let output_file_id = batch
+            .output_file_id
+            .as_deref()
+            .ok_or_else(|| no_output_file(&batch))?;
 
-        self.download_file(&output_file_id).await
+        self.download_file(output_file_id).await
     }
 
     /// Retrieves error information for a batch (if any errors occurred)
@@ -102,7 +99,10 @@ impl<'a> FileOperations<'a> {
         }
     }
 
-    /// Downloads and saves all batch files (results and errors) to a directory
+    /// Downloads and saves all batch files (results and errors) to a directory.
+    ///
+    /// Returns the number of results and of errors. If every request failed,
+    /// the results file is empty.
     pub async fn download_all_batch_files(
         &self,
         batch_id: &str,
@@ -116,17 +116,39 @@ impl<'a> FileOperations<'a> {
             ))
         })?;
 
+        let batch = self.get_batch_status(batch_id).await?;
+        if batch.output_file_id.is_none() && batch.error_file_id.is_none() {
+            return Err(no_output_file(&batch));
+        }
+        let results = match &batch.output_file_id {
+            Some(file_id) => self.download_file(file_id).await?,
+            None => String::new(),
+        };
         let results_path = output_dir.join(format!("{batch_id}_results.jsonl"));
-        let result_count = self.download_batch_results(batch_id, &results_path).await?;
+        crate::helpers::write_string(&results_path, &results).await?;
 
+        let Some(file_id) = &batch.error_file_id else {
+            return Ok((results.lines().count(), 0));
+        };
+        let errors = self.download_file(file_id).await?;
         let errors_path = output_dir.join(format!("{batch_id}_errors.jsonl"));
-        let error_count = self.download_batch_errors(batch_id, &errors_path).await?;
-
-        Ok((result_count, error_count))
+        crate::helpers::write_string(&errors_path, &errors).await?;
+        Ok((results.lines().count(), errors.lines().count()))
     }
 
     /// Helper method to get batch status (used internally)
     async fn get_batch_status(&self, batch_id: &str) -> Result<Batch> {
         self.http_client.get(&path(&["batches", batch_id])?).await
+    }
+}
+
+/// The error for a batch without results
+fn no_output_file(batch: &Batch) -> OpenAIError {
+    OpenAIError::ApiError {
+        status: 400,
+        message: format!(
+            "Batch {} has no output file. Status: {}",
+            batch.id, batch.status
+        ),
     }
 }

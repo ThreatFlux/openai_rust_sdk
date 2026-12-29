@@ -2,8 +2,9 @@
 
 #![allow(clippy::pedantic, clippy::nursery)]
 
-use openai_rust_sdk::OpenAIError;
 use openai_rust_sdk::api::base::{HttpClient, HttpClientBuilder, RetryPolicy};
+use openai_rust_sdk::api::common::ApiClientConstructors;
+use openai_rust_sdk::{AgentsApi, LiveApi, OpenAIError};
 use reqwest::Method;
 use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use serde_json::{Value, json};
@@ -318,25 +319,31 @@ fn debug_output_never_shows_the_key() {
     assert!(!format!("{client:?}").contains("top-secret"));
 }
 
+/// Start a server that answers `status` and stops after the first byte of the body
+async fn stalling_server(status: &'static str) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request).await.unwrap();
+                let head = format!("HTTP/1.1 {status}\r\nContent-Length: 100\r\n\r\n{{");
+                stream.write_all(head.as_bytes()).await.unwrap();
+                // The rest never comes.
+                let _ = stream.read(&mut request).await;
+            });
+        }
+    });
+    url
+}
+
 #[tokio::test]
 async fn a_reply_that_stalls_runs_into_the_timeout() {
     for status in ["200 OK", "500 Internal Server Error"] {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            loop {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                tokio::spawn(async move {
-                    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-                    let mut request = [0; 4096];
-                    let _ = stream.read(&mut request).await.unwrap();
-                    let head = format!("HTTP/1.1 {status}\r\nContent-Length: 100\r\n\r\n{{");
-                    stream.write_all(head.as_bytes()).await.unwrap();
-                    // The rest never comes.
-                    let _ = stream.read(&mut request).await;
-                });
-            }
-        });
+        let url = stalling_server(status).await;
         let http = HttpClient::builder("test-key")
             .base_url(url)
             .timeout(Duration::from_millis(200))
@@ -362,6 +369,40 @@ async fn a_reply_that_stalls_runs_into_the_timeout() {
             let status = matches!(error, OpenAIError::ApiError { status: 500, .. });
             assert!(status, "{error}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_download_that_stalls_runs_into_the_timeout() {
+    let http = HttpClient::builder("test-key")
+        .base_url(stalling_server("200 OK").await)
+        .timeout(Duration::from_millis(200))
+        .build()
+        .unwrap();
+    let live = LiveApi::from_http_client(http.clone());
+    let agents = AgentsApi::from_http_client(http.clone());
+    let downloads = async {
+        [
+            live.download_recording("live_1").await.map(drop),
+            agents
+                .retrieve_session_artifact_content("s", "a")
+                .await
+                .map(drop),
+            http.get_bytes("/v1/files/f/content").await.map(drop),
+            http.get_text("/v1/files/f/content").await.map(drop),
+            http.post_bytes_with_content_type("/v1/audio/speech", &json!({}))
+                .await
+                .map(drop),
+        ]
+    };
+    let results = tokio::time::timeout(Duration::from_secs(10), downloads)
+        .await
+        .expect("a download hangs");
+    for (index, result) in results.into_iter().enumerate() {
+        assert!(
+            matches!(result, Err(OpenAIError::Timeout(_))),
+            "{index}: {result:?}"
+        );
     }
 }
 

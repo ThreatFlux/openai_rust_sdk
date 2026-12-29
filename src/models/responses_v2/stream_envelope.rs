@@ -114,6 +114,11 @@ fn normalize_error(event_type: &str, payload: &Value) -> Result<Value> {
             "Responses error event has no message",
         ));
     }
+    Ok(nest_error(payload))
+}
+
+/// Copy the fields of a flat error event into an `error` object
+pub fn nest_error(payload: &Value) -> Value {
     let mut normalized = payload.clone();
     let mut error = Map::new();
     for field in ["code", "message", "param"] {
@@ -122,7 +127,7 @@ fn normalize_error(event_type: &str, payload: &Value) -> Result<Value> {
         }
     }
     normalized["error"] = Value::Object(error);
-    Ok(normalized)
+    normalized
 }
 
 #[cfg(test)]
