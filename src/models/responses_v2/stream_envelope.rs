@@ -1,6 +1,7 @@
 //! Lossless events preserve fields absent from the compatibility event enum.
 
 use super::ResponseStreamEvent;
+use super::multi_agent::agent_name;
 use crate::error::{OpenAIError, Result};
 use serde_json::{Map, Value};
 
@@ -48,6 +49,30 @@ impl ResponseStreamEnvelope {
             sse_id: String::new(),
             sse_retry: None,
         })
+    }
+
+    /// ID of the output item that the event belongs to
+    #[must_use]
+    pub fn item_id(&self) -> Option<&str> {
+        self.payload.get("item_id")?.as_str()
+    }
+
+    /// Index of the content part that the event belongs to
+    #[must_use]
+    pub fn content_index(&self) -> Option<u64> {
+        self.payload.get("content_index")?.as_u64()
+    }
+
+    /// Log probabilities of the text in the event
+    #[must_use]
+    pub fn logprobs(&self) -> Option<&Vec<Value>> {
+        self.payload.get("logprobs")?.as_array()
+    }
+
+    /// Name of the agent behind the event in a multi-agent response
+    #[must_use]
+    pub fn agent_name(&self) -> Option<&str> {
+        agent_name(self.payload.get("agent"))
     }
 
     /// Attach transport metadata to a decoded JSON event.

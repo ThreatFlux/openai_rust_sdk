@@ -1,10 +1,20 @@
 //! Typed events of a streamed response
 
-use super::*;
+use super::{
+    AnnotationAdded, AudioDelta, AudioDone, CodeInterpreterCode, ContentPart, McpCallArguments,
+    PartialImage, ResponseError, ResponseItem, ResponseObject, ShellCommand, ShellCommandDelta,
+    ShellOutputDelta, ShellOutputDone, ToolCallDelta, ToolCallProgress,
+};
+use crate::{De, Ser};
+use serde_json::Value;
 
-/// Wrapper for SSE events returned by the Responses API
+/// Wrapper for SSE events returned by the Responses API.
+///
+/// Older variants leave out some fields, such as the item ID of a text fragment.
+/// [`ResponseStreamEnvelope`](super::ResponseStreamEnvelope) gives access to those.
 #[derive(Debug, Clone, Ser, De)]
 #[serde(tag = "type")]
+#[non_exhaustive]
 pub enum ResponseStreamEvent {
     /// Response creation event
     #[serde(rename = "response.created")]
@@ -114,7 +124,8 @@ pub enum ResponseStreamEvent {
     FunctionCallArgumentsDone {
         event_id: Option<String>,
         item_id: String,
-        name: String,
+        /// Function name. The API documents it only on the output item.
+        name: Option<String>,
         output_index: u32,
         arguments: String,
         sequence_number: Option<u64>,
@@ -218,6 +229,108 @@ pub enum ResponseStreamEvent {
         status: Option<String>,
         sequence_number: Option<u64>,
     },
+    /// Audio data in Base64.
+    #[serde(rename = "response.audio.delta")]
+    AudioDelta(AudioDelta),
+    /// The audio is complete.
+    #[serde(rename = "response.audio.done")]
+    AudioDone(AudioDone),
+    /// Transcript of the audio.
+    #[serde(rename = "response.audio.transcript.delta")]
+    AudioTranscriptDelta(AudioDelta),
+    /// The transcript is complete.
+    #[serde(rename = "response.audio.transcript.done")]
+    AudioTranscriptDone(AudioDone),
+    /// Code that the model writes.
+    #[serde(rename = "response.code_interpreter_call_code.delta")]
+    CodeInterpreterCodeDelta(ToolCallDelta),
+    /// Complete code.
+    #[serde(rename = "response.code_interpreter_call_code.done")]
+    CodeInterpreterCodeDone(CodeInterpreterCode),
+    /// Code interpreter call started.
+    #[serde(rename = "response.code_interpreter_call.in_progress")]
+    CodeInterpreterCallInProgress(ToolCallProgress),
+    /// Code interpreter runs the code.
+    #[serde(rename = "response.code_interpreter_call.interpreting")]
+    CodeInterpreterCallInterpreting(ToolCallProgress),
+    /// Code interpreter call completed.
+    #[serde(rename = "response.code_interpreter_call.completed")]
+    CodeInterpreterCallCompleted(ToolCallProgress),
+    /// File search started.
+    #[serde(rename = "response.file_search_call.in_progress")]
+    FileSearchCallInProgress(ToolCallProgress),
+    /// File search is searching.
+    #[serde(rename = "response.file_search_call.searching")]
+    FileSearchCallSearching(ToolCallProgress),
+    /// File search completed.
+    #[serde(rename = "response.file_search_call.completed")]
+    FileSearchCallCompleted(ToolCallProgress),
+    /// Web search started.
+    #[serde(rename = "response.web_search_call.in_progress")]
+    WebSearchCallInProgress(ToolCallProgress),
+    /// Web search is searching.
+    #[serde(rename = "response.web_search_call.searching")]
+    WebSearchCallSearching(ToolCallProgress),
+    /// Web search completed.
+    #[serde(rename = "response.web_search_call.completed")]
+    WebSearchCallCompleted(ToolCallProgress),
+    /// Image generation started.
+    #[serde(rename = "response.image_generation_call.in_progress")]
+    ImageGenerationCallInProgress(ToolCallProgress),
+    /// Image is being generated.
+    #[serde(rename = "response.image_generation_call.generating")]
+    ImageGenerationCallGenerating(ToolCallProgress),
+    /// Preview of the image.
+    #[serde(rename = "response.image_generation_call.partial_image")]
+    ImageGenerationCallPartialImage(PartialImage),
+    /// Image generation completed.
+    #[serde(rename = "response.image_generation_call.completed")]
+    ImageGenerationCallCompleted(ToolCallProgress),
+    /// Fragment of the arguments of an MCP call.
+    #[serde(rename = "response.mcp_call_arguments.delta")]
+    McpCallArgumentsDelta(ToolCallDelta),
+    /// Complete arguments of an MCP call.
+    #[serde(rename = "response.mcp_call_arguments.done")]
+    McpCallArgumentsDone(McpCallArguments),
+    /// MCP call started.
+    #[serde(rename = "response.mcp_call.in_progress")]
+    McpCallInProgress(ToolCallProgress),
+    /// MCP call completed.
+    #[serde(rename = "response.mcp_call.completed")]
+    McpCallCompleted(ToolCallProgress),
+    /// MCP call failed.
+    #[serde(rename = "response.mcp_call.failed")]
+    McpCallFailed(ToolCallProgress),
+    /// MCP tools are being listed.
+    #[serde(rename = "response.mcp_list_tools.in_progress")]
+    McpListToolsInProgress(ToolCallProgress),
+    /// MCP tools were listed.
+    #[serde(rename = "response.mcp_list_tools.completed")]
+    McpListToolsCompleted(ToolCallProgress),
+    /// MCP tools could not be listed.
+    #[serde(rename = "response.mcp_list_tools.failed")]
+    McpListToolsFailed(ToolCallProgress),
+    /// Citation added to output text.
+    #[serde(rename = "response.output_text.annotation.added")]
+    OutputTextAnnotationAdded(AnnotationAdded),
+    /// Shell command started.
+    #[serde(rename = "response.shell_call_command.added")]
+    ShellCallCommandAdded(ShellCommand),
+    /// Fragment of a shell command.
+    #[serde(rename = "response.shell_call_command.delta")]
+    ShellCallCommandDelta(ShellCommandDelta),
+    /// Complete shell command.
+    #[serde(rename = "response.shell_call_command.done")]
+    ShellCallCommandDone(ShellCommand),
+    /// Fragment of a shell command's output.
+    #[serde(rename = "response.shell_call_output_content.delta")]
+    ShellCallOutputContentDelta(ShellOutputDelta),
+    /// Complete output of a shell command.
+    #[serde(rename = "response.shell_call_output_content.done")]
+    ShellCallOutputContentDone(ShellOutputDone),
+    /// Context is being compacted.
+    #[serde(rename = "response.compaction.compacting")]
+    CompactionCompacting(ToolCallProgress),
     /// Conversation item created/added event
     #[serde(rename = "conversation.item.created")]
     ConversationItemCreated {

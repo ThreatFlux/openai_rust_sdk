@@ -14,8 +14,10 @@ mod current_options;
 mod endpoint_requests;
 mod legacy;
 mod multi_agent;
+mod response_details;
 mod stream_envelope;
 mod stream_events;
+mod stream_payloads;
 mod tool_payload;
 
 pub use crate::models::conversations::ConversationInclude as ResponseInclude;
@@ -34,11 +36,21 @@ pub use multi_agent::{
     AgentMessage, MultiAgentAction, MultiAgentCall, MultiAgentCallOutput, MultiAgentConfig,
     MultiAgentItem,
 };
+pub use response_details::{
+    CacheMissReason, ImageGenerationUsage, IncompleteReason, InputRemovalReason,
+    InputTransformation, ModerationOutcome, PromptCacheDiagnostics, ResponseModeration,
+    ResponseToolUsage, WebSearchToolUsage,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 pub use stream_envelope::ResponseStreamEnvelope;
 pub use stream_events::ResponseStreamEvent;
+pub use stream_payloads::{
+    AnnotationAdded, AudioDelta, AudioDone, CodeInterpreterCode, McpCallArguments, PartialImage,
+    ShellCommand, ShellCommandDelta, ShellOutcome, ShellOutput, ShellOutputDelta, ShellOutputDone,
+    ShellOutputText, ToolCallDelta, ToolCallProgress,
+};
 use tool_payload::{convert_custom_tool, convert_enhanced_tool_choice, convert_tool_choice};
 
 // -----------------------------------------------------------------------------
@@ -48,6 +60,7 @@ use tool_payload::{convert_custom_tool, convert_enhanced_tool_choice, convert_to
 /// Enumeration of high-level response statuses returned by the Responses API
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Ser, De, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ResponseStatus {
     /// The response completed successfully
     Completed,
@@ -62,6 +75,9 @@ pub enum ResponseStatus {
     Queued,
     /// The response completed but is missing data
     Incomplete,
+    /// A status this crate doesn't know
+    #[serde(other)]
+    Unknown,
 }
 
 /// Error structure returned when a response fails
@@ -110,6 +126,9 @@ pub struct ResponseUsage {
         alias = "completion_tokens_details"
     )]
     pub output_tokens_details: Option<CompletionTokenDetails>,
+    /// Any other usage metrics
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
 }
 
 /// Token count returned by `POST /v1/responses/input_tokens`.
@@ -130,6 +149,26 @@ pub struct PromptTokenDetails {
     /// Optional audio token count if provided
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_tokens: Option<u32>,
+    /// Tokens written to the cache, which are billed separately
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u32>,
+    /// Cache writes by retention period
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens_details: Option<CacheWriteTokenDetails>,
+    /// Any other input token metrics
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+/// Tokens written to the prompt cache, by retention period
+#[derive(Debug, Clone, Ser, De, Default, PartialEq, Eq)]
+pub struct CacheWriteTokenDetails {
+    /// Tokens written with 30-minute retention
+    #[serde(default)]
+    pub ttl_30m_tokens: u32,
+    /// Tokens written with 12-hour retention
+    #[serde(default)]
+    pub ttl_12h_tokens: u32,
 }
 
 /// Detailed completion token information including reasoning metrics
@@ -147,6 +186,9 @@ pub struct CompletionTokenDetails {
     /// Optional audio token count if provided
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_tokens: Option<u32>,
+    /// Any other output token metrics
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
 }
 
 /// Primary response object returned by the OpenAI Responses API
@@ -157,7 +199,10 @@ pub struct ResponseObject {
     /// Object type – should always be "response"
     pub object: String,
     /// Unix timestamp indicating when the response was created
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "response_details::deserialize_unix_seconds"
+    )]
     pub created_at: u64,
     /// Current processing status of the response
     #[serde(default)]
@@ -221,8 +266,11 @@ impl ResponseObject {
     }
 }
 
-/// Generic output or input item that is part of a response payload
+/// Generic output or input item that is part of a response payload.
+///
+/// A role that [`MessageRole`] lacks, such as `tool`, stays in `extra`.
 #[derive(Debug, Clone, Ser, De, Default, PartialEq)]
+#[serde(from = "response_details::ItemWire")]
 pub struct ResponseItem {
     /// Type discriminator for the item (message, tool_call, reasoning, ...)
     #[serde(rename = "type")]
@@ -1233,14 +1281,13 @@ mod tests {
                 total_tokens: 16,
                 input_tokens_details: Some(PromptTokenDetails {
                     cached_tokens: 2,
-                    audio_tokens: None,
+                    ..PromptTokenDetails::default()
                 }),
                 output_tokens_details: Some(CompletionTokenDetails {
                     reasoning_tokens: 1,
-                    accepted_prediction_tokens: 0,
-                    rejected_prediction_tokens: 0,
-                    audio_tokens: None,
+                    ..CompletionTokenDetails::default()
                 }),
+                ..ResponseUsage::default()
             }),
             ..ResponseObject::default()
         };
