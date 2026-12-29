@@ -58,6 +58,7 @@ paste = { package = "qlora-paste", version = "1.0.21" }
 webrtc = "0.21.5"
 url = "2.5.9"
 rand = "0.10.5"
+regex = "1.13.2"
 log = "0.4.35"
 hmac = "0.13.0"
 sha2 = "0.11.3"

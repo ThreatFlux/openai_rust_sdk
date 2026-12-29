@@ -67,7 +67,7 @@ pub struct CustomTool {
 }
 
 /// Grammar specification for custom tools
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
 #[serde(tag = "type")]
 pub enum Grammar {
     /// Lark grammar syntax

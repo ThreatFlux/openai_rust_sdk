@@ -845,15 +845,48 @@ async fn minimal_effort_becomes_low_where_the_model_has_no_minimal() {
 }
 
 #[test]
-fn custom_tool_input_that_fails_its_grammar_is_an_error() {
+fn calls_are_checked_against_the_tool_that_was_sent() {
     let mut api = FunctionsApi::new("test-key").unwrap();
-    let tool = CustomTool::new("number", "A number").with_regex_grammar(r"\d+", None);
-    api.register_custom_tool(tool.clone()).unwrap();
-    let tools = [Tool::custom(tool)];
-    let check = |input: &str| {
+    let number = || CustomTool::new("number", "A number");
+    let digits = number().with_regex_grammar(r"^\d+$", None);
+    let check = |api: &FunctionsApi, tool: &CustomTool, input: &str| {
         let call = FunctionCall::new("call_1", "number", input);
-        api.clone().validate_function_call(&call, &tools)
+        api.validate_function_call(&call, &[Tool::custom(tool.clone())])
+            .is_ok()
     };
-    assert!(check("12").is_ok());
-    assert!(check("abc").is_err());
+    let inputs = |api: &FunctionsApi, tool: &CustomTool| {
+        ["12", "12x", "abc"].map(|input| check(api, tool, input))
+    };
+    // The tool isn't registered.
+    assert_eq!(inputs(&api, &digits), [true, false, false]);
+    // It is registered, and then another one has its name.
+    api.register_custom_tool(digits.clone()).unwrap();
+    assert_eq!(inputs(&api.clone(), &digits), [true, false, false]);
+    let letters = number().with_regex_grammar("[a-z]+", None);
+    assert_eq!(inputs(&api, &letters), [false, false, true]);
+    assert_eq!(inputs(&api, &number()), [true; 3]);
+    // No parser for Lark
+    let lark = number().with_lark_grammar("start: /[0-9]+/");
+    assert_eq!(inputs(&api, &lark), [false; 3]);
+}
+
+#[test]
+fn function_arguments_are_checked_against_the_schema() {
+    let api = FunctionsApi::new("test-key").unwrap();
+    let schema = json!({"type": "object", "properties": {"city": {"type": "string"}},
+        "required": ["city"], "additionalProperties": false});
+    let tools = [Tool::function(FunctionTool::new(
+        "weather", "Weather", schema,
+    ))];
+    for (arguments, fits) in [
+        (r#"{"city":"Rome"}"#, true),
+        (r#"{"city":1}"#, false),
+        ("{}", false),
+        ("[]", false),
+        ("{", false),
+    ] {
+        let call = FunctionCall::new("call_1", "weather", arguments);
+        let result = api.validate_function_call(&call, &tools);
+        assert_eq!(result.is_ok(), fits, "{arguments}");
+    }
 }

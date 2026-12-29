@@ -118,8 +118,11 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `FunctionResponseResult` has a `refusal`.
 - Chat Completions requests with `reasoning.mode`, `summary`, `context` or
   `experimental` are errors, because only `/v1/responses` has these settings.
-- `FunctionsApi::validate_function_call` returns an error for custom tool input that
-  fails the tool's grammar.
+- `FunctionsApi::validate_function_call` checks function arguments against the function's
+  JSON schema, and custom tool input as a whole against the regex grammar of the tool you
+  pass. For a Lark grammar it returns an error, because the crate can't check one.
+- `CustomToolsApi::validate_input` returns an error for a tool that isn't registered, and
+  `RegexValidator::new` for a malformed pattern.
 
 ## Conversations, containers and skills
 

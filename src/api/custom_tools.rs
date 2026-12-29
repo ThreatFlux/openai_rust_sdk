@@ -1,5 +1,6 @@
 use crate::error::{OpenAIError, Result};
 use crate::models::functions::{CustomTool, Grammar};
+use regex::Regex;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -22,7 +23,9 @@ pub struct CustomToolsApi {
 
 /// Trait for validating grammar-based inputs
 pub trait GrammarValidator: Send + Sync + std::fmt::Debug {
-    /// Validate input against the grammar
+    /// Validate input against the grammar.
+    ///
+    /// Returns an error if this validator can't check the grammar.
     fn validate(&self, input: &str) -> Result<bool>;
 
     /// Parse and extract structured data from input
@@ -32,25 +35,29 @@ pub trait GrammarValidator: Send + Sync + std::fmt::Debug {
     fn grammar_type(&self) -> &str;
 }
 
-/// Lark grammar validator
+/// Lark grammar validator.
+///
+/// The crate has no Lark parser, so it can't check input: `validate` always returns an error.
 #[derive(Debug)]
 pub struct LarkValidator {
     /// The grammar definition
     definition: String,
 }
 
-/// Regex grammar validator
+/// Regex grammar validator, with the syntax of the `regex` crate, which OpenAI uses too
 #[derive(Debug)]
 pub struct RegexValidator {
     /// The regex pattern
     pattern: String,
     /// Optional flags
     flags: Option<Vec<String>>,
-    /// Compiled regex (would use regex crate in real implementation)
-    _compiled: String,
+    /// Matches input that fits the pattern as a whole
+    compiled: Regex,
 }
 
-/// Context-free grammar (CFG) validator
+/// Context-free grammar (CFG) validator.
+///
+/// The crate has no parser for it, so it can't check input: `validate` always returns an error.
 #[derive(Debug)]
 pub struct CfgValidator {
     /// The CFG rules
@@ -111,11 +118,31 @@ impl CustomToolsApi {
         self.tools.keys().cloned().collect()
     }
 
-    /// Validate input for a tool with grammar
+    /// Validate input for a registered tool. A tool without a grammar accepts any input.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no tool has this name, or if its grammar can't be checked, which
+    /// is so for Lark.
     pub fn validate_input(&self, tool_name: &str, input: &str) -> Result<bool> {
-        self.validators
-            .get(tool_name)
-            .map_or_else(|| Ok(true), |validator| validator.validate(input))
+        let tool = self.tools.get(tool_name).ok_or_else(|| {
+            OpenAIError::validation(format!("No custom tool is registered as {tool_name}"))
+        })?;
+        self.validate_definition(tool, input)
+    }
+
+    /// Validate input for a tool by its own grammar, whether it is registered or not
+    pub(crate) fn validate_definition(&self, tool: &CustomTool, input: &str) -> Result<bool> {
+        let Some(grammar) = &tool.grammar else {
+            return Ok(true);
+        };
+        let registered = self.tools.get(&tool.name);
+        if registered.and_then(|tool| tool.grammar.as_ref()) == Some(grammar)
+            && let Some(validator) = self.validators.get(&tool.name)
+        {
+            return validator.validate(input);
+        }
+        Self::create_validator(grammar)?.validate(input)
     }
 
     /// Parse input for a tool with grammar
@@ -165,8 +192,6 @@ impl CustomToolsApi {
 impl LarkValidator {
     /// Create a new Lark validator
     pub fn new(definition: String) -> Result<Self> {
-        // In a real implementation, this would compile the Lark grammar
-        // For now, we'll just validate that it's not empty
         if definition.trim().is_empty() {
             return Err(OpenAIError::validation(
                 "Lark grammar definition cannot be empty",
@@ -184,19 +209,15 @@ impl LarkValidator {
 }
 
 impl GrammarValidator for LarkValidator {
-    fn validate(&self, input: &str) -> Result<bool> {
-        // Simplified validation - in real implementation would use Lark parser
-        // For now, just check that input is not empty
-        Ok(!input.trim().is_empty())
+    fn validate(&self, _input: &str) -> Result<bool> {
+        Err(unsupported(GRAMMAR_TYPE_LARK))
     }
 
     fn parse(&self, input: &str) -> Result<Value> {
-        // Simplified parsing - in real implementation would use Lark to build AST
-        // For now, return the input as a structured object
         Ok(serde_json::json!({
             "input": input,
             "grammar_type": GRAMMAR_TYPE_LARK,
-            "parsed": true
+            "parsed": false
         }))
     }
 
@@ -205,18 +226,57 @@ impl GrammarValidator for LarkValidator {
     }
 }
 
+/// Compile a pattern so that it matches only input that fits as a whole, because the model
+/// is held to the grammar from the first character to the last
+fn compile(pattern: &str, flags: &[String]) -> Result<Regex> {
+    if let Some(flag) = flags
+        .iter()
+        .find(|flag| !["i", "m", "s", "U", "u", "x"].contains(&flag.as_str()))
+    {
+        return Err(OpenAIError::validation(format!(
+            "Unsupported regex flag: {flag}"
+        )));
+    }
+    let flags = flags.concat();
+    let flags = if flags.is_empty() {
+        flags
+    } else {
+        format!("(?{flags})")
+    };
+    let regex = |pattern: &str| {
+        Regex::new(pattern).map_err(crate::validation_err!("Invalid regex pattern: {}"))
+    };
+    // On its own first, since `a)(b` would be well-formed inside the group below.
+    let own = format!("{flags}{pattern}");
+    regex(&own)?;
+    // In verbose mode a comment at the end of the pattern runs until the line feed.
+    regex(&format!(r"\A(?:{own})\z")).or_else(|_| regex(&format!("\\A(?:{own}\n)\\z")))
+}
+
+/// The error for a grammar that this crate can't check
+fn unsupported(grammar_type: &str) -> OpenAIError {
+    OpenAIError::validation(format!(
+        "Input can't be checked against a {grammar_type} grammar"
+    ))
+}
+
 impl RegexValidator {
-    /// Create a new regex validator
+    /// Create a new regex validator.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the pattern is empty or malformed, or a flag isn't one of `i`,
+    /// `m`, `s`, `U`, `u` and `x`.
     pub fn new(pattern: String, flags: Option<Vec<String>>) -> Result<Self> {
-        // In a real implementation, this would compile the regex
         if pattern.trim().is_empty() {
             return Err(OpenAIError::validation("Regex pattern cannot be empty"));
         }
 
+        let compiled = compile(&pattern, flags.as_deref().unwrap_or_default())?;
         Ok(Self {
-            pattern: pattern.clone(),
+            pattern,
             flags,
-            _compiled: pattern, // Simplified - would use regex crate
+            compiled,
         })
     }
 
@@ -235,16 +295,7 @@ impl RegexValidator {
 
 impl GrammarValidator for RegexValidator {
     fn validate(&self, input: &str) -> Result<bool> {
-        // Simplified validation - in real implementation would use regex crate.
-        // For now, only reject input that lacks a digit or word character which the pattern
-        // requires. With one of these operators, the pattern may match without it.
-        let is_simple =
-            !self.pattern.contains(['|', '?', '*', '{', '[', ']']) && !self.pattern.contains(r"\\");
-        let requires = |class: &str| is_simple && self.pattern.contains(class);
-        if requires(r"\d+") && !input.chars().any(char::is_numeric) {
-            return Ok(false);
-        }
-        Ok(!requires(r"\w+") || input.chars().any(|c| c.is_alphanumeric() || c == '_'))
+        Ok(self.compiled.is_match(input))
     }
 
     fn parse(&self, input: &str) -> Result<Value> {
@@ -293,10 +344,8 @@ impl CfgValidator {
 }
 
 impl GrammarValidator for CfgValidator {
-    fn validate(&self, input: &str) -> Result<bool> {
-        // Simplified CFG validation - in real implementation would use a proper parser
-        // For now, just check that input is not empty
-        Ok(!input.trim().is_empty())
+    fn validate(&self, _input: &str) -> Result<bool> {
+        Err(unsupported(GRAMMAR_TYPE_CFG))
     }
 
     fn parse(&self, input: &str) -> Result<Value> {
@@ -413,31 +462,48 @@ mod tests {
         assert!(!api.clone().validate_input("n", "abc").unwrap());
         api.register_tool(CustomTool::new("n", "Anything")).unwrap();
         assert!(api.validate_input("n", "abc").unwrap());
+        assert!(api.validate_input("other", "abc").is_err());
     }
 
     #[test]
     fn test_lark_validator() {
         let validator = LarkValidator::new("start: word+".to_string()).unwrap();
         assert_eq!(validator.grammar_type(), "lark");
-        assert!(validator.validate("test input").unwrap());
+        let error = validator.validate("test input").unwrap_err();
+        assert!(error.to_string().contains("lark"), "{error}");
 
         let parsed = validator.parse("test").unwrap();
         assert_eq!(parsed["grammar_type"], "lark");
     }
 
     #[test]
-    fn test_regex_validator() {
-        let validator = RegexValidator::new("\\d+".to_string(), None).unwrap();
-        assert_eq!(validator.grammar_type(), "regex");
-        assert!(validator.validate("123").unwrap());
-        assert!(!validator.validate("abc").unwrap());
-        for pattern in [r"[a-z]+|\d+", r"[a-z]+(\d+)?", r"\\d+"] {
-            let validator = RegexValidator::new(pattern.to_string(), None).unwrap();
-            assert!(validator.validate("abc").unwrap(), "{pattern}");
+    fn a_regex_grammar_covers_the_whole_input() {
+        for (pattern, flags, accepted, refused) in [
+            (r"\d+", "", "123", "12x"),
+            (r"^\d+$", "", "123", "12x"),
+            (r"^\d+$", "m", "123", "12\nx"),
+            ("a|ab", "", "ab", "abc"),
+            ("(?i)yes", "", "YES", "no"),
+            ("yes", "i", "YES", "no"),
+            (r"\d+ # digits", "x", "12", "12 "),
+            (r"(?x) \d+ # digits", "", "12", "x"),
+            ("a*", "", "", "b"),
+        ] {
+            let flags = Some(flags.chars().map(String::from).collect());
+            let validator = RegexValidator::new(pattern.to_string(), flags).unwrap();
+            assert!(validator.validate(accepted).unwrap(), "{pattern}");
+            assert!(!validator.validate(refused).unwrap(), "{pattern}");
         }
+        let validator = RegexValidator::new(r"\d+".to_string(), None).unwrap();
+        assert_eq!(validator.parse("123").unwrap()["grammar_type"], "regex");
+    }
 
-        let parsed = validator.parse("123").unwrap();
-        assert_eq!(parsed["grammar_type"], "regex");
+    #[test]
+    fn a_malformed_pattern_or_flag_is_an_error() {
+        for (pattern, flag) in [("a)(b", "i"), ("(?=a)", "i"), ("a", "g")] {
+            let validator = RegexValidator::new(pattern.to_string(), Some(vec![flag.to_string()]));
+            assert!(validator.is_err(), "{pattern} {flag}");
+        }
     }
 
     #[test]
@@ -449,7 +515,7 @@ mod tests {
 
         let validator = CfgValidator::new(rules, "S".to_string()).unwrap();
         assert_eq!(validator.grammar_type(), "cfg");
-        assert!(validator.validate("a b").unwrap());
+        assert!(validator.validate("a b").is_err());
     }
 
     #[test]

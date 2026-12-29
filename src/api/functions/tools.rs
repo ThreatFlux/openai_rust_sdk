@@ -1,5 +1,6 @@
 use crate::error::{OpenAIError, Result};
 use crate::models::functions::{FunctionCall, FunctionCallOutput, Grammar, Tool, ToolChoice};
+use crate::schema::JsonSchema;
 use serde_json::{Value, json};
 
 use super::client::FunctionsApi;
@@ -13,7 +14,13 @@ impl FunctionsApi {
         self.custom_tools.register_tool(tool)
     }
 
-    /// Validate function call arguments against the schema
+    /// Validate a call against the definition of its tool: the arguments of a function against
+    /// its JSON schema, and the input of a custom tool against its grammar.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the call doesn't fit, no tool has its name, or the schema or
+    /// grammar can't be checked. Lark grammars can't.
     pub fn validate_function_call(&self, call: &FunctionCall, tools: &[Tool]) -> Result<()> {
         // Find the tool definition
         let tool = tools
@@ -22,24 +29,22 @@ impl FunctionsApi {
             .ok_or_else(|| OpenAIError::validation(format!("Unknown function: {}", call.name)))?;
 
         match tool {
-            Tool::Function { function: _ } => {
+            Tool::Function { function } => {
                 // Parse arguments as JSON
                 let args: Value = serde_json::from_str(&call.arguments)
                     .map_err(crate::validation_err!("Invalid JSON arguments: {}"))?;
 
-                // TODO: Add proper JSON schema validation here
-                // For now, just check that it's a valid JSON object
                 if !args.is_object() {
                     return Err(OpenAIError::validation(
                         "Function arguments must be a JSON object",
                     ));
                 }
+                JsonSchema::new(function.parameters.clone()).validate(&args)?;
             }
             Tool::Custom { custom_tool } => {
-                // Validate with custom tool grammar if available
                 if !self
                     .custom_tools
-                    .validate_input(&custom_tool.name, &call.arguments)?
+                    .validate_definition(custom_tool, &call.arguments)?
                 {
                     return Err(OpenAIError::validation(format!(
                         "The input doesn't match the grammar of {}",

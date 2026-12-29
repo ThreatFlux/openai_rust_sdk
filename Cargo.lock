@@ -2757,6 +2757,7 @@ dependencies = [
  "pretty_assertions",
  "qlora-paste",
  "rand 0.10.5",
+ "regex",
  "reqwest",
  "rsa",
  "rtc",

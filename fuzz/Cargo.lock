@@ -1725,6 +1725,7 @@ dependencies = [
  "log",
  "qlora-paste",
  "rand",
+ "regex",
  "reqwest",
  "rtc",
  "serde",
