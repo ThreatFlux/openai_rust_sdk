@@ -5,6 +5,7 @@ use super::{
     ResponseObject, ResponseStatus, ResponseUsage, Value, json,
 };
 use crate::models::functions::FunctionCall;
+use crate::models::models::classification::base_model;
 
 /// Convert a legacy `ResponseRequest` (chat completions style) into a modern request
 pub fn from_legacy_request(
@@ -146,7 +147,7 @@ fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> Option<St
 
 /// Detects whether the request targets any GPT-5 family model.
 fn is_gpt5_model(model: &str) -> bool {
-    model.trim_start().starts_with("gpt-5")
+    base_model(model.trim_start()).starts_with("gpt-5")
 }
 
 /// Prefer the aggregated output text and fall back to concatenating fragments.

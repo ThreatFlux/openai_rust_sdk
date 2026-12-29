@@ -37,8 +37,15 @@ impl FunctionsApi {
             }
             Tool::Custom { custom_tool } => {
                 // Validate with custom tool grammar if available
-                self.custom_tools
-                    .validate_input(&custom_tool.name, &call.arguments)?;
+                if !self
+                    .custom_tools
+                    .validate_input(&custom_tool.name, &call.arguments)?
+                {
+                    return Err(OpenAIError::validation(format!(
+                        "The input doesn't match the grammar of {}",
+                        custom_tool.name
+                    )));
+                }
             }
         }
         Ok(())

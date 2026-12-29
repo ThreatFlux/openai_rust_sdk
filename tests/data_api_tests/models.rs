@@ -155,6 +155,34 @@ fn preference_does_not_depend_on_the_order_of_the_input() {
     }
 }
 
+#[test]
+fn the_latest_model_does_not_depend_on_the_order_of_the_list() {
+    let aged = |id: &str, created| Model {
+        created,
+        ..model(id, Some("2020-01-01"))
+    };
+    let mut data = vec![aged("gpt-4o-2024-08-06", 1), aged("gpt-4o-2024-11-20", 2)];
+    for _ in 0..2 {
+        let list: ListModelsResponse =
+            serde_json::from_value(json!({"object": "list", "data": data})).unwrap();
+        let latest = list.latest_models();
+        assert_eq!(latest[&ModelFamily::GPT4o].id, "gpt-4o-2024-11-20");
+        data.reverse();
+    }
+}
+
+#[test]
+fn unknown_models_are_not_one_family() {
+    assert!(!ModelUtils::are_same_family(
+        "gpt-oss-120b",
+        "something-new"
+    ));
+    assert!(ModelUtils::are_same_family(
+        "something-new",
+        "something-new-2026-01-02"
+    ));
+}
+
 #[tokio::test]
 async fn a_missing_model_is_an_error_but_not_available() {
     let server = MockServer::start().await;

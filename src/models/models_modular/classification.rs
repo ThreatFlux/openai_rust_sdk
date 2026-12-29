@@ -46,7 +46,7 @@ const FAMILIES: &[(&str, Match, ModelFamily)] = &[
 ];
 
 /// The base model of a fine-tuned model ID such as `ft:gpt-4.1:org::id`
-pub(super) fn base_model(model_id: &str) -> &str {
+pub(crate) fn base_model(model_id: &str) -> &str {
     model_id
         .strip_prefix("ft:")
         .map_or(model_id, |rest| rest.split(':').next().unwrap_or(rest))

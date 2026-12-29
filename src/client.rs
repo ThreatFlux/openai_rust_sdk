@@ -1,5 +1,7 @@
 use crate::api::functions::{FunctionConfig, FunctionResponseResult, FunctionsApi};
-use crate::api::legacy_responses::{ensure_answered, reject_streaming, to_modern_request};
+use crate::api::legacy_responses::{
+    ensure_answered, reject_streaming, to_modern_request, to_result,
+};
 use crate::api::responses_v2::{
     DeleteResponseAck, ListResponsesParams as ResponsesListParams, ResponseInputItemList,
     ResponseList, ResponsesApiV2, ResponsesEventStream,
@@ -15,9 +17,7 @@ use crate::models::functions::{FunctionCall, FunctionCallOutput, Tool, ToolChoic
 use crate::models::responses::{
     Message, MessageRole, ResponseInput, ResponseRequest, ResponseResult,
 };
-use crate::models::responses_v2::{
-    CreateResponseRequest, Instructions, ResponseObject, to_legacy_response,
-};
+use crate::models::responses_v2::{CreateResponseRequest, Instructions, ResponseObject};
 
 /// Main `OpenAI` client that provides access to all APIs
 #[derive(Clone)]
@@ -81,8 +81,7 @@ impl OpenAIClient {
             .responses_api_v2
             .create_response(&to_modern_request(request))
             .await?;
-        ensure_answered(&response)?;
-        Ok(to_legacy_response(&response))
+        to_result(request, &response)
     }
 
     /// Create a streaming response

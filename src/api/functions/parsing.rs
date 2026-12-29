@@ -4,7 +4,8 @@ use crate::api::responses::ResponsesApi;
 use crate::constants::endpoints;
 use crate::error::{OpenAIError, Result};
 use crate::models::functions::{FunctionCallOutput, Tool};
-use crate::models::gpt5::is_gpt6_model;
+use crate::models::gpt5::{gpt5_minor_version, is_gpt6_model};
+use crate::models::models::classification::base_model;
 use crate::models::responses::ResponseRequest;
 use crate::models::responses_v2::{ResponseInput as ItemInput, ResponseObject, to_legacy_response};
 use serde_json::{Value, json};
@@ -14,17 +15,24 @@ use super::extraction::parse_tool_calls;
 use super::helpers::FunctionResponseResult;
 use super::turns::{Turn, chat_outputs, response_outputs};
 
+/// Name parts of the models that OpenAI offers only through `/v1/responses`
+const RESPONSES_ONLY: &[&str] = &["codex", "pro", "cyber", "daybreak", "rosalind", "research"];
+
 /// Whether a model has to call functions through `/v1/responses`.
 ///
 /// Chat Completions refuses functions for GPT-6 Astra, GPT-6.1 Sol and GPT-6.1 Terra. For GPT-6
-/// Sol and Luna, and for GPT-5.4 and later, it takes them only without reasoning.
+/// Sol and Luna, and for GPT-5.4 and later, it takes them only without reasoning. Pro, Codex
+/// and similar variants aren't available there at all.
 pub(crate) fn needs_responses(model: &str) -> bool {
-    let minor = model
-        .trim_start()
-        .strip_prefix("gpt-5.")
-        .and_then(|rest| rest.split('-').next())
-        .and_then(|minor| minor.parse::<u32>().ok());
-    is_gpt6_model(model) || minor.is_some_and(|minor| minor >= 4)
+    let model = base_model(model.trim_start());
+    let minor = gpt5_minor_version(model);
+    // Other vendors' models behind a compatible server may only have Chat Completions.
+    let is_openai = ["gpt-", "o1", "o3", "o4"]
+        .iter()
+        .any(|prefix| model.starts_with(prefix));
+    is_gpt6_model(model)
+        || minor.is_some_and(|minor| minor >= 4)
+        || is_openai && model.split('-').any(|part| RESPONSES_ONLY.contains(&part))
 }
 
 impl FunctionsApi {
@@ -85,6 +93,7 @@ impl FunctionsApi {
         let message = to_legacy_response(&response).choices.remove(0).message;
         let result = FunctionResponseResult {
             content: message.content,
+            refusal: message.refusal,
             function_calls: message.function_calls.unwrap_or_default(),
             response: raw,
         };
@@ -147,10 +156,12 @@ impl FunctionsApi {
             .get("message")
             .ok_or_else(|| OpenAIError::parsing("No message in choice"))?;
 
-        let content = message
-            .get("content")
-            .and_then(|v| v.as_str())
-            .map(std::string::ToString::to_string);
+        let text = |field: &str| {
+            message
+                .get(field)
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+        };
 
         let tool_calls = message
             .get("tool_calls")
@@ -160,7 +171,8 @@ impl FunctionsApi {
             .unwrap_or_default();
 
         Ok(FunctionResponseResult {
-            content,
+            content: text("content"),
+            refusal: text("refusal"),
             function_calls: tool_calls,
             response,
         })
@@ -184,4 +196,32 @@ pub(crate) fn tools(
         }
     }
     (!tools.is_empty()).then_some(tools)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn models_that_need_the_responses_endpoint_are_recognised() {
+        for model in [
+            "gpt-6-luna",
+            "gpt-5.4-nano",
+            "gpt-5.3-codex",
+            "gpt-5.2-pro-2025-12-11",
+            "o3-pro",
+            "ft:gpt-5.4-nano:org::id",
+        ] {
+            assert!(needs_responses(model), "{model}");
+        }
+        for model in [
+            "gpt-5.2",
+            "gpt-5",
+            "o3",
+            "ft:gpt-4.1:pro::id",
+            "gemini-2.5-pro",
+        ] {
+            assert!(!needs_responses(model), "{model}");
+        }
+    }
 }

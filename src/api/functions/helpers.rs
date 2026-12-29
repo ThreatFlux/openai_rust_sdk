@@ -8,6 +8,8 @@ use super::client::{FunctionCallEvent, FunctionsApi};
 pub struct FunctionResponseResult {
     /// Text content from the response
     pub content: Option<String>,
+    /// Why the model declined to answer. There is no `content` then.
+    pub refusal: Option<String>,
     /// Calls of functions and custom tools. The arguments of a custom tool are its raw input text.
     ///
     /// If the answer was cut off, the last call may be, too: `response` then has the
