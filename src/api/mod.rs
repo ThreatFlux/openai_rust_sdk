@@ -72,6 +72,8 @@ pub mod threads;
 pub mod vaults;
 /// Vector stores API for RAG and knowledge management
 pub mod vector_stores;
+/// JSON over WebSockets, on the crate's own HTTP client
+pub mod websocket;
 
 /// Administration API for managing users, invites, projects, and more
 pub mod admin;

@@ -113,6 +113,8 @@ pub(super) struct ClientOptions {
     pub(super) retry: RetryPolicy,
     /// Source of the bearer token, in place of the fixed API key
     pub(super) token_provider: Option<TokenProvider>,
+    /// Whether the caller supplied the `reqwest::Client`
+    pub(super) custom_transport: bool,
 }
 
 impl fmt::Debug for ClientOptions {
@@ -122,6 +124,7 @@ impl fmt::Debug for ClientOptions {
             .field("timeout", &self.timeout)
             .field("retry", &self.retry)
             .field("token_provider", &self.token_provider.is_some())
+            .field("custom_transport", &self.custom_transport)
             .finish()
     }
 }
@@ -249,6 +252,7 @@ impl HttpClientBuilder {
                 .map_err(crate::invalid_request_err!("Invalid header value: {}"))?;
             self.options.headers.insert(header, value);
         }
+        self.options.custom_transport = self.client.is_some();
         Ok(HttpClient::from_parts(
             self.client.unwrap_or_default(),
             config,
@@ -273,6 +277,11 @@ impl HttpClient {
     /// and [`OpenAIError::Request`] for other transport failures.
     pub async fn send(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
         self.send_with(request, false).await
+    }
+
+    /// Whether requests go through a `reqwest::Client` that the caller supplied
+    pub(crate) const fn has_custom_transport(&self) -> bool {
+        self.options().custom_transport
     }
 
     /// Send a request whose reply is read as a stream
