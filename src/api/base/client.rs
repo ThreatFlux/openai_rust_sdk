@@ -69,7 +69,7 @@ impl HttpClient {
     }
 
     /// Build authorization header value
-    fn build_auth_header(&self) -> Result<HeaderValue> {
+    pub(super) fn build_auth_header(&self) -> Result<HeaderValue> {
         let mut value = match &self.options.token_provider {
             Some(provider) => HeaderValue::from_str(&format!("Bearer {}", provider()?)),
             None => HeaderValue::from_str(&format!("Bearer {}", self.config.api_key())),

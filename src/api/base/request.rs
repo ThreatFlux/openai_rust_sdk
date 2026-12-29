@@ -1,9 +1,10 @@
 //! Requests to any endpoint, with access to the response status and headers
 
 use crate::api::base::client::HttpClient;
+use crate::api::base::options::Delivery;
 use crate::error::Result;
 use reqwest::Method;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 use serde::de::DeserializeOwned;
 
 /// A decoded reply together with its status and headers
@@ -102,6 +103,15 @@ impl ApiRequest<'_> {
         self
     }
 
+    /// How to send this request. A token that the caller set isn't replaced on a retry.
+    fn delivery(&self, streaming: bool) -> Delivery {
+        Delivery {
+            streaming,
+            retry: self.retry,
+            refresh_token: !self.headers.contains_key(AUTHORIZATION),
+        }
+    }
+
     /// Turn the parts into a `reqwest` request
     fn build(self) -> Result<reqwest::RequestBuilder> {
         let url = self.client.build_url(&self.path, &self.query);
@@ -128,8 +138,8 @@ impl ApiRequest<'_> {
     /// status, or the reply doesn't match `T`.
     pub async fn send<T: DeserializeOwned>(self) -> Result<ApiResponse<T>> {
         let client = self.client;
-        let retry = self.retry;
-        let response = client.send_with(self.build()?, false, retry).await?;
+        let delivery = self.delivery(false);
+        let response = client.send_with(self.build()?, delivery).await?;
         let status = response.status();
         let headers = response.headers().clone();
         let data = client.handle_response(response).await?;
@@ -147,8 +157,8 @@ impl ApiRequest<'_> {
     /// Returns an error if the request fails or the API answers with an error status.
     pub async fn send_raw(self) -> Result<reqwest::Response> {
         let client = self.client;
-        let retry = self.retry;
-        let response = client.send_with(self.build()?, true, retry).await?;
+        let delivery = self.delivery(true);
+        let response = client.send_with(self.build()?, delivery).await?;
         let status = response.status();
         if status.is_success() {
             Ok(response)

@@ -5,6 +5,7 @@
 use openai_rust_sdk::OpenAIError;
 use openai_rust_sdk::api::base::{HttpClient, HttpClientBuilder, RetryPolicy};
 use reqwest::Method;
+use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -149,19 +150,85 @@ async fn asks_the_token_provider_again_before_a_retry() {
         .build()
         .unwrap();
     http.get::<Value>("/v1/thing").await.unwrap();
-    let sent: Vec<_> = server
-        .received_requests()
-        .await
-        .unwrap()
+    assert_eq!(
+        sent_headers(&server, ["authorization"]).await,
+        [["Bearer token-0"], ["Bearer token-1"]]
+    );
+}
+
+/// Header values of every request, in the order they arrived
+async fn sent_headers<const N: usize>(server: &MockServer, names: [&str; N]) -> Vec<[String; N]> {
+    let requests = server.received_requests().await.unwrap();
+    let value = |request: &wiremock::Request, name: &str| {
+        let values: Vec<_> = request.headers.get_all(name).iter().collect();
+        assert_eq!(values.len(), 1, "{name}");
+        values[0].to_str().unwrap().to_owned()
+    };
+    requests
         .iter()
-        .map(|request| {
-            request.headers["authorization"]
-                .to_str()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(sent, ["Bearer token-0", "Bearer token-1"]);
+        .map(|request| names.map(|name| value(request, name)))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_retry_changes_the_bearer_token_and_no_other_header() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    for raw in [false, true] {
+        let server = MockServer::start().await;
+        flaky(&server, ResponseTemplate::new(429), 1).await;
+        calls.store(0, Ordering::SeqCst);
+        let counter = Arc::clone(&calls);
+        let http = builder(&server)
+            .project("project-a")
+            .header("idempotency-key", "client")
+            .retry(fast_retries(1))
+            .token_provider(move || Ok(format!("token-{}", counter.fetch_add(1, Ordering::SeqCst))))
+            .build()
+            .unwrap();
+        let request = http
+            .request(Method::POST, "/v1/thing")
+            .header(
+                HeaderName::from_static("openai-project"),
+                HeaderValue::from_static("project-b"),
+            )
+            .header(
+                HeaderName::from_static("idempotency-key"),
+                HeaderValue::from_static("request"),
+            );
+        if raw {
+            request.send_raw().await.unwrap();
+        } else {
+            request.send::<Value>().await.unwrap();
+        }
+        let names = ["authorization", "openai-project", "idempotency-key"];
+        assert_eq!(
+            sent_headers(&server, names).await,
+            [
+                ["Bearer token-0", "project-b", "request"],
+                ["Bearer token-1", "project-b", "request"],
+            ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_retry_keeps_a_token_that_the_request_set() {
+    let server = MockServer::start().await;
+    flaky(&server, ResponseTemplate::new(429), 1).await;
+    let http = builder(&server)
+        .retry(fast_retries(1))
+        .token_provider(|| Ok("provider".to_string()))
+        .build()
+        .unwrap();
+    http.request(Method::POST, "/v1/thing")
+        .header(AUTHORIZATION, HeaderValue::from_static("Bearer own"))
+        .send::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(
+        sent_headers(&server, ["authorization"]).await,
+        [["Bearer own"], ["Bearer own"]]
+    );
 }
 
 #[tokio::test]

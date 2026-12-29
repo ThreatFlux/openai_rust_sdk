@@ -4,7 +4,7 @@
 use crate::api::base::client::HttpClient;
 use crate::api::base::config::{ClientConfig, DEFAULT_BASE_URL};
 use crate::error::{OpenAIError, Result};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, RETRY_AFTER};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue, RETRY_AFTER};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -279,6 +279,27 @@ fn is_transient(error: &reqwest::Error) -> bool {
     error.is_connect() || error.is_timeout()
 }
 
+/// How one request is sent
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Delivery {
+    /// The reply is read as a stream, so the timeout ends with its headers
+    pub(super) streaming: bool,
+    /// Follow the client's retry policy
+    pub(super) retry: bool,
+    /// Ask the token provider for a new token before a retry
+    pub(super) refresh_token: bool,
+}
+
+impl Default for Delivery {
+    fn default() -> Self {
+        Self {
+            streaming: false,
+            retry: true,
+            refresh_token: true,
+        }
+    }
+}
+
 impl HttpClient {
     /// Send a request with this client's timeout and retry policy.
     ///
@@ -289,7 +310,7 @@ impl HttpClient {
     /// Returns [`OpenAIError::Timeout`] when the configured timeout runs out,
     /// and [`OpenAIError::Request`] for other transport failures.
     pub async fn send(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
-        self.send_with(request, false, true).await
+        self.send_with(request, Delivery::default()).await
     }
 
     /// Send a request once, whatever the retry policy is, because repeating it does harm
@@ -297,7 +318,11 @@ impl HttpClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
-        self.send_with(request, false, false).await
+        let delivery = Delivery {
+            retry: false,
+            ..Delivery::default()
+        };
+        self.send_with(request, delivery).await
     }
 
     /// Whether requests go through a `reqwest::Client` that the caller supplied
@@ -310,26 +335,29 @@ impl HttpClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
-        self.send_with(request, true, true).await
+        let delivery = Delivery {
+            streaming: true,
+            ..Delivery::default()
+        };
+        self.send_with(request, delivery).await
     }
 
     /// Send a request, retrying as the policy allows
     pub(super) async fn send_with(
         &self,
         request: reqwest::RequestBuilder,
-        streaming: bool,
-        retry: bool,
+        delivery: Delivery,
     ) -> Result<reqwest::Response> {
         let policy = &self.options().retry;
         let mut next = request;
         let mut attempt = 0;
         loop {
-            let replay = if retry && attempt < policy.max_retries {
+            let replay = if delivery.retry && attempt < policy.max_retries {
                 next.try_clone()
             } else {
                 None
             };
-            let outcome = self.attempt(next, streaming).await;
+            let outcome = self.attempt(next, delivery.streaming).await;
             let Some(replay) = replay else {
                 return outcome;
             };
@@ -347,7 +375,11 @@ impl HttpClient {
                 return outcome;
             };
             tokio::time::sleep(delay).await;
-            next = self.refresh_token(replay)?;
+            next = if delivery.refresh_token {
+                self.refresh_token(replay)?
+            } else {
+                replay
+            };
             attempt += 1;
         }
     }
@@ -377,11 +409,13 @@ impl HttpClient {
         })
     }
 
-    /// Replace the bearer token on a request that is about to be sent again
+    /// Replace the bearer token on a request that is about to be sent again.
+    /// Every other header stays as it was first sent.
     fn refresh_token(&self, request: reqwest::RequestBuilder) -> Result<reqwest::RequestBuilder> {
         if self.options().token_provider.is_none() {
             return Ok(request);
         }
-        Ok(request.headers(self.build_auth_headers()?))
+        let token = HeaderMap::from_iter([(AUTHORIZATION, self.build_auth_header()?)]);
+        Ok(request.headers(token))
     }
 }

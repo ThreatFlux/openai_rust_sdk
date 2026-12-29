@@ -35,11 +35,9 @@ struct Decoder {
 impl Decoder {
     /// Read a chunk and queue the events it completes
     fn push(&mut self, mut chunk: &[u8], events: &mut VecDeque<SseEvent>) {
-        if self.after_return {
-            chunk = chunk.strip_prefix(b"\n").unwrap_or(chunk);
-        }
-        if !chunk.is_empty() {
+        if self.after_return && !chunk.is_empty() {
             self.after_return = false;
+            chunk = chunk.strip_prefix(b"\n").unwrap_or(chunk);
         }
         while let Some(end) = chunk.iter().position(|byte| matches!(byte, b'\n' | b'\r')) {
             self.line.extend_from_slice(&chunk[..end]);
@@ -172,6 +170,22 @@ mod tests {
         ];
         for size in 1..=input.len() {
             assert_eq!(read(input.as_bytes(), size).await, expected, "size {size}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_line_feed_cut_off_from_its_return_is_consumed_once() {
+        for chunks in [
+            ["data: a\r", "\n", "\n"].as_slice(),
+            &["data: a\r", "", "\n", "", "\n"],
+            &["data: a\r", "\n", "\r", "\n"],
+            &["data: a\r", "\r"],
+        ] {
+            let bytes = chunks.iter().map(Ok::<_, OpenAIError>);
+            let mut events = Box::pin(decode(futures::stream::iter(bytes)));
+            let first = events.next().await.expect("an event").expect("no error");
+            assert_eq!(first, event("message", "a", ""), "{chunks:?}");
+            assert!(events.next().await.is_none(), "{chunks:?}");
         }
     }
 
