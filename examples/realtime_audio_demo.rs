@@ -72,9 +72,15 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
             }
             RealtimeServerEvent::ResponseDone(event) => {
                 println!("Usage: {:?}", event.response.usage);
+                // Without audio, none stops playing either.
+                if let Some(failure) = event.response.failure() {
+                    println!("The response is not complete: {failure}");
+                    break;
+                }
             }
             // The audio plays on after the response is complete.
-            RealtimeServerEvent::OutputAudioBufferStopped(_) => break,
+            RealtimeServerEvent::OutputAudioBufferStopped(_)
+            | RealtimeServerEvent::OutputAudioBufferCleared(_) => break,
             RealtimeServerEvent::Error(event) => return Err(event.error.into()),
             _ => {}
         }

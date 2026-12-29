@@ -40,7 +40,7 @@ pub struct WebRtcStats {
     /// Audio packets received
     pub audio_packets_received: u64,
 
-    /// Audio packets lost
+    /// Audio packets from the model that were lost on the way
     pub audio_packets_lost: u64,
 
     /// Round trip time in milliseconds
@@ -92,14 +92,14 @@ impl WebRtcStats {
         Self::default()
     }
 
-    /// Calculate packet loss percentage
+    /// Percentage of the model's audio packets that were lost on the way
     #[must_use]
     pub fn packet_loss_percentage(&self) -> f64 {
-        let total_sent = self.audio_packets_sent;
-        if total_sent == 0 {
+        let expected = self.audio_packets_received + self.audio_packets_lost;
+        if expected == 0 {
             return 0.0;
         }
-        (self.audio_packets_lost as f64 / total_sent as f64) * 100.0
+        (self.audio_packets_lost as f64 / expected as f64) * 100.0
     }
 
     /// Calculate total audio data sent in MB
@@ -215,7 +215,11 @@ impl AudioBuffer {
     /// Get peak amplitude
     #[must_use]
     pub fn peak_amplitude(&self) -> i16 {
-        self.samples.iter().map(|&s| s.abs()).max().unwrap_or(0)
+        self.samples
+            .iter()
+            .map(|sample| sample.saturating_abs())
+            .max()
+            .unwrap_or(0)
     }
 
     /// Check if buffer is empty
@@ -317,7 +321,7 @@ mod tests {
     #[test]
     fn test_webrtc_stats_calculations() {
         let stats = WebRtcStats {
-            audio_packets_sent: 100,
+            audio_packets_received: 90,
             audio_packets_lost: 10,
             audio_bytes_sent: 1024 * 1024, // 1 MB
             ..Default::default()
@@ -375,6 +379,10 @@ mod tests {
         let buffer = AudioBuffer::new(vec![-300, 100, -500, 200], 44100, 1);
 
         assert_eq!(buffer.peak_amplitude(), 500);
+
+        // The lowest sample has no positive counterpart.
+        let buffer = AudioBuffer::new(vec![i16::MIN, 100], 44100, 1);
+        assert_eq!(buffer.peak_amplitude(), i16::MAX);
     }
 
     #[test]

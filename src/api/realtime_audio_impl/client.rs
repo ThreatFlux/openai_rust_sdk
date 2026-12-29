@@ -111,10 +111,7 @@ impl RealtimeAudioApi {
     /// Prepare a session and connect it
     pub async fn connect(&self, config: &RealtimeSessionConfig) -> Result<Arc<RealtimeSession>> {
         let session = self.create_session(config).await?;
-        if let Err(error) = self.connect_webrtc(&session).await {
-            let _ = self.close_session(&session.id).await;
-            return Err(error);
-        }
+        self.connect_webrtc(&session).await?;
         Ok(session)
     }
 
@@ -124,11 +121,17 @@ impl RealtimeAudioApi {
         config: Option<RealtimeSessionConfig>,
     ) -> Result<Arc<RealtimeSession>> {
         let session = Arc::new(Box::pin(self.build_session(config)).await?);
-        self.sessions
-            .write()
-            .await
-            .insert(session.id.clone(), session.clone());
+        let mut sessions = self.sessions.write().await;
+        // A session that has ended by itself would stay here for good otherwise.
+        sessions.retain(|_, session| session.is_active());
+        sessions.insert(session.id.clone(), session.clone());
+        drop(sessions);
         Ok(session)
+    }
+
+    /// Remove a session from the list
+    pub(super) async fn forget(&self, session_id: &str) -> Option<Arc<RealtimeSession>> {
+        self.sessions.write().await.remove(session_id)
     }
 
     /// Get an existing session
@@ -138,13 +141,14 @@ impl RealtimeAudioApi {
 
     /// List active sessions
     pub async fn list_sessions(&self) -> Vec<String> {
-        self.sessions.read().await.keys().cloned().collect()
+        let sessions = self.sessions.read().await;
+        let active = sessions.values().filter(|session| session.is_active());
+        active.map(|session| session.id.clone()).collect()
     }
 
     /// Close a session
     pub async fn close_session(&self, session_id: &str) -> Result<()> {
-        let session = self.sessions.write().await.remove(session_id);
-        match session {
+        match self.forget(session_id).await {
             Some(session) => session.close().await,
             None => Ok(()),
         }

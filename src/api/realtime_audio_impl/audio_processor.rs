@@ -60,7 +60,7 @@ impl AudioProcessor {
         let threshold = 100; // Adjust based on requirements
 
         for sample in &mut audio_buffer.samples {
-            if sample.abs() < threshold {
+            if sample.saturating_abs() < threshold {
                 *sample = 0;
             }
         }

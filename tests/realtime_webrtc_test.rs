@@ -70,6 +70,7 @@ impl PeerConnectionEventHandler for Answerer {
                     _ => {}
                 }
             }
+            let _ = messages.send("(closed)".into());
         });
     }
 
@@ -388,9 +389,11 @@ async fn a_refused_call_returns_the_apis_error_and_never_looks_connected() {
         "{error}"
     );
     assert_ne!(session.connection_state(), WebRtcConnectionState::Connected);
-    // `connect` also forgets the session.
+    // Neither way of connecting leaves a session behind that nobody closes.
+    assert_eq!(session.connection_state(), WebRtcConnectionState::Closed);
     assert!(api.connect(&config).await.is_err());
-    assert_eq!(api.list_sessions().await, std::slice::from_ref(&session.id));
+    assert!(api.get_session(&session.id).await.is_none());
+    assert!(api.list_sessions().await.is_empty());
     // A session makes one call.
     let again = api.connect_webrtc(&session).await.unwrap_err();
     assert!(matches!(again, OpenAIError::InvalidRequest(_)), "{again}");
@@ -423,4 +426,56 @@ async fn an_unreachable_peer_runs_into_the_timeout() {
     let error = api.connect_webrtc(&session).await.unwrap_err();
     assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
     assert_ne!(session.connection_state(), WebRtcConnectionState::Connected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_loop_over_short_chunks_keeps_the_pace_and_loses_nothing() {
+    let (url, server) = serve(0).await;
+    let api = api("test-key", &url, RealtimeWebRtcCodec::Pcmu);
+    let config = RealtimeSessionConfig::new().with_model("gpt-realtime-2.1");
+    let session = api.create_session(&config).await.unwrap();
+    // Too short for a packet, but there is no connection to keep it for.
+    let short = AudioBuffer::new(vec![0; 100], 24_000, 1);
+    assert!(session.send_audio(short).await.is_err());
+    api.connect_webrtc(&session).await.unwrap();
+    let mut server = server.await.unwrap();
+
+    // 48 chunks of 512 samples at 48 kHz are 25.6 packets of 20 ms.
+    let start = Instant::now();
+    for _ in 0..48 {
+        let chunk = AudioBuffer::new(vec![i16::MIN; 512], 48_000, 1);
+        session.send_audio(chunk).await.unwrap();
+    }
+    let elapsed = start.elapsed();
+    assert!(elapsed >= Duration::from_millis(480), "{elapsed:?}");
+    assert_eq!(session.get_stats().audio_packets_sent, 25);
+    // The rest is still there: 0.4 packets more make the next one.
+    let rest = AudioBuffer::new(vec![i16::MIN; 384], 48_000, 1);
+    session.send_audio(rest).await.unwrap();
+    assert_eq!(session.get_stats().audio_packets_sent, 26);
+    let packet = timeout(LIMIT, server.audio.recv()).await.unwrap().unwrap();
+    assert_eq!(packet, [0x00; 160]);
+    api.close_session(&session.id).await.unwrap();
+    server.peer.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_a_session_ends_the_call() {
+    let (url, server) = serve(0).await;
+    let api = api("test-key", &url, RealtimeWebRtcCodec::Pcmu);
+    let config = RealtimeSessionConfig::new().with_model("gpt-realtime-2.1");
+    let session = api.connect(&config).await.unwrap();
+    let mut server = server.await.unwrap();
+    assert_eq!(server.messages.recv().await.unwrap(), "oai-events");
+    // The server has sent its greetings, so it isn't cut off in the middle of them.
+    let mut events = session.event_stream().unwrap();
+    for _ in 0..2 {
+        timeout(LIMIT, events.recv()).await.unwrap().unwrap().ok();
+    }
+    drop(session);
+    drop(api);
+    let end = timeout(LIMIT, server.messages.recv()).await;
+    let end = end.expect("the call went on without a session");
+    assert_eq!(end.unwrap(), "(closed)");
+    server.peer.close().await.unwrap();
 }

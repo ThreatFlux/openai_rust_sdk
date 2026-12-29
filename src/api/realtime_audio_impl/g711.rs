@@ -99,6 +99,43 @@ pub(super) fn to_8khz(samples: &[i16], sample_rate: u32) -> Vec<i16> {
         .collect()
 }
 
+/// Converts a stream to 8 kHz. Input that doesn't fill an output sample waits for the next
+/// chunk, so that a stream loses nothing where it is cut.
+#[derive(Default)]
+pub(super) struct Downsampler {
+    /// Input that isn't converted yet
+    rest: Vec<i16>,
+    /// Its sample rate
+    sample_rate: u32,
+}
+
+impl Downsampler {
+    /// Convert the next chunk
+    pub(super) fn push(&mut self, samples: &[i16], sample_rate: u32) -> Vec<i16> {
+        let mut converted = Vec::new();
+        if sample_rate != self.sample_rate {
+            converted = to_8khz(&std::mem::take(&mut self.rest), self.sample_rate);
+            self.sample_rate = sample_rate;
+        }
+        self.rest.extend_from_slice(samples);
+        // The shortest input that makes a whole number of output samples. For an unusual
+        // rate that would hold back too much, a fraction of a sample per chunk is dropped.
+        let (mut block, mut remainder) = (sample_rate, G711_SAMPLE_RATE);
+        while remainder != 0 {
+            (block, remainder) = (remainder, block % remainder);
+        }
+        let block = (sample_rate / block).max(1) as usize;
+        let ready = if block > sample_rate as usize / 20 {
+            self.rest.len()
+        } else {
+            self.rest.len() / block * block
+        };
+        converted.extend(to_8khz(&self.rest[..ready], sample_rate));
+        self.rest.drain(..ready);
+        converted
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +179,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_stream_loses_nothing_between_chunks() {
+        let whole: Vec<i16> = (0..8820).map(|sample| (sample % 1000) as i16).collect();
+        for rate in [8000, 11_025, 16_000, 22_050, 24_000, 44_100, 48_000] {
+            for size in [1, 7, 512, 1024] {
+                let mut downsampler = Downsampler::default();
+                let pieces: Vec<i16> = whole
+                    .chunks(size)
+                    .flat_map(|chunk| downsampler.push(chunk, rate))
+                    .collect();
+                assert_eq!(
+                    pieces,
+                    to_8khz(&whole, rate)[..pieces.len()],
+                    "{rate}/{size}"
+                );
+                let waiting = to_8khz(&whole, rate).len() - pieces.len();
+                assert!(waiting <= 320, "{rate}/{size}: {waiting} samples wait");
+            }
+        }
+        // A change of the rate converts what is left with the old one, and zero is no rate.
+        let mut downsampler = Downsampler::default();
+        assert_eq!(downsampler.push(&[4; 5], 24_000), [4]);
+        assert_eq!(downsampler.push(&[6; 6], 48_000), [6]);
+        assert_eq!(downsampler.push(&[1, 2], 0), [1, 2]);
+        assert_eq!(downsampler.push(&[7; 99], 44_101).len(), 17);
     }
 
     #[test]

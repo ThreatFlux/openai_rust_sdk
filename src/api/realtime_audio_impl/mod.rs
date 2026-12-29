@@ -112,6 +112,54 @@ mod tests {
         assert_ne!(audio.samples[1], 2000); // Should be modified by AGC
     }
 
+    #[test]
+    fn the_noise_gate_passes_the_loudest_sample() {
+        let mut processor = AudioProcessor::new(24000, 1, false, true, false);
+        let mut audio = AudioBuffer::new(vec![i16::MIN, i16::MAX, 1], 24000, 1);
+        processor.process(&mut audio);
+        assert_eq!(audio.samples, [i16::MIN, i16::MAX, 0]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_connection_ends_every_stream() {
+        let api = RealtimeAudioApi::new("test-key").unwrap();
+        let config = RealtimeSessionBuilder::gpt_realtime().build();
+        let session = api.create_session(&config).await.unwrap();
+        let mut events = session.event_stream().unwrap();
+        let mut audio = session.audio_stream().unwrap();
+        let mut packets = session.encoded_audio_stream();
+        session.shared.set_state(WebRtcConnectionState::Failed);
+        let ended = async {
+            assert!(events.recv().await.is_none());
+            assert!(audio.recv().await.is_none());
+            assert!(packets.recv().await.is_none());
+            // A stream opened afterwards doesn't wait for audio that can't come either.
+            assert!(session.audio_stream().unwrap().recv().await.is_none());
+            assert!(session.encoded_audio_stream().recv().await.is_none());
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), ended)
+            .await
+            .unwrap();
+        // It isn't active any more, and the next session takes its place.
+        assert_eq!(api.list_sessions().await, [""; 0]);
+        api.create_session(&config).await.unwrap();
+        assert!(api.get_session(&session.id).await.is_none());
+    }
+
+    #[test]
+    fn a_repeated_packet_is_not_a_late_one() {
+        let shared = session::Shared::new(RealtimeWebRtcCodec::Pcmu);
+        let receive = |sequence_number| {
+            shared.receive_audio(RealtimeAudioPacket {
+                payload: vec![0xFF; 160].into(),
+                sequence_number,
+                timestamp: 0,
+            });
+            shared.stats().audio_packets_lost
+        };
+        assert_eq!([1, 4, 4, 2].map(receive), [0, 2, 2, 1]);
+    }
+
     #[tokio::test]
     async fn a_prepared_session_is_not_connected() {
         let api = RealtimeAudioApi::new("test-key").unwrap();

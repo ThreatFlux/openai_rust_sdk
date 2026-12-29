@@ -76,8 +76,9 @@ impl RealtimeAudioApi {
                 track,
                 ssrc,
                 payload_type: codec.payload_type,
-                pending: tokio::sync::Mutex::default(),
+                outgoing: tokio::sync::Mutex::default(),
             },
+            runtime: tokio::runtime::Handle::current(),
             events: Mutex::new(Some(event_receiver)),
             event_task,
             shared,
@@ -120,8 +121,8 @@ impl RealtimeAudioApi {
     /// Connect a session that [`create_session`](Self::create_session) prepared.
     ///
     /// Sends the SDP offer to `/v1/realtime/calls`, applies the answer, and returns once the
-    /// event channel is open. A session can be connected once; after an error, prepare a new
-    /// one.
+    /// event channel is open. A session can be connected once. A failed attempt closes it, so
+    /// prepare a new one then.
     ///
     /// # Errors
     ///
@@ -135,9 +136,15 @@ impl RealtimeAudioApi {
             ));
         }
         let limit = self.config.connection_timeout;
-        tokio::time::timeout(limit, self.exchange_sdp(session))
+        let connected = tokio::time::timeout(limit, self.exchange_sdp(session))
             .await
-            .map_err(|_| OpenAIError::Timeout(format!("no WebRTC connection within {limit:?}")))?
+            .map_err(|_| OpenAIError::Timeout(format!("no WebRTC connection within {limit:?}")))
+            .flatten();
+        if connected.is_err() {
+            self.forget(&session.id).await;
+            let _ = session.close().await;
+        }
+        connected
     }
 
     /// Offer, answer, and wait for the event channel
@@ -201,13 +208,21 @@ async fn wait_for_end(mut state: watch::Receiver<WebRtcConnectionState>) -> WebR
         .map_or(WebRtcConnectionState::Closed, |state| *state)
 }
 
-/// Decode the server's events until the channel closes
+/// Decode the server's events until the channel closes or the connection ends
 async fn read_events(
     channel: Arc<dyn DataChannel>,
     shared: Arc<Shared>,
     events: mpsc::UnboundedSender<Result<RealtimeServerEvent>>,
 ) {
-    while let Some(event) = channel.poll().await {
+    let mut ended = std::pin::pin!(wait_for_end(shared.state.subscribe()));
+    loop {
+        // A connection that fails doesn't close its channel, but may have left events in it.
+        let event = tokio::select! {
+            biased;
+            event = channel.poll() => event,
+            _ = &mut ended => None,
+        };
+        let Some(event) = event else { break };
         match event {
             DataChannelEvent::OnOpen => {
                 shared.channel_open.send_replace(true);
