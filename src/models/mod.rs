@@ -7,6 +7,9 @@ pub mod shared_traits;
 /// Macros for wire types
 pub(crate) mod wire;
 
+/// List pages, deletion replies, secrets and update fields of the newer APIs
+pub mod shapes;
+
 /// Administration API models for managing users, invites, projects, and more
 pub mod admin;
 /// Assistants models for AI assistant creation and management
@@ -105,8 +108,9 @@ pub use content_provenance::{ContentProvenanceCheck, ProvenanceOutcome, Provenan
 
 // Conversations API
 pub use conversations::{
-    Conversation, ConversationDeleteResponse, ConversationItem, ConversationItemList,
-    CreateConversationItemRequest, CreateConversationRequest, ListConversationItemsParams,
+    Conversation, ConversationContent, ConversationDeleteResponse, ConversationInclude,
+    ConversationInputItem, ConversationItem, ConversationItemList, CreateConversationItemRequest,
+    CreateConversationRequest, CreateConversationWithItemsRequest, ListConversationItemsParams,
     UpdateConversationRequest,
 };
 
@@ -199,9 +203,8 @@ pub use runs::{
 
 // Skills API
 pub use skills::{
-    CreateSkillRequest, CreateSkillVersionRequest, ListSkillVersionsParams, ListSkillsParams,
-    Skill, SkillContent, SkillDeleteResponse, SkillList, SkillVersion, SkillVersionContent,
-    SkillVersionList, UpdateSkillRequest,
+    ListSkillVersionsParams, ListSkillsParams, Skill, SkillDeleteResponse, SkillFile, SkillList,
+    SkillUpload, SkillVersion, SkillVersionList, UpdateSkillRequest,
 };
 
 // Threads API

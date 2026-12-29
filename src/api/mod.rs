@@ -3,6 +3,9 @@ pub mod common;
 /// Shared utilities to reduce code duplication across API clients
 pub mod shared_utilities;
 
+/// Endpoint helpers of the newer API clients
+mod rest;
+
 /// Assistants API client (closed by OpenAI on 2026-08-26)
 pub mod assistants;
 /// Audio API for text-to-speech, transcription, and translation

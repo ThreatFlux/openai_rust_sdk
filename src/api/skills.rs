@@ -1,16 +1,33 @@
 //! # Skills API
 //!
 //! Client for the OpenAI Skills API, which allows you to create, manage,
-//! and version reusable skills.
+//! and version reusable skills. A skill is a folder with a `SKILL.md`, uploaded as
+//! separate files or as one zip bundle.
+//!
+//! ```rust,no_run
+//! use openai_rust_sdk::SkillsApi;
+//! use openai_rust_sdk::api::common::ApiClientConstructors;
+//! use openai_rust_sdk::models::skills::SkillUpload;
+//!
+//! # async fn run() -> openai_rust_sdk::Result<()> {
+//! let api = SkillsApi::new("your-api-key")?;
+//! let upload = SkillUpload::from_dir("skills/csv-report").await?;
+//! let skill = api.create_skill(upload).await?;
+//! println!("{} {:?}", skill.id, skill.default_version);
+//! # Ok(())
+//! # }
+//! ```
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
-use crate::error::Result;
+use crate::api::rest::path;
+use crate::api::shared_utilities::FormBuilder;
+use crate::error::{OpenAIError, Result};
 use crate::models::skills::{
-    CreateSkillRequest, CreateSkillVersionRequest, ListSkillVersionsParams, ListSkillsParams,
-    Skill, SkillContent, SkillDeleteResponse, SkillList, SkillVersion, SkillVersionContent,
-    SkillVersionList, UpdateSkillRequest,
+    ListSkillVersionsParams, ListSkillsParams, Skill, SkillDeleteResponse, SkillList, SkillUpload,
+    SkillVersion, SkillVersionList, UpdateSkillRequest,
 };
+use reqwest::multipart::Form;
 
 /// Skills API client for managing reusable skills and their versions
 pub struct SkillsApi {
@@ -49,37 +66,64 @@ fn build_list_params(
     params
 }
 
+/// Build the upload form of a skill or a version
+fn upload_form(upload: SkillUpload) -> Result<Form> {
+    match upload {
+        SkillUpload::Zip(bundle) => FormBuilder::add_generic_file_part(
+            Form::new(),
+            "files".to_string(),
+            bundle,
+            "skill.zip".to_string(),
+            "application/zip",
+        ),
+        SkillUpload::Files(files) if files.is_empty() => Err(OpenAIError::invalid_request(
+            "A skill needs at least a SKILL.md file",
+        )),
+        SkillUpload::Files(files) => files.into_iter().try_fold(Form::new(), |form, file| {
+            FormBuilder::add_generic_file_part(
+                form,
+                "files[]".to_string(),
+                file.content,
+                file.path,
+                "application/octet-stream",
+            )
+        }),
+    }
+}
+
 impl SkillsApi {
-    /// Create a new skill
-    pub async fn create_skill(&self, request: &CreateSkillRequest) -> Result<Skill> {
-        self.client.post("/v1/skills", request).await
+    /// Create a new skill from its files
+    pub async fn create_skill(&self, upload: SkillUpload) -> Result<Skill> {
+        self.client
+            .post_multipart("/v1/skills", upload_form(upload)?)
+            .await
     }
 
     /// Retrieve a skill by ID
     pub async fn retrieve_skill(&self, skill_id: impl AsRef<str>) -> Result<Skill> {
-        let path = format!("/v1/skills/{}", skill_id.as_ref());
+        let path = path(&["skills", skill_id.as_ref()])?;
         self.client.get(&path).await
     }
 
-    /// Retrieve the content of a skill
-    pub async fn retrieve_skill_content(&self, skill_id: impl AsRef<str>) -> Result<SkillContent> {
-        let path = format!("/v1/skills/{}/content", skill_id.as_ref());
-        self.client.get(&path).await
+    /// Download a skill's default version as the bytes of a zip bundle
+    pub async fn retrieve_skill_content(&self, skill_id: impl AsRef<str>) -> Result<Vec<u8>> {
+        let path = path(&["skills", skill_id.as_ref(), "content"])?;
+        self.client.get_bytes(&path).await
     }
 
-    /// Update a skill by ID
+    /// Choose the default version of a skill
     pub async fn update_skill(
         &self,
         skill_id: impl AsRef<str>,
         request: &UpdateSkillRequest,
     ) -> Result<Skill> {
-        let path = format!("/v1/skills/{}", skill_id.as_ref());
+        let path = path(&["skills", skill_id.as_ref()])?;
         self.client.post(&path, request).await
     }
 
     /// Delete a skill by ID
     pub async fn delete_skill(&self, skill_id: impl AsRef<str>) -> Result<SkillDeleteResponse> {
-        let path = format!("/v1/skills/{}", skill_id.as_ref());
+        let path = path(&["skills", skill_id.as_ref()])?;
         self.client.delete(&path).await
     }
 
@@ -99,55 +143,55 @@ impl SkillsApi {
         }
     }
 
-    /// Create a new version for a skill
+    /// Create a new version of a skill from its files, and make it the default if
+    /// `default` is set
     pub async fn create_skill_version(
         &self,
         skill_id: impl AsRef<str>,
-        request: &CreateSkillVersionRequest,
+        upload: SkillUpload,
+        default: bool,
     ) -> Result<SkillVersion> {
-        let path = format!("/v1/skills/{}/versions", skill_id.as_ref());
-        self.client.post(&path, request).await
+        let path = path(&["skills", skill_id.as_ref(), "versions"])?;
+        let mut form = upload_form(upload)?;
+        if default {
+            form = form.text("default", "true");
+        }
+        self.client.post_multipart(&path, form).await
     }
 
-    /// Retrieve a specific version of a skill
+    /// Retrieve a specific version of a skill by its version number
     pub async fn retrieve_skill_version(
         &self,
         skill_id: impl AsRef<str>,
-        version_id: impl AsRef<str>,
+        version: impl AsRef<str>,
     ) -> Result<SkillVersion> {
-        let path = format!(
-            "/v1/skills/{}/versions/{}",
-            skill_id.as_ref(),
-            version_id.as_ref()
-        );
+        let path = path(&["skills", skill_id.as_ref(), "versions", version.as_ref()])?;
         self.client.get(&path).await
     }
 
-    /// Retrieve the content of a specific skill version
+    /// Download a specific skill version as the bytes of a zip bundle
     pub async fn retrieve_skill_version_content(
         &self,
         skill_id: impl AsRef<str>,
-        version_id: impl AsRef<str>,
-    ) -> Result<SkillVersionContent> {
-        let path = format!(
-            "/v1/skills/{}/versions/{}/content",
+        version: impl AsRef<str>,
+    ) -> Result<Vec<u8>> {
+        let path = path(&[
+            "skills",
             skill_id.as_ref(),
-            version_id.as_ref()
-        );
-        self.client.get(&path).await
+            "versions",
+            version.as_ref(),
+            "content",
+        ])?;
+        self.client.get_bytes(&path).await
     }
 
     /// Delete a specific version of a skill
     pub async fn delete_skill_version(
         &self,
         skill_id: impl AsRef<str>,
-        version_id: impl AsRef<str>,
+        version: impl AsRef<str>,
     ) -> Result<SkillDeleteResponse> {
-        let path = format!(
-            "/v1/skills/{}/versions/{}",
-            skill_id.as_ref(),
-            version_id.as_ref()
-        );
+        let path = path(&["skills", skill_id.as_ref(), "versions", version.as_ref()])?;
         self.client.delete(&path).await
     }
 
@@ -157,7 +201,7 @@ impl SkillsApi {
         skill_id: impl AsRef<str>,
         params: Option<&ListSkillVersionsParams>,
     ) -> Result<SkillVersionList> {
-        let path = format!("/v1/skills/{}/versions", skill_id.as_ref());
+        let path = path(&["skills", skill_id.as_ref(), "versions"])?;
         match params {
             Some(p) => {
                 let query = build_list_params(
@@ -176,7 +220,6 @@ impl SkillsApi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn test_skills_api_creation() {
@@ -213,35 +256,6 @@ mod tests {
     }
 
     #[test]
-    fn test_create_skill_request_serialization() {
-        let req = CreateSkillRequest {
-            name: "my-skill".to_string(),
-            description: Some("A test skill".to_string()),
-            metadata: None,
-            content: Some(json!({"type": "prompt", "text": "Hello"})),
-        };
-        let json_val = serde_json::to_value(&req).unwrap();
-        assert_eq!(json_val["name"], "my-skill");
-        assert_eq!(json_val["description"], "A test skill");
-        assert!(json_val.get("metadata").is_none());
-        assert!(json_val["content"].is_object());
-    }
-
-    #[test]
-    fn test_update_skill_request_skip_none() {
-        let req = UpdateSkillRequest {
-            name: Some("updated".to_string()),
-            description: None,
-            metadata: None,
-            active_version_id: None,
-        };
-        let json_val = serde_json::to_value(&req).unwrap();
-        assert_eq!(json_val["name"], "updated");
-        assert!(json_val.get("description").is_none());
-        assert!(json_val.get("active_version_id").is_none());
-    }
-
-    #[test]
     fn test_skill_deserialization() {
         let json = r#"{
             "id": "skill-123",
@@ -253,7 +267,7 @@ mod tests {
         assert_eq!(skill.id, "skill-123");
         assert_eq!(skill.name, "my-skill");
         assert!(skill.description.is_none());
-        assert!(skill.latest_version_id.is_none());
+        assert!(skill.latest_version.is_none());
     }
 
     #[test]
@@ -262,14 +276,6 @@ mod tests {
         let resp: SkillDeleteResponse = serde_json::from_str(json).unwrap();
         assert!(resp.deleted);
         assert_eq!(resp.id, "skill-123");
-    }
-
-    #[test]
-    fn test_skill_content_deserialization() {
-        let json = r#"{"object": "skill.content", "content": {"type": "prompt"}}"#;
-        let content: SkillContent = serde_json::from_str(json).unwrap();
-        assert_eq!(content.object, "skill.content");
-        assert!(content.content.is_object());
     }
 
     #[test]
@@ -283,18 +289,6 @@ mod tests {
         let ver: SkillVersion = serde_json::from_str(json).unwrap();
         assert_eq!(ver.id, "ver-1");
         assert_eq!(ver.skill_id, "skill-123");
-    }
-
-    #[test]
-    fn test_create_skill_version_request() {
-        let req = CreateSkillVersionRequest {
-            description: Some("v2".to_string()),
-            metadata: None,
-            content: json!({"text": "updated content"}),
-        };
-        let json_val = serde_json::to_value(&req).unwrap();
-        assert_eq!(json_val["description"], "v2");
-        assert!(json_val["content"].is_object());
     }
 
     #[test]

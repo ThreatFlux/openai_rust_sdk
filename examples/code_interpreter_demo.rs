@@ -13,7 +13,7 @@
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, containers::ContainersApi, responses::ResponsesApi},
     models::{
-        containers::{ContainerBuilder, ContainerMode},
+        containers::{ContainerConfig, ContainerMemoryLimit, ContainerMode},
         responses::ResponseRequest,
         tools::ToolBuilder,
     },
@@ -76,24 +76,15 @@ async fn demo_explicit_mode(
     println!("\n🎯 Example 2: Explicit Mode (Manual container management)");
     println!("────────────────────────────────────────────────────────");
 
-    let container_config = ContainerBuilder::new()
-        .name("data-science-container")
-        .python_version("3.11")
-        .add_library("numpy")
-        .add_library("pandas")
-        .add_library("scikit-learn")
-        .add_library("plotly")
-        .memory_limit_mb(2048)
-        .cpu_limit(2.0)
-        .expiration_minutes(30)
-        .build();
+    let container_config = ContainerConfig::new("data-science-container")
+        .with_memory_limit(ContainerMemoryLimit::FourGb)
+        .with_expires_after_minutes(20);
 
     println!("🔨 Creating container with custom configuration...");
     let container = containers_api.create_container(container_config).await?;
     println!("✅ Container created: {}", container.id);
     println!("   Status: {:?}", container.status);
-    println!("   Python: {}", container.python_version);
-    println!("   Libraries: {:?}", container.libraries);
+    println!("   Memory limit: {:?}", container.memory_limit);
 
     upload_sample_data(containers_api, &container.id).await?;
     analyze_with_container(responses_api, &container.id).await?;
@@ -125,7 +116,7 @@ async fn upload_sample_data(
             sample_data.as_bytes().to_vec(),
         )
         .await?;
-    println!("✅ File uploaded: {} ({})", file.filename, file.id);
+    println!("✅ File uploaded: {} ({})", file.path, file.id);
 
     Ok(())
 }
@@ -163,114 +154,32 @@ async fn analyze_with_container(
     Ok(())
 }
 
-async fn demo_direct_code_execution(
-    containers_api: &ContainersApi,
-    container_id: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    println!("\n⚡ Example 3: Direct Code Execution in Container");
-    println!("────────────────────────────────────────────────");
-
-    let fibonacci_code = create_fibonacci_code();
-    let execution_result =
-        execute_fibonacci_code(containers_api, container_id, fibonacci_code).await?;
-    display_execution_results(&execution_result);
-
-    Ok(())
-}
-
-fn create_fibonacci_code() -> &'static str {
-    r#"
-def fibonacci(n):
-    """Generate first n Fibonacci numbers"""
-    fib = [0, 1]
-    for i in range(2, n):
-        fib.append(fib[-1] + fib[-2])
-    return fib[:n]
-
-# Generate first 20 Fibonacci numbers
-fib_sequence = fibonacci(20)
-print(f"First 20 Fibonacci numbers: {fib_sequence}")
-
-# Calculate golden ratio approximations
-ratios = [fib_sequence[i+1]/fib_sequence[i] for i in range(1, len(fib_sequence)-1)]
-print(f"\nGolden ratio approximations: {ratios[-5:]}")
-print(f"Final approximation: {ratios[-1]:.10f}")
-print(f"Actual golden ratio: {(1 + 5**0.5) / 2:.10f}")
-
-# Save results to file
-with open('fibonacci_results.txt', 'w') as f:
-    f.write(f"Fibonacci Sequence (n=20):\n")
-    f.write(f"{fib_sequence}\n\n")
-    f.write(f"Golden Ratio Convergence:\n")
-    for i, ratio in enumerate(ratios[-10:], start=11):
-        f.write(f"F({i+1})/F({i}) = {ratio:.10f}\n")
-
-print("\nResults saved to fibonacci_results.txt")
-"#
-}
-
-async fn execute_fibonacci_code(
-    containers_api: &ContainersApi,
-    container_id: &str,
-    code: &str,
-) -> Result<openai_rust_sdk::models::containers::CodeExecutionResult, Box<dyn std::error::Error>> {
-    println!("🧮 Executing Fibonacci analysis...");
-    containers_api
-        .execute_code_with_timeout(container_id, code, 5000)
-        .await
-        .map_err(|e| e.into())
-}
-
-fn display_execution_results(
-    execution_result: &openai_rust_sdk::models::containers::CodeExecutionResult,
-) {
-    println!("✅ Execution completed!");
-    println!("   Status: {:?}", execution_result.status);
-
-    if let Some(stdout) = &execution_result.stdout {
-        println!("\n📝 Output:\n{stdout}");
-    }
-
-    if let Some(stderr) = &execution_result.stderr
-        && !stderr.is_empty()
-    {
-        println!("\n⚠️ Errors:\n{stderr}");
-    }
-
-    if !execution_result.created_files.is_empty() {
-        println!("\n📁 Files created:");
-        for file in &execution_result.created_files {
-            println!("  - {} ({} bytes)", file.filename, file.size);
-        }
-    }
-}
-
 async fn demo_file_management(
     containers_api: &ContainersApi,
     container_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("\n📥 Example 4: File Management");
+    println!("\n📥 Example 3: File Management");
     println!("────────────────────────────");
 
     let files = containers_api.list_files(container_id).await?;
     println!("📂 Files in container:");
     for file in &files.data {
-        println!("  - {} ({} bytes) [{}]", file.filename, file.size, file.id);
+        println!("  - {} ({} bytes) [{}]", file.path, file.bytes, file.id);
     }
 
     if let Some(result_file) = files
         .data
         .iter()
-        .find(|f| f.filename == "fibonacci_results.txt")
+        .find(|f| f.path.ends_with("analysis_report.txt"))
     {
-        println!("\n⬇️ Downloading fibonacci_results.txt...");
+        println!("\n⬇️ Downloading analysis_report.txt...");
         let content = containers_api
             .download_file(container_id, &result_file.id)
             .await?;
         let content_str = String::from_utf8(content)?;
         println!("📄 File contents:\n{content_str}");
 
-        let output_path = Path::new("downloaded_fibonacci_results.txt");
+        let output_path = Path::new("downloaded_analysis_report.txt");
         fs::write(output_path, content_str).await?;
         println!("💾 Saved to: {}", output_path.display());
     }
@@ -282,24 +191,14 @@ async fn demo_container_lifecycle(
     containers_api: &ContainersApi,
     container_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("\n♻️ Example 5: Container Lifecycle");
+    println!("\n♻️ Example 4: Container Lifecycle");
     println!("──────────────────────────────────");
 
-    println!("🔄 Keeping container alive...");
-    containers_api.keep_alive(container_id).await?;
-    println!("✅ Container lifetime extended");
-
-    let updated_container = containers_api.get_container(container_id).await?;
+    let container = containers_api.get_container(container_id).await?;
     println!("📊 Container status:");
-    println!("   Status: {:?}", updated_container.status);
-    println!("   Last activity: {}", updated_container.last_activity_at);
-    println!("   Expires at: {}", updated_container.expires_at);
-    if let Some(memory) = updated_container.memory_usage_mb {
-        println!("   Memory usage: {memory} MB");
-    }
-    if let Some(cpu) = updated_container.cpu_usage_percent {
-        println!("   CPU usage: {cpu:.1}%");
-    }
+    println!("   Status: {:?}", container.status);
+    println!("   Last activity: {:?}", container.last_active_at);
+    println!("   Expires after: {:?}", container.expires_after);
 
     Ok(())
 }
@@ -308,7 +207,7 @@ async fn demo_multi_step_analysis(
     responses_api: &ResponsesApi,
     container_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("\n🔬 Example 6: Multi-Step Analysis with Citations");
+    println!("\n🔬 Example 5: Multi-Step Analysis with Citations");
     println!("────────────────────────────────────────────────");
 
     let analysis_code_tool = ToolBuilder::code_interpreter()
@@ -401,7 +300,6 @@ async fn run_container_demos(
     responses_api: &ResponsesApi,
     container_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    demo_direct_code_execution(containers_api, container_id).await?;
     demo_file_management(containers_api, container_id).await?;
     demo_container_lifecycle(containers_api, container_id).await?;
     demo_multi_step_analysis(responses_api, container_id).await?;

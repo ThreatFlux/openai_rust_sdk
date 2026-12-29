@@ -1,27 +1,30 @@
 //! # Container Management API
 //!
-//! This module provides container management for the Code Interpreter tool,
-//! allowing models to execute Python code in sandboxed environments with
-//! file handling capabilities.
+//! Client for the containers that the Code Interpreter tool runs in, and for the
+//! files in them. The API has no endpoint to run code directly: pass the container's
+//! ID to the `code_interpreter` tool of a Responses request.
 
+#[allow(deprecated)]
+use crate::models::containers::{CodeExecutionRequest, CodeExecutionResult};
 use crate::models::containers::{
-    CodeExecutionRequest, CodeExecutionResult, Container, ContainerConfig, ContainerFile,
-    ContainerFileList, ContainerFileMetadata, ContainerFileMetadataList, ContainerList,
+    Container, ContainerConfig, ContainerFileMetadata, ContainerFileMetadataList, ContainerList,
     ListContainersParams,
 };
 use crate::{
     api::{
         base::HttpClient,
         common::{ApiClientConstructors, StandardListParams, build_list_query_params},
+        rest::file_name,
         shared_utilities::FormBuilder,
     },
     constants::endpoints,
     error::{OpenAIError, Result},
 };
-use reqwest::multipart;
+use reqwest::Method;
+use reqwest::multipart::Form;
+use serde::de::IgnoredAny;
 use serde_json::json;
 use std::path::Path;
-use tokio::fs;
 
 /// Container Management API client
 pub struct ContainersApi {
@@ -45,8 +48,10 @@ impl ContainersApi {
 
     /// Get container details
     pub async fn get_container(&self, container_id: &str) -> Result<Container> {
-        let path = endpoints::containers::by_id(container_id);
-        self.client.get(&path).await
+        validate_resource_id(container_id)?;
+        self.client
+            .get(&endpoints::containers::by_id(container_id))
+            .await
     }
 
     /// List all containers
@@ -54,70 +59,45 @@ impl ContainersApi {
         &self,
         params: Option<ListContainersParams>,
     ) -> Result<ContainerList> {
-        match params {
-            Some(p) => {
-                // Convert params to query parameters
-                let query_params: Vec<(String, String)> = vec![
-                    (
-                        "limit".to_string(),
-                        p.limit.map(|l| l.to_string()).unwrap_or_default(),
-                    ),
-                    ("order".to_string(), p.order.unwrap_or_default()),
-                    ("after".to_string(), p.after.unwrap_or_default()),
-                    ("before".to_string(), p.before.unwrap_or_default()),
-                ]
-                .into_iter()
-                .filter(|(_, v)| !v.is_empty())
-                .collect();
-                self.client
-                    .get_with_query("/v1/containers", &query_params)
-                    .await
-            }
-            None => self.client.get("/v1/containers").await,
-        }
+        let params = params.unwrap_or_default();
+        let query: Vec<_> = [
+            ("limit", params.limit.map(|limit| limit.to_string())),
+            ("order", params.order),
+            ("after", params.after),
+            ("name", params.name),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name.to_string(), value?)))
+        .collect();
+        self.client.get_with_query("/v1/containers", &query).await
     }
 
     /// Update container metadata
+    #[deprecated(
+        since = "4.0.0",
+        note = "the API can't change a container; create a new one with create_container"
+    )]
     pub async fn update_container(
         &self,
         container_id: &str,
         metadata: serde_json::Value,
     ) -> Result<Container> {
-        let path = endpoints::containers::by_id(container_id);
-        let body = json!({ "metadata": metadata });
-
-        // Use reqwest client directly for PATCH since HttpClient doesn't have patch method yet
-        let url = format!("{}{path}", self.client.base_url());
-        let headers = self.client.build_headers()?;
-
-        let response = self
+        let request = self
             .client
-            .client()
-            .patch(&url)
-            .headers(headers)
-            .json(&body)
-            .send()
-            .await
-            .map_err(crate::request_err!(to_string))?;
-
-        self.client.handle_response(response).await
+            .request(Method::PATCH, endpoints::containers::by_id(container_id))
+            .json(&json!({ "metadata": metadata }))?;
+        Ok(request.send().await?.data)
     }
 
     /// Upload a file to a container
-    pub async fn upload_file(&self, container_id: &str, file_path: &Path) -> Result<ContainerFile> {
-        // Read file content
-        let file_content = crate::helpers::read_bytes(file_path).await?;
-
-        let file_name = file_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| OpenAIError::FileError("Invalid file name".to_string()))?;
-
-        // Create multipart form using shared utilities
-        let form = FormBuilder::create_container_file_form(file_content, file_name.to_string())?;
-
-        let path = endpoints::containers::files(container_id);
-        self.client.post_multipart(&path, form).await
+    pub async fn upload_file(
+        &self,
+        container_id: &str,
+        file_path: &Path,
+    ) -> Result<ContainerFileMetadata> {
+        let content = crate::helpers::read_bytes(file_path).await?;
+        self.upload_file_content(container_id, file_name(file_path)?, content)
+            .await
     }
 
     /// Upload file content directly
@@ -126,24 +106,42 @@ impl ContainersApi {
         container_id: &str,
         file_name: &str,
         content: Vec<u8>,
-    ) -> Result<ContainerFile> {
-        // Create multipart form using shared utilities
-        let form = FormBuilder::create_container_file_form(content, file_name.to_string())?;
+    ) -> Result<ContainerFileMetadata> {
+        validate_resource_id(container_id)?;
+        let form = FormBuilder::add_generic_file_part(
+            Form::new(),
+            "file".to_string(),
+            content,
+            file_name.to_string(),
+            "application/octet-stream",
+        )?;
+        self.client
+            .post_multipart(&endpoints::containers::files(container_id), form)
+            .await
+    }
 
-        let path = endpoints::containers::files(container_id);
-        self.client.post_multipart(&path, form).await
+    /// Copy a file that was uploaded with the Files API into a container
+    pub async fn add_file(
+        &self,
+        container_id: &str,
+        file_id: &str,
+    ) -> Result<ContainerFileMetadata> {
+        validate_resource_id(container_id)?;
+        self.client
+            .post(
+                &endpoints::containers::files(container_id),
+                &json!({ "file_id": file_id }),
+            )
+            .await
     }
 
     /// List files in a container
-    pub async fn list_files(&self, container_id: &str) -> Result<ContainerFileList> {
-        let path = endpoints::containers::files(container_id);
-        self.client.get(&path).await
+    pub async fn list_files(&self, container_id: &str) -> Result<ContainerFileMetadataList> {
+        self.list_files_with_params(container_id, &StandardListParams::default())
+            .await
     }
 
-    /// Retrieve current metadata from the official container-file endpoint.
-    ///
-    /// This returns the wire-compatible model instead of the legacy upload helper
-    /// model, which expects fields such as `filename` that the endpoint omits.
+    /// Retrieve the metadata of a file in a container.
     pub async fn retrieve_file(
         &self,
         container_id: &str,
@@ -156,7 +154,7 @@ impl ContainersApi {
             .await
     }
 
-    /// List current container-file metadata with cursor pagination.
+    /// List files in a container with cursor pagination.
     ///
     /// The official endpoint supports `after`, `limit`, and `order`; `before`
     /// is rejected rather than being sent as an unsupported query option.
@@ -177,8 +175,11 @@ impl ContainersApi {
 
     /// Download a file from a container
     pub async fn download_file(&self, container_id: &str, file_id: &str) -> Result<Vec<u8>> {
-        let path = endpoints::containers::file_content(container_id, file_id);
-        self.client.get_bytes(&path).await
+        validate_resource_id(container_id)?;
+        validate_resource_id(file_id)?;
+        self.client
+            .get_bytes(&endpoints::containers::file_content(container_id, file_id))
+            .await
     }
 
     /// Download a file and save it to disk
@@ -197,109 +198,80 @@ impl ContainersApi {
 
     /// Delete a file from a container
     pub async fn delete_file(&self, container_id: &str, file_id: &str) -> Result<()> {
+        validate_resource_id(container_id)?;
+        validate_resource_id(file_id)?;
         let path = endpoints::containers::file_by_id(container_id, file_id);
-
-        // Use reqwest client directly for DELETE with () response since HttpClient doesn't handle () yet
-        let url = format!("{}{path}", self.client.base_url());
-        let headers = self.client.build_headers()?;
-
-        let response = self
-            .client
-            .client()
-            .delete(&url)
-            .headers(headers)
-            .send()
-            .await
-            .map_err(crate::request_err!(to_string))?;
-
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            self.client.handle_response::<()>(response).await
-        }
+        self.client.delete::<IgnoredAny>(&path).await.map(drop)
     }
 
     /// Execute Python code in a container
+    #[deprecated(
+        since = "4.0.0",
+        note = "the API has no such endpoint; use the code_interpreter tool with ResponsesApiV2"
+    )]
+    #[allow(deprecated)]
     pub async fn execute_code(
         &self,
         container_id: &str,
         code: &str,
     ) -> Result<CodeExecutionResult> {
-        let path = endpoints::containers::execute(container_id);
-
-        let request = CodeExecutionRequest {
-            code: code.to_string(),
-            timeout_ms: None,
-            include_output: Some(true),
-        };
-
-        self.client.post(&path, &request).await
+        self.execute(container_id, code, None).await
     }
 
     /// Execute code with timeout
+    #[deprecated(
+        since = "4.0.0",
+        note = "the API has no such endpoint; use the code_interpreter tool with ResponsesApiV2"
+    )]
+    #[allow(deprecated)]
     pub async fn execute_code_with_timeout(
         &self,
         container_id: &str,
         code: &str,
         timeout_ms: u32,
     ) -> Result<CodeExecutionResult> {
-        let path = endpoints::containers::execute(container_id);
+        self.execute(container_id, code, Some(timeout_ms)).await
+    }
 
+    /// Send a code execution request to a compatible server
+    #[allow(deprecated)]
+    async fn execute(
+        &self,
+        container_id: &str,
+        code: &str,
+        timeout_ms: Option<u32>,
+    ) -> Result<CodeExecutionResult> {
         let request = CodeExecutionRequest {
             code: code.to_string(),
-            timeout_ms: Some(timeout_ms),
+            timeout_ms,
             include_output: Some(true),
         };
-
-        self.client.post(&path, &request).await
+        self.client
+            .post(&endpoints::containers::execute(container_id), &request)
+            .await
     }
 
     /// Delete a container
     pub async fn delete_container(&self, container_id: &str) -> Result<()> {
+        validate_resource_id(container_id)?;
         let path = endpoints::containers::by_id(container_id);
-
-        // Use reqwest client directly for DELETE with () response since HttpClient doesn't handle () yet
-        let url = format!("{}{path}", self.client.base_url());
-        let headers = self.client.build_headers()?;
-
-        let response = self
-            .client
-            .client()
-            .delete(&url)
-            .headers(headers)
-            .send()
-            .await
-            .map_err(crate::request_err!(to_string))?;
-
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            self.client.handle_response::<()>(response).await
-        }
+        self.client.delete::<IgnoredAny>(&path).await.map(drop)
     }
 
     /// Keep a container alive by updating its last activity
+    #[deprecated(
+        since = "4.0.0",
+        note = "the API has no such endpoint; set expires_after in ContainerConfig, which counts from the last activity"
+    )]
     pub async fn keep_alive(&self, container_id: &str) -> Result<()> {
-        let path = endpoints::containers::keep_alive(container_id);
-
-        // Use reqwest client directly for POST with () response since HttpClient doesn't handle () well yet
-        let url = format!("{}{path}", self.client.base_url());
-        let headers = self.client.build_headers()?;
-
-        let response = self
-            .client
-            .client()
-            .post(&url)
-            .headers(headers)
-            .send()
+        self.client
+            .request(
+                Method::POST,
+                endpoints::containers::keep_alive(container_id),
+            )
+            .send::<IgnoredAny>()
             .await
-            .map_err(crate::request_err!(to_string))?;
-
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            self.client.handle_response::<()>(response).await
-        }
+            .map(drop)
     }
 }
 
