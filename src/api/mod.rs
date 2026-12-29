@@ -58,6 +58,8 @@ pub mod vector_stores;
 
 /// Administration API for managing users, invites, projects, and more
 pub mod admin;
+/// Content provenance API for images and audio
+pub mod content_provenance;
 /// Conversations API for conversation and item management
 pub mod conversations;
 /// Evals API client (closed by OpenAI on 2026-11-30)
@@ -108,6 +110,7 @@ pub use vector_stores::*;
 
 // New API clients
 pub use admin::AdminApi;
+pub use content_provenance::ContentProvenanceApi;
 pub use conversations::ConversationsApi;
 #[allow(deprecated)]
 pub use evals::EvalsApi;

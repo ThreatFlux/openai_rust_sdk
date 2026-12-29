@@ -15,6 +15,8 @@ pub mod assistants;
 pub mod audio;
 /// Container management models for Code Interpreter
 pub mod containers;
+/// Content provenance check models
+pub mod content_provenance;
 /// Conversations API models for conversation and item management
 pub mod conversations;
 /// Embeddings models for vector representations
@@ -97,6 +99,9 @@ pub use audio::{
 
 // Containers API
 pub use containers::*;
+
+// Content provenance API
+pub use content_provenance::{ContentProvenanceCheck, ProvenanceOutcome, ProvenanceResult};
 
 // Conversations API
 pub use conversations::{
