@@ -10,26 +10,46 @@
 
 use super::types::{
     ApiClientConstructors, AudioFormat, AudioModels, AudioSpeechRequest, AudioSpeechResponse,
-    Bytes, Path, Result, StreamExt, Voice,
+    Bytes, OpenAIError, Path, Result, StreamExt, Voice,
 };
 use crate::api::audio::AudioApi;
 use crate::api::event_stream::{EventStream, decode_events};
 use crate::models::audio::{SpeechStreamEvent, SpeechStreamFormat};
 
+/// Content type of a speech format
+const fn requested_type(format: Option<&AudioFormat>) -> &'static str {
+    match format {
+        None | Some(AudioFormat::Mp3) => "audio/mpeg",
+        Some(AudioFormat::Opus) => "audio/opus",
+        Some(AudioFormat::Aac) => "audio/aac",
+        Some(AudioFormat::Flac) => "audio/flac",
+        Some(AudioFormat::Wav) => "audio/wav",
+        Some(AudioFormat::Pcm) => "audio/pcm",
+    }
+}
+
 impl AudioApi {
-    /// Create speech from text using text-to-speech
+    /// Create speech from text using text-to-speech.
+    ///
+    /// If the reply doesn't name the type of the audio, the requested format does. For `stream_format` `sse`, call
+    /// [`create_speech_events`](Self::create_speech_events).
     #[deprecated(
         since = "4.0.0",
         note = "every /v1/audio/speech model shuts down on 2027-01-06; use RealtimeSpeech"
     )]
     pub async fn create_speech(&self, request: &AudioSpeechRequest) -> Result<AudioSpeechResponse> {
+        if request.stream_format == Some(SpeechStreamFormat::Sse) {
+            return Err(OpenAIError::invalid_request(
+                "the sse stream format needs create_speech_events",
+            ));
+        }
         let (audio_data, content_type) = self
             .http_client()
             .post_bytes_with_content_type("/v1/audio/speech", request)
             .await?;
 
         let content_type = if content_type == "application/octet-stream" {
-            "audio/mpeg".to_string()
+            requested_type(request.response_format.as_ref()).to_string()
         } else {
             content_type
         };

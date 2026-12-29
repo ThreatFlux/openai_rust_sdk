@@ -9,9 +9,9 @@ use openai_rust_sdk::api::audio::AudioApi;
 use openai_rust_sdk::api::common::{ApiClientConstructors, StandardListParams};
 use openai_rust_sdk::api::multipart::FilePart;
 use openai_rust_sdk::models::audio::{
-    AudioChunkingStrategy, AudioSpeechRequest, AudioTranscriptionRequest,
-    CreateVoiceFromPromptRequest, SpeechStreamEvent, TranscriptionFormat, TranscriptionStreamEvent,
-    TranscriptionUsage, TranscriptionVad, Voice, VoiceSource,
+    AudioChunkingStrategy, AudioFormat, AudioSpeechRequest, AudioTranscriptionRequest,
+    CreateVoiceFromPromptRequest, SpeechStreamEvent, SpeechStreamFormat, TranscriptionFormat,
+    TranscriptionStreamEvent, TranscriptionUsage, TranscriptionVad, Voice, VoiceSource,
 };
 use serde_json::{Value, json};
 use wiremock::matchers::{body_json, header, method, path, query_param};
@@ -486,4 +486,42 @@ async fn voice_consents_are_managed() {
         .unwrap();
     assert_eq!(renamed.name, "Jane Doe");
     assert!(api.delete_voice_consent(&created.id).await.unwrap().deleted);
+}
+
+#[tokio::test]
+async fn untyped_speech_has_the_requested_type() {
+    let server = MockServer::start().await;
+    let audio = |mime: &str| ResponseTemplate::new(200).set_body_raw(b"RIFF".to_vec(), mime);
+    let request = || AudioSpeechRequest::new("tts-1", "Hi", Voice::Alloy);
+    for (format, sent, expected) in [
+        (AudioFormat::Wav, "application/octet-stream", "audio/wav"),
+        (AudioFormat::Mp3, "application/octet-stream", "audio/mpeg"),
+        (AudioFormat::Pcm, "audio/pcm", "audio/pcm"),
+    ] {
+        server.reset().await;
+        answer(&server, "POST", "/v1/audio/speech", audio(sent)).await;
+        let request = request().with_format(format);
+        let speech = api(&server).create_speech(&request).await.unwrap();
+        assert_eq!(speech.content_type(), expected);
+    }
+
+    let events = request().with_stream_format(SpeechStreamFormat::Sse);
+    let error = api(&server).create_speech(&events).await.unwrap_err();
+    assert!(error.to_string().contains("create_speech_events"));
+}
+
+#[tokio::test]
+async fn voice_ids_stay_one_path_segment() {
+    let server = MockServer::start().await;
+    let deleted = ok(json!({"id": "a/b", "object": "audio.voice.deleted", "deleted": true}));
+    answer(&server, "DELETE", "/v1/audio/voices/a%2Fb", deleted.clone()).await;
+    answer(&server, "DELETE", "/v1/audio/voice_consents/a%3Fb", deleted).await;
+    let api = api(&server);
+    api.delete_voice("a/b").await.unwrap();
+    api.delete_voice_consent("a?b").await.unwrap();
+    for id in ["", ".."] {
+        assert!(api.delete_voice(id).await.is_err());
+        assert!(api.retrieve_voice_consent(id).await.is_err());
+        assert!(api.update_voice_consent(id, "name").await.is_err());
+    }
 }

@@ -7,6 +7,7 @@ use super::types::Result;
 use crate::api::audio::AudioApi;
 use crate::api::common::{StandardListParams, build_list_query_params};
 use crate::api::multipart::FilePart;
+use crate::api::rest;
 use crate::models::audio::{
     CreateVoiceFromPromptRequest, CustomVoice, VoiceConsent, VoiceConsentList, VoiceDeletion,
 };
@@ -17,6 +18,11 @@ use serde_json::json;
 const VOICES: &str = "/v1/audio/voices";
 /// Path of consent recordings
 const CONSENTS: &str = "/v1/audio/voice_consents";
+
+/// Path of one consent recording
+fn consent_path(consent_id: &str) -> Result<String> {
+    rest::path(&["audio", "voice_consents", consent_id])
+}
 
 impl AudioApi {
     /// Create a voice from a text description
@@ -46,9 +52,8 @@ impl AudioApi {
 
     /// Delete a custom voice. Its consent recording stays.
     pub async fn delete_voice(&self, voice_id: &str) -> Result<VoiceDeletion> {
-        self.http_client()
-            .delete(&format!("{VOICES}/{voice_id}"))
-            .await
+        let path = rest::path(&["audio", "voices", voice_id])?;
+        self.http_client().delete(&path).await
     }
 
     /// Upload a consent recording of at most 10 MiB.
@@ -79,22 +84,18 @@ impl AudioApi {
 
     /// Get a consent recording's details
     pub async fn retrieve_voice_consent(&self, consent_id: &str) -> Result<VoiceConsent> {
-        self.http_client()
-            .get(&format!("{CONSENTS}/{consent_id}"))
-            .await
+        self.http_client().get(&consent_path(consent_id)?).await
     }
 
     /// Rename a consent recording
     pub async fn update_voice_consent(&self, consent_id: &str, name: &str) -> Result<VoiceConsent> {
         self.http_client()
-            .post(&format!("{CONSENTS}/{consent_id}"), &json!({"name": name}))
+            .post(&consent_path(consent_id)?, &json!({"name": name}))
             .await
     }
 
     /// Delete a consent recording
     pub async fn delete_voice_consent(&self, consent_id: &str) -> Result<VoiceDeletion> {
-        self.http_client()
-            .delete(&format!("{CONSENTS}/{consent_id}"))
-            .await
+        self.http_client().delete(&consent_path(consent_id)?).await
     }
 }
