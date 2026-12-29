@@ -125,7 +125,12 @@ fn display_timestamps(batch: &openai_rust_sdk::api::batch::Batch) {
         println!("   ❌ Failed: {}", format_timestamp(failed_at));
     }
 
-    println!("   Expires: {}", format_timestamp(batch.expires_at));
+    println!(
+        "   Expires: {}",
+        batch
+            .expires_at
+            .map_or_else(|| "never".to_string(), format_timestamp)
+    );
     println!("   Completion Window: {}", batch.completion_window);
 }
 
@@ -239,6 +244,7 @@ impl BatchStatistics {
             BatchStatus::Expired => self.expired += 1,
             BatchStatus::Cancelled => self.cancelled += 1,
             BatchStatus::Cancelling => self.cancelled += 1,
+            _ => {}
         }
     }
 }

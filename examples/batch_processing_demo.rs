@@ -61,7 +61,10 @@ async fn generate_and_upload_batch_file(
     let file_upload = batch_api.upload_batch_file(batch_file).await?;
     println!("✅ File uploaded successfully:");
     println!("   File ID: {}", file_upload.id);
-    println!("   File size: {} bytes", file_upload.bytes);
+    println!(
+        "   File size: {} bytes",
+        file_upload.bytes.unwrap_or_default()
+    );
 
     Ok(file_upload)
 }
@@ -80,7 +83,7 @@ async fn create_batch_job(
     println!("   Status: {}", batch.status);
     println!("   Total requests: {}", batch.request_counts.total);
 
-    let expires_at = format!("Unix timestamp: {}", batch.expires_at);
+    let expires_at = format!("Unix timestamp: {}", batch.expires_at.unwrap_or_default());
     println!("   Expires at: {expires_at}");
 
     Ok(batch)

@@ -17,7 +17,7 @@
 //! - `assistants`: Documents for Assistants API retrieval
 //! - `batch`: Input files for Batch API processing
 //! - `user_data`: General purpose file storage
-//! - `responses`: API response storage
+//! - `evals`: Eval data sets
 //! - `vision`: Image files for analysis
 //!
 //! ## Example
@@ -131,8 +131,13 @@ impl FilesApi {
         let filename = request.filename.clone();
         let purpose = request.purpose.to_string();
 
-        let form =
+        let mut form =
             FormBuilder::create_file_upload_form(request.file, filename, purpose, Some(mime_type))?;
+        if let Some(expiry) = request.expires_after {
+            form = form
+                .text("expires_after[anchor]", expiry.anchor)
+                .text("expires_after[seconds]", expiry.seconds.to_string());
+        }
 
         self.http_client.post_multipart("/v1/files", form).await
     }
@@ -373,7 +378,7 @@ impl FilesApi {
         for file in files.data {
             let entry = stats.entry(file.purpose.clone()).or_insert((0, 0));
             entry.0 += 1; // count
-            entry.1 += file.bytes; // total size
+            entry.1 += file.bytes.unwrap_or_default(); // total size
         }
 
         Ok(stats)
@@ -562,7 +567,7 @@ mod tests {
         assert!(empty_file_request.validate().is_err());
 
         let large_file_request = FileUploadRequest::new(
-            vec![0; 300 * 1024 * 1024], // 300MB
+            vec![0; 513 * 1024 * 1024], // 513MB
             "large.jsonl".to_string(),
             FilePurpose::FineTune,
         );

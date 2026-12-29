@@ -7,7 +7,7 @@ use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::error::Result;
 use crate::models::uploads::{CompleteUploadRequest, CreateUploadRequest, Upload, UploadPart};
-use reqwest::multipart;
+use reqwest::{Method, multipart};
 
 /// Uploads API client for managing multipart file uploads
 pub struct UploadsApi {
@@ -56,7 +56,7 @@ impl UploadsApi {
     /// Cancel an in-progress upload
     pub async fn cancel_upload(&self, upload_id: impl AsRef<str>) -> Result<Upload> {
         let path = format!("/v1/uploads/{}/cancel", upload_id.as_ref());
-        self.client.post(&path, &()).await
+        Ok(self.client.request(Method::POST, path).send().await?.data)
     }
 }
 

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use super::file_ops::FileOperations;
 use super::helpers::BatchHelpers;
-use super::models::{Batch, BatchList, FileUploadResponse};
+use super::models::{Batch, BatchList, CreateBatchRequest, FileUploadResponse};
 use super::operations::BatchOperations;
 use super::reports::BatchReport;
 
@@ -42,6 +42,13 @@ impl BatchApi {
     ) -> Result<Batch> {
         let ops = BatchOperations::new(&self.http_client);
         ops.create_batch_with_metadata(input_file_id, endpoint, metadata)
+            .await
+    }
+
+    /// Create a batch with all options of the request, such as when its output expires
+    pub async fn create_batch_with_request(&self, request: &CreateBatchRequest) -> Result<Batch> {
+        BatchOperations::new(&self.http_client)
+            .create_batch_with_request(request)
             .await
     }
 

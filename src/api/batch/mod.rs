@@ -55,7 +55,10 @@ pub mod yara;
 pub use client::BatchApi;
 pub use models::{Batch, BatchList, CreateBatchRequest, FileUploadResponse};
 pub use reports::BatchReport;
-pub use types::{BatchRequestCounts, BatchStatus, YaraRuleInfo};
+pub use types::{
+    BatchEndpoint, BatchInputTokensDetails, BatchOutputTokensDetails, BatchRequestCounts,
+    BatchStatus, BatchUsage, YaraRuleInfo,
+};
 pub use yara::YaraProcessor;
 
 // Keep legacy re-exports for API compatibility

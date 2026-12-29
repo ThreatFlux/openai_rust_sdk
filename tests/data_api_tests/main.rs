@@ -6,6 +6,8 @@
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
+mod batch;
+mod files;
 mod vector_stores;
 #[path = "../support/wire.rs"]
 mod wire;

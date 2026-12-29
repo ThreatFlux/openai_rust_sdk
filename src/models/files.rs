@@ -20,7 +20,7 @@
 //! - `assistants`: For Assistants API retrieval
 //! - `batch`: For Batch API input files
 //! - `user_data`: For general file storage
-//! - `responses`: For storing API responses
+//! - `evals`: For eval data sets
 //! - `vision`: For image analysis
 //!
 //! ## Examples
@@ -29,11 +29,12 @@
 //! use openai_rust_sdk::models::files::{FileUploadRequest, FilePurpose};
 //!
 //! // Create a file upload request for fine-tuning
-//! let upload_request = FileUploadRequest {
-//!     file: vec![/* file bytes */],
-//!     filename: "training_data.jsonl".to_string(),
-//!     purpose: FilePurpose::FineTune,
-//! };
+//! let upload_request = FileUploadRequest::new(
+//!     vec![/* file bytes */],
+//!     "training_data.jsonl".to_string(),
+//!     FilePurpose::FineTune,
+//! )
+//! .with_expiry(7 * 24 * 60 * 60);
 //! ```
 
 use crate::api::base::Validate;
@@ -49,34 +50,46 @@ crate::impl_bytes_to_human_readable!();
 #[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
 #[serde(rename_all = "snake_case")]
 pub enum FilePurpose {
-    /// Fine-tuning training data
+    /// Training data for fine-tuning
+    #[serde(rename = "fine-tune")]
     FineTune,
-    /// Files for Assistants API (retrieval, knowledge base)
+    /// Files for the Assistants API and file search
     Assistants,
-    /// Batch processing input files
+    /// Input files of the Batch API
     Batch,
-    /// General user data storage
+    /// Files for any use, such as model input
     UserData,
-    /// API response storage
+    /// Data sets for evals
+    Evals,
+    /// Not a purpose of the API, which rejects uploads with it
+    #[deprecated(since = "4.0.0", note = "the API has no such purpose; use `UserData`")]
     Responses,
-    /// Vision/image analysis files
+    /// Images for vision fine-tuning
     Vision,
-    /// Fine-tuning results and outputs
+    /// Results of fine-tuning. Only on files that the API creates.
+    #[serde(rename = "fine-tune-results")]
     FineTuneResults,
-    /// Assistants retrieval files
+    /// Output of assistants. Only on files that the API creates.
     AssistantsOutput,
+    /// Output of batches. Only on files that the API creates.
+    BatchOutput,
 }
 
-crate::impl_enum_display! {
-    FilePurpose {
-        FineTune => "fine-tune",
-        Assistants => "assistants",
-        Batch => "batch",
-        UserData => "user_data",
-        Responses => "responses",
-        Vision => "vision",
-        FineTuneResults => "fine-tune-results",
-        AssistantsOutput => "assistants_output",
+impl fmt::Display for FilePurpose {
+    #[allow(deprecated)]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::FineTune => "fine-tune",
+            Self::Assistants => "assistants",
+            Self::Batch => "batch",
+            Self::UserData => "user_data",
+            Self::Evals => "evals",
+            Self::Responses => "responses",
+            Self::Vision => "vision",
+            Self::FineTuneResults => "fine-tune-results",
+            Self::AssistantsOutput => "assistants_output",
+            Self::BatchOutput => "batch_output",
+        })
     }
 }
 
@@ -84,17 +97,14 @@ impl FromStr for FilePurpose {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "fine-tune" => Ok(FilePurpose::FineTune),
-            "assistants" => Ok(FilePurpose::Assistants),
-            "batch" => Ok(FilePurpose::Batch),
-            "user_data" => Ok(FilePurpose::UserData),
-            "responses" => Ok(FilePurpose::Responses),
-            "vision" => Ok(FilePurpose::Vision),
-            "fine-tune-results" => Ok(FilePurpose::FineTuneResults),
-            "assistants_output" => Ok(FilePurpose::AssistantsOutput),
-            _ => Err(format!("Unknown file purpose: {}", s)),
+        #[allow(deprecated)]
+        if s == Self::Responses.to_string() {
+            return Ok(Self::Responses);
         }
+        Self::all()
+            .into_iter()
+            .find(|purpose| purpose.to_string() == s)
+            .ok_or_else(|| format!("Unknown file purpose: {s}"))
     }
 }
 
@@ -107,15 +117,17 @@ impl FilePurpose {
             FilePurpose::Assistants,
             FilePurpose::Batch,
             FilePurpose::UserData,
-            FilePurpose::Responses,
+            FilePurpose::Evals,
             FilePurpose::Vision,
             FilePurpose::FineTuneResults,
             FilePurpose::AssistantsOutput,
+            FilePurpose::BatchOutput,
         ]
     }
 
     /// Check if this purpose supports text files
     #[must_use]
+    #[allow(deprecated)]
     pub fn supports_text(&self) -> bool {
         matches!(
             self,
@@ -124,6 +136,7 @@ impl FilePurpose {
                 | FilePurpose::Batch
                 | FilePurpose::UserData
                 | FilePurpose::Responses
+                | FilePurpose::Evals
         )
     }
 
@@ -165,9 +178,15 @@ pub struct File {
     /// The object type, which is always "file"
     pub object: String,
     /// The size of the file, in bytes
-    pub bytes: u64,
+    ///
+    /// `None` while the size of an upload isn't known yet.
+    #[serde(default)]
+    pub bytes: Option<u64>,
     /// The Unix timestamp (in seconds) for when the file was created
     pub created_at: u64,
+    /// Unix timestamp when the file expires, if it does
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
     /// The name of the file
     pub filename: String,
     /// The intended purpose of the file
@@ -210,7 +229,7 @@ impl File {
     /// Get human-readable file size
     #[must_use]
     pub fn size_human_readable(&self) -> String {
-        bytes_to_human_readable(self.bytes)
+        bytes_to_human_readable(self.bytes.unwrap_or_default())
     }
 
     /// Get the creation date as a formatted string
@@ -219,6 +238,31 @@ impl File {
         use std::time::UNIX_EPOCH;
         let datetime = UNIX_EPOCH + std::time::Duration::from_secs(self.created_at);
         format!("{datetime:?}")
+    }
+}
+
+/// Largest file the Files API takes: 512 MB
+pub const MAX_FILE_BYTES: usize = 512 * 1024 * 1024;
+/// Largest input file of a batch: 200 MB
+pub const MAX_BATCH_FILE_BYTES: usize = 200 * 1024 * 1024;
+
+/// When a file expires, counted from its creation
+#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
+pub struct FileExpiration {
+    /// The time to count from. The API supports `created_at`.
+    pub anchor: String,
+    /// Seconds until the file expires, 3600 (1 hour) to 2592000 (30 days)
+    pub seconds: u64,
+}
+
+impl FileExpiration {
+    /// Expire this many seconds after creation
+    #[must_use]
+    pub fn after(seconds: u64) -> Self {
+        Self {
+            anchor: "created_at".to_string(),
+            seconds,
+        }
     }
 }
 
@@ -231,6 +275,9 @@ pub struct FileUploadRequest {
     pub filename: String,
     /// The intended purpose of the file
     pub purpose: FilePurpose,
+    /// When the file expires. Without it, files of the purpose `batch` expire after
+    /// 30 days and others are kept until deleted.
+    pub expires_after: Option<FileExpiration>,
 }
 
 impl FileUploadRequest {
@@ -241,7 +288,16 @@ impl FileUploadRequest {
             file,
             filename,
             purpose,
+            expires_after: None,
         }
+    }
+
+    /// Let the file expire this many seconds after it was created: 3600 (1 hour) to
+    /// 2592000 (30 days)
+    #[must_use]
+    pub fn with_expiry(mut self, seconds: u64) -> Self {
+        self.expires_after = Some(FileExpiration::after(seconds));
+        self
     }
 
     /// Create a file upload request from a file path
@@ -269,13 +325,19 @@ impl FileUploadRequest {
             return Err("Filename cannot be empty".to_string());
         }
 
-        // Check file size limits (200MB for most purposes)
-        const MAX_FILE_SIZE: usize = 200 * 1024 * 1024; // 200MB
-        if self.file.len() > MAX_FILE_SIZE {
+        #[allow(deprecated)]
+        if self.purpose == FilePurpose::Responses {
+            return Err("The API has no purpose `responses`; use `user_data`".to_string());
+        }
+
+        let limit = match self.purpose {
+            FilePurpose::Batch => MAX_BATCH_FILE_BYTES,
+            _ => MAX_FILE_BYTES,
+        };
+        if self.file.len() > limit {
             return Err(format!(
-                "File size {} exceeds maximum limit of {} bytes",
+                "File size {} exceeds maximum limit of {limit} bytes",
                 self.file.len(),
-                MAX_FILE_SIZE
             ));
         }
 
@@ -395,7 +457,7 @@ impl ListFilesResponse {
     /// Get total size of all files in bytes
     #[must_use]
     pub fn total_size(&self) -> u64 {
-        self.data.iter().map(|file| file.bytes).sum()
+        self.data.iter().filter_map(|file| file.bytes).sum()
     }
 
     /// Get total size in human-readable format
@@ -599,7 +661,8 @@ mod tests {
         let file = File {
             id: "file-123".to_string(),
             object: "file".to_string(),
-            bytes: 1024,
+            bytes: Some(1024),
+            expires_at: None,
             created_at: 1_640_995_200,
             filename: "test.txt".to_string(),
             purpose: "user_data".to_string(),
@@ -629,7 +692,8 @@ mod tests {
             File {
                 id: "file-1".to_string(),
                 object: "file".to_string(),
-                bytes: 100,
+                bytes: Some(100),
+                expires_at: None,
                 created_at: 1_640_995_200,
                 filename: "train.jsonl".to_string(),
                 purpose: "fine-tune".to_string(),
@@ -639,7 +703,8 @@ mod tests {
             File {
                 id: "file-2".to_string(),
                 object: "file".to_string(),
-                bytes: 200,
+                bytes: Some(200),
+                expires_at: None,
                 created_at: 1_640_995_300,
                 filename: "knowledge.pdf".to_string(),
                 purpose: "assistants".to_string(),

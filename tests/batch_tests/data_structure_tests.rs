@@ -15,7 +15,7 @@ mod batch_data_structure_tests {
         let response = create_sample_file_response();
         assert_eq!(response.id, "file-test123");
         assert_eq!(response.object, "file");
-        assert_eq!(response.bytes, 1024);
+        assert_eq!(response.bytes, Some(1024));
         assert_eq!(response.purpose, "batch");
     }
 
@@ -51,6 +51,7 @@ mod batch_data_structure_tests {
             endpoint: "/v1/chat/completions".to_string(),
             completion_window: "24h".to_string(),
             metadata: Some(json!({"key": "value"})),
+            output_expires_after: None,
         };
 
         assert_eq!(request.input_file_id, "file-123");

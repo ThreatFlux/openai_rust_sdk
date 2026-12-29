@@ -6,6 +6,7 @@
 use crate::api::base::HttpClient;
 use crate::constants::endpoints;
 use crate::error::{OpenAIError, Result};
+use reqwest::Method;
 use tokio::time;
 
 use super::models::{Batch, BatchList, CreateBatchRequest};
@@ -36,14 +37,14 @@ impl<'a> BatchOperations<'a> {
         endpoint: &str,
         metadata: Option<serde_json::Value>,
     ) -> Result<Batch> {
-        let request = CreateBatchRequest {
-            input_file_id: input_file_id.to_string(),
-            endpoint: endpoint.to_string(),
-            completion_window: "24h".to_string(),
-            metadata,
-        };
+        let mut request = CreateBatchRequest::new(input_file_id, endpoint);
+        request.metadata = metadata;
+        self.create_batch_with_request(&request).await
+    }
 
-        self.http_client.post("/v1/batches", &request).await
+    /// Create a batch with all options of the request
+    pub async fn create_batch_with_request(&self, request: &CreateBatchRequest) -> Result<Batch> {
+        self.http_client.post("/v1/batches", request).await
     }
 
     /// Retrieves the current status of a batch
@@ -55,10 +56,12 @@ impl<'a> BatchOperations<'a> {
 
     /// Cancels a batch that is currently processing
     pub async fn cancel_batch(&self, batch_id: &str) -> Result<Batch> {
-        let empty_body = serde_json::Value::Null;
-        self.http_client
-            .post(&endpoints::batches::cancel(batch_id), &empty_body)
-            .await
+        let reply = self
+            .http_client
+            .request(Method::POST, endpoints::batches::cancel(batch_id))
+            .send()
+            .await?;
+        Ok(reply.data)
     }
 
     /// Lists all batches for the current user

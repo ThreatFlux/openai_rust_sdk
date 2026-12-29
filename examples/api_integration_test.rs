@@ -162,7 +162,7 @@ async fn upload_and_process_batch(batch_api: &BatchApi, temp_file: &std::path::P
         Ok(upload) => {
             print_success("File upload successful:");
             println!("   File ID: {}", upload.id);
-            println!("   File size: {} bytes", upload.bytes);
+            println!("   File size: {} bytes", upload.bytes.unwrap_or_default());
             upload
         }
         Err(e) => {
@@ -183,7 +183,7 @@ async fn upload_and_process_batch(batch_api: &BatchApi, temp_file: &std::path::P
             println!("   Batch ID: {}", batch.id);
             println!("   Status: {}", batch.status);
             println!("   Total requests: {}", batch.request_counts.total);
-            println!("   Expires at: {}", batch.expires_at);
+            println!("   Expires at: {}", batch.expires_at.unwrap_or_default());
             batch
         }
         Err(e) => {
