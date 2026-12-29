@@ -1,52 +1,57 @@
-//! Builder for MCP (Model Context Protocol) tool configurations
+//! Builder for the tools of an MCP server
 
-use super::{EnhancedTool, McpApproval, McpTool};
-use std::collections::HashMap;
+use super::macros::tool_builder;
+use super::{AllowedToolCaller, McpAllowedTools, McpApproval, McpConnector, McpTool};
+use crate::models::shapes::Secret;
 
-/// Builder for MCP server tools
-pub struct McpBuilder {
-    /// The MCP tool being built
-    tool: McpTool,
+tool_builder! {
+    /// Builder for the tools of an MCP server
+    McpBuilder: McpTool => Mcp {
+        text {
+            server_description: String,
+            authorization: Secret,
+            allowed_tools: McpAllowedTools,
+        }
+        value {
+            require_approval: McpApproval,
+            allowed_callers: Vec<AllowedToolCaller>,
+            defer_loading: bool,
+        }
+    }
 }
 
 impl McpBuilder {
-    /// Create a new McpBuilder with the specified server label and URL
+    /// Use a server by its URL
+    #[must_use]
     pub fn new(server_label: impl Into<String>, server_url: impl Into<String>) -> Self {
-        Self {
-            tool: McpTool {
-                server_label: server_label.into(),
-                server_url: server_url.into(),
-                require_approval: McpApproval::Sensitive,
-                headers: None,
-                timeout_ms: None,
-            },
-        }
+        McpTool::server(server_label, server_url).into()
     }
 
-    /// Set the approval requirement for MCP operations
+    /// Use a service connector. It needs an [`authorization`](Self::authorization) token.
     #[must_use]
-    pub fn require_approval(mut self, approval: McpApproval) -> Self {
-        self.tool.require_approval = approval;
-        self
+    pub fn connector(server_label: impl Into<String>, connector: McpConnector) -> Self {
+        McpTool::connector(server_label, connector).into()
     }
 
-    /// Add a custom header to MCP requests
+    /// Use a server behind a Secure MCP Tunnel
+    #[must_use]
+    pub fn tunnel(server_label: impl Into<String>, tunnel_id: impl Into<String>) -> Self {
+        McpTool::tunnel(server_label, tunnel_id).into()
+    }
+
+    /// Add an HTTP header to requests to the server
+    #[must_use]
     pub fn header(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        let headers = self.tool.headers.get_or_insert_with(HashMap::new);
-        headers.insert(key.into(), value.into());
+        self.config
+            .headers
+            .get_or_insert_default()
+            .insert(key.into(), value.into());
         self
     }
+}
 
-    /// Set the timeout in milliseconds for MCP operations
-    #[must_use]
-    pub fn timeout_ms(mut self, timeout: u32) -> Self {
-        self.tool.timeout_ms = Some(timeout);
-        self
-    }
-
-    /// Build the configured MCP tool
-    #[must_use]
-    pub fn build(self) -> EnhancedTool {
-        EnhancedTool::Mcp(self.tool)
+impl From<McpTool> for McpBuilder {
+    fn from(config: McpTool) -> Self {
+        Self { config }
     }
 }

@@ -1,48 +1,46 @@
-//! Builder for function tool configurations
+//! Builder for function tools
 
-use super::{EnhancedTool, FunctionTool};
+use super::macros::tool_builder;
+use super::{AllowedToolCaller, FunctionTool};
 use serde_json::Value;
 
-/// Builder for function tools
-pub struct FunctionBuilder {
-    /// The function tool being built
-    tool: FunctionTool,
+tool_builder! {
+    /// Builder for function tools
+    FunctionBuilder: FunctionTool => Function {
+        value {
+            strict: bool,
+            output_schema: Value,
+            defer_loading: bool,
+            allowed_callers: Vec<AllowedToolCaller>,
+        }
+    }
 }
 
 impl FunctionBuilder {
-    /// Create a new FunctionBuilder with the specified name and description
+    /// Start a function that takes no arguments
+    #[must_use]
     pub fn new(name: impl Into<String>, description: impl Into<String>) -> Self {
+        let parameters = serde_json::json!({
+            "type": "object",
+            "properties": {},
+            "required": []
+        });
         Self {
-            tool: FunctionTool {
-                name: name.into(),
-                description: description.into(),
-                parameters: serde_json::json!({
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }),
-                strict: None,
-            },
+            config: FunctionTool::new(name, description, parameters),
         }
     }
 
-    /// Set the function parameters schema
+    /// Set the JSON schema of the arguments
     #[must_use]
     pub fn parameters(mut self, params: Value) -> Self {
-        self.tool.parameters = params;
+        self.config.parameters = params;
         self
     }
 
-    /// Enable or disable strict mode for function calls
+    /// Set whether the model may go on before it gets the output
     #[must_use]
-    pub fn strict(mut self, strict: bool) -> Self {
-        self.tool.strict = Some(strict);
+    pub fn asynchronous(mut self, value: bool) -> Self {
+        self.config.is_async = Some(value);
         self
-    }
-
-    /// Build the configured function tool
-    #[must_use]
-    pub fn build(self) -> EnhancedTool {
-        EnhancedTool::Function(self.tool)
     }
 }

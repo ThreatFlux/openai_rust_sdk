@@ -13,7 +13,7 @@
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, containers::ContainersApi, responses::ResponsesApi},
     models::{
-        containers::{ContainerConfig, ContainerMemoryLimit, ContainerMode},
+        containers::{ContainerConfig, ContainerMemoryLimit},
         responses::ResponseRequest,
         tools::ToolBuilder,
     },
@@ -26,16 +26,7 @@ async fn demo_auto_mode(responses_api: &ResponsesApi) -> Result<(), Box<dyn std:
     println!("──────────────────────────────────────────────────");
 
     let auto_code_tool = ToolBuilder::code_interpreter()
-        .container_mode(ContainerMode::Auto)
-        .language("python")
-        .libraries(vec![
-            "numpy".to_string(),
-            "pandas".to_string(),
-            "matplotlib".to_string(),
-            "scipy".to_string(),
-        ])
-        .max_execution_time_ms(10000)
-        .include_citations(true)
+        .memory_limit(ContainerMemoryLimit::FourGb)
         .build();
 
     let auto_request = ResponseRequest::new_text(
@@ -127,8 +118,6 @@ async fn analyze_with_container(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let explicit_code_tool = ToolBuilder::code_interpreter()
         .container_id(container_id)
-        .include_citations(true)
-        .persist_container(true)
         .build();
 
     let explicit_request = ResponseRequest::new_text(
@@ -212,8 +201,6 @@ async fn demo_multi_step_analysis(
 
     let analysis_code_tool = ToolBuilder::code_interpreter()
         .container_id(container_id)
-        .include_citations(true)
-        .persist_container(true)
         .build();
 
     let complex_request = ResponseRequest::new_text(

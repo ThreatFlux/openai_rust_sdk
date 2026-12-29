@@ -1,23 +1,35 @@
-//! Computer use tool configuration and types
+//! Settings of the retired computer use preview tool
 
-use crate::{De, Ser};
+use super::macros::tool_config;
+use crate::models::shapes::string_enum;
 
-/// Computer use configuration for agentic workflows
-#[derive(Debug, Clone, Ser, De)]
-pub struct ComputerUseConfig {
-    /// Screen resolution for the virtual display
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolution: Option<String>,
+string_enum! {
+    /// The kind of computer that the preview tool controls
+    pub enum ComputerEnvironment {
+        /// Windows
+        Windows = "windows",
+        /// macOS
+        Mac = "mac",
+        /// Linux
+        Linux = "linux",
+        /// Ubuntu
+        Ubuntu = "ubuntu",
+        /// A web browser
+        Browser = "browser",
+    }
+}
 
-    /// Operating system type
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub os_type: Option<String>,
-
-    /// Available applications
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub applications: Option<Vec<String>>,
-
-    /// Maximum action count
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_actions: Option<u32>,
+tool_config! {
+    /// The `computer_use_preview` tool. Current models use
+    /// [`EnhancedTool::Computer`](super::EnhancedTool::Computer), which takes no settings.
+    ComputerUsePreviewConfig {
+        required {
+            /// The kind of computer
+            environment: ComputerEnvironment,
+            /// Width of the display in pixels
+            display_width: u32,
+            /// Height of the display in pixels
+            display_height: u32,
+        }
+    }
 }

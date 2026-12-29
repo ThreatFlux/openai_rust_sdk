@@ -1,74 +1,43 @@
-//! Builder for web search tool configurations
+//! Builder for the web search tool
 
-use super::{EnhancedTool, SearchFilters, WebSearchConfig};
+use super::macros::tool_builder;
+use super::{
+    SearchContentType, SearchFilters, UserLocation, WebSearchConfig, WebSearchContextSize,
+    WebSearchImageSettings,
+};
 
-/// Builder for web search configuration
-pub struct WebSearchBuilder {
-    /// The web search configuration being built
-    config: WebSearchConfig,
-}
-
-impl Default for WebSearchBuilder {
-    fn default() -> Self {
-        Self::new()
+tool_builder! {
+    /// Builder for the web search tool
+    #[derive(Default)]
+    WebSearchBuilder: WebSearchConfig => WebSearch {
+        value {
+            external_web_access: bool,
+            user_location: UserLocation,
+            search_context_size: WebSearchContextSize,
+            search_content_types: Vec<SearchContentType>,
+            image_settings: WebSearchImageSettings,
+        }
     }
 }
 
 impl WebSearchBuilder {
-    /// Create a new WebSearchBuilder
+    /// Start with the API's defaults
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            config: WebSearchConfig {
-                max_results: None,
-                filters: None,
-                time_range: None,
-            },
-        }
+        Self::default()
     }
 
-    /// Set the maximum number of search results to return
+    /// Search only these domains and their subdomains
     #[must_use]
-    pub fn max_results(mut self, max: u32) -> Self {
-        self.config.max_results = Some(max);
+    pub fn allowed_domains(mut self, domains: Vec<String>) -> Self {
+        self.config.filters = Some(SearchFilters::new().with_allowed_domains(domains));
         self
     }
 
-    /// Include only results from specified domains
+    /// Old name of [`allowed_domains`](Self::allowed_domains)
+    #[deprecated(since = "4.0.0", note = "use allowed_domains")]
     #[must_use]
-    pub fn include_domains(mut self, domains: Vec<String>) -> Self {
-        let filters = self.config.filters.get_or_insert(SearchFilters {
-            include_domains: None,
-            exclude_domains: None,
-            language: None,
-            region: None,
-        });
-        filters.include_domains = Some(domains);
-        self
-    }
-
-    /// Exclude results from specified domains
-    #[must_use]
-    pub fn exclude_domains(mut self, domains: Vec<String>) -> Self {
-        let filters = self.config.filters.get_or_insert(SearchFilters {
-            include_domains: None,
-            exclude_domains: None,
-            language: None,
-            region: None,
-        });
-        filters.exclude_domains = Some(domains);
-        self
-    }
-
-    /// Set the time range for search results (e.g., "past_week", "past_month")
-    pub fn time_range(mut self, range: impl Into<String>) -> Self {
-        self.config.time_range = Some(range.into());
-        self
-    }
-
-    /// Build the configured web search tool
-    #[must_use]
-    pub fn build(self) -> EnhancedTool {
-        EnhancedTool::WebSearch(self.config)
+    pub fn include_domains(self, domains: Vec<String>) -> Self {
+        self.allowed_domains(domains)
     }
 }

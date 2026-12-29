@@ -1,8 +1,9 @@
 //! Main factory for creating tool configurations
 
 use super::{
-    CodeInterpreterBuilder, ComputerUseBuilder, EnhancedTool, FileSearchBuilder, FunctionBuilder,
-    ImageGenerationToolBuilder, McpBuilder, WebSearchBuilder,
+    CodeInterpreterBuilder, ComputerEnvironment, ComputerUsePreviewConfig, EnhancedTool,
+    FileSearchBuilder, FunctionBuilder, ImageGenerationToolBuilder, McpBuilder, McpConnector,
+    WebSearchBuilder,
 };
 
 /// Builder for creating tool configurations
@@ -37,6 +38,16 @@ impl ToolBuilder {
         McpBuilder::new(server_label, server_url)
     }
 
+    /// Create a tool for a service connector
+    pub fn mcp_connector(server_label: impl Into<String>, connector: McpConnector) -> McpBuilder {
+        McpBuilder::connector(server_label, connector)
+    }
+
+    /// Create a tool for an MCP server behind a Secure MCP Tunnel
+    pub fn mcp_tunnel(server_label: impl Into<String>, tunnel_id: impl Into<String>) -> McpBuilder {
+        McpBuilder::tunnel(server_label, tunnel_id)
+    }
+
     /// Create an image generation tool
     #[must_use]
     pub fn image_generation() -> ImageGenerationToolBuilder {
@@ -49,9 +60,23 @@ impl ToolBuilder {
         CodeInterpreterBuilder::new()
     }
 
-    /// Create a computer use tool
+    /// Create a computer tool
     #[must_use]
-    pub fn computer_use() -> ComputerUseBuilder {
-        ComputerUseBuilder::new()
+    pub const fn computer() -> EnhancedTool {
+        EnhancedTool::Computer
+    }
+
+    /// Create the older computer tool, for models that don't know the `computer` tool
+    #[must_use]
+    pub fn computer_use_preview(
+        environment: ComputerEnvironment,
+        display_width: u32,
+        display_height: u32,
+    ) -> EnhancedTool {
+        EnhancedTool::ComputerUsePreview(ComputerUsePreviewConfig {
+            environment,
+            display_width,
+            display_height,
+        })
     }
 }

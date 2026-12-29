@@ -45,16 +45,11 @@ fn select_declared_tool(name: &str, tools: Option<&Value>) -> serde_json::Result
     Ok(json!({"type":kind,"name":name}))
 }
 
-/// Translate simple enhanced choices to their current string discriminators.
+/// Encode an enhanced choice, which already has the wire format.
 pub(super) fn convert_enhanced_tool_choice(
     choice: &EnhancedToolChoice,
 ) -> serde_json::Result<Value> {
-    match choice {
-        EnhancedToolChoice::Auto => Ok(json!("auto")),
-        EnhancedToolChoice::Required => Ok(json!("required")),
-        EnhancedToolChoice::None => Ok(json!("none")),
-        EnhancedToolChoice::Specific(selection) => serde_json::to_value(selection),
-    }
+    serde_json::to_value(choice)
 }
 
 /// Flatten custom definitions and adapt the legacy grammar variants.

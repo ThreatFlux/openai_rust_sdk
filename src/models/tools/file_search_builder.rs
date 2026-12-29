@@ -1,43 +1,33 @@
-//! Builder for file search tool configurations
+//! Builder for the file search tool
 
-use super::{EnhancedTool, FileSearchConfig};
+use super::macros::tool_builder;
+use super::{FileSearchConfig, FileSearchRankingOptions};
+use crate::models::vector_stores::AttributeFilter;
 
-/// Builder for file search configuration
-pub struct FileSearchBuilder {
-    /// The file search configuration being built
-    config: FileSearchConfig,
+tool_builder! {
+    /// Builder for the file search tool
+    FileSearchBuilder: FileSearchConfig => FileSearch {
+        value {
+            max_num_results: u32,
+            filters: AttributeFilter,
+            ranking_options: FileSearchRankingOptions,
+        }
+    }
 }
 
 impl FileSearchBuilder {
-    /// Create a new FileSearchBuilder with the specified vector store IDs
+    /// Search these vector stores
     #[must_use]
     pub fn new(vector_store_ids: Vec<String>) -> Self {
         Self {
-            config: FileSearchConfig {
-                vector_store_ids,
-                max_chunks: None,
-                file_types: None,
-            },
+            config: FileSearchConfig::new(vector_store_ids),
         }
     }
 
-    /// Set the maximum number of chunks to search
+    /// Old name of [`max_num_results`](Self::max_num_results)
+    #[deprecated(since = "4.0.0", note = "use max_num_results")]
     #[must_use]
-    pub fn max_chunks(mut self, max: u32) -> Self {
-        self.config.max_chunks = Some(max);
-        self
-    }
-
-    /// Specify the file types to search
-    #[must_use]
-    pub fn file_types(mut self, types: Vec<String>) -> Self {
-        self.config.file_types = Some(types);
-        self
-    }
-
-    /// Build the configured file search tool
-    #[must_use]
-    pub fn build(self) -> EnhancedTool {
-        EnhancedTool::FileSearch(self.config)
+    pub fn max_chunks(self, max: u32) -> Self {
+        self.max_num_results(max)
     }
 }

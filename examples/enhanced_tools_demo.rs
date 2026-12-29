@@ -19,7 +19,7 @@ use openai_rust_sdk::{
     api::{common::ApiClientConstructors, responses::ResponsesApi},
     models::{
         responses::ResponseRequest,
-        tools::{McpApproval, ToolBuilder},
+        tools::{McpApproval, ToolBuilder, WebSearchContextSize},
     },
 };
 use std::env;
@@ -95,9 +95,8 @@ async fn demo_advanced_web_search(api: &ResponsesApi) -> Result<(), Box<dyn std:
     println!("───────────────────────────────────────────────");
 
     let advanced_web_tool = ToolBuilder::web_search_advanced()
-        .max_results(5)
-        .include_domains(vec!["arxiv.org".to_string(), "nature.com".to_string()])
-        .time_range("2025")
+        .allowed_domains(vec!["arxiv.org".to_string(), "nature.com".to_string()])
+        .search_context_size(WebSearchContextSize::High)
         .build();
 
     let filtered_search_request = ResponseRequest::new_text(
@@ -121,8 +120,7 @@ async fn demo_file_search(api: &ResponsesApi) -> Result<(), Box<dyn std::error::
 
     let vector_store_ids = vec!["vs_example123".to_string()];
     let file_search_tool = ToolBuilder::file_search(vector_store_ids)
-        .max_chunks(10)
-        .file_types(vec!["pdf".to_string(), "txt".to_string()])
+        .max_num_results(10)
         .build();
 
     let file_search_request = ResponseRequest::new_text(
@@ -152,7 +150,6 @@ async fn demo_mcp_server(api: &ResponsesApi) -> Result<(), Box<dyn std::error::E
 
     let mcp_tool = ToolBuilder::mcp("deepwiki", "https://mcp.deepwiki.com/mcp")
         .require_approval(McpApproval::Never)
-        .timeout_ms(10000)
         .build();
 
     let mcp_request = ResponseRequest::new_text(
@@ -237,9 +234,7 @@ async fn demo_image_generation(api: &ResponsesApi) -> Result<(), Box<dyn std::er
 
     let image_tool = ToolBuilder::image_generation()
         .size("1024x1024")
-        .quality("hd")
-        .style("vivid")
-        .count(1)
+        .quality("high")
         .build();
 
     let image_request = ResponseRequest::new_text(
@@ -267,11 +262,7 @@ async fn demo_code_interpreter(api: &ResponsesApi) -> Result<(), Box<dyn std::er
     println!("\n💻 Example 8: Code Interpreter Tool");
     println!("────────────────────────────────────");
 
-    let code_tool = ToolBuilder::code_interpreter()
-        .language("python")
-        .max_execution_time_ms(5000)
-        .libraries(vec!["numpy".to_string(), "pandas".to_string()])
-        .build();
+    let code_tool = ToolBuilder::code_interpreter().build();
 
     let code_request = ResponseRequest::new_text(
         "gpt-6-luna",

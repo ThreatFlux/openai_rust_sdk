@@ -229,10 +229,10 @@ pub use threads::{
 
 // Tools API
 pub use tools::{
-    CodeInterpreterBuilder, CodeInterpreterConfig, ComputerUseBuilder, ComputerUseConfig,
-    EnhancedTool, EnhancedToolChoice, FileSearchBuilder, FileSearchConfig, FunctionBuilder,
-    FunctionTool, ImageGenerationConfig, ImageGenerationToolBuilder, McpApproval, McpBuilder,
-    McpTool, SearchFilters, SpecificToolChoice, ToolBuilder, WebSearchBuilder, WebSearchConfig,
+    CodeInterpreterBuilder, CodeInterpreterConfig, EnhancedTool, EnhancedToolChoice,
+    FileSearchBuilder, FileSearchConfig, FunctionBuilder, FunctionTool, ImageGenerationConfig,
+    ImageGenerationToolBuilder, McpApproval, McpBuilder, McpTool, SearchFilters,
+    SpecificToolChoice, ToolBuilder, WebSearchBuilder, WebSearchConfig,
 };
 
 // Uploads API

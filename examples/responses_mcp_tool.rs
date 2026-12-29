@@ -66,9 +66,7 @@ async fn main() -> anyhow::Result<()> {
     }
     println!();
 
-    let mut builder = ToolBuilder::mcp(&mcp_label, &mcp_url)
-        .require_approval(McpApproval::Sensitive)
-        .timeout_ms(30_000);
+    let mut builder = ToolBuilder::mcp(&mcp_label, &mcp_url).require_approval(McpApproval::Always);
 
     if let Some(token) = mcp_token {
         builder = builder.header("Authorization", format!("Bearer {token}"));

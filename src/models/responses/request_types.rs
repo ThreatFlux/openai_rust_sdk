@@ -308,16 +308,12 @@ impl ResponseRequest {
     pub fn with_file_search(mut self, vector_store_ids: Vec<String>) -> Self {
         let tools = self.enhanced_tools.get_or_insert_with(Vec::new);
         tools.push(crate::models::tools::EnhancedTool::FileSearch(
-            crate::models::tools::FileSearchConfig {
-                vector_store_ids,
-                max_chunks: None,
-                file_types: None,
-            },
+            crate::models::tools::FileSearchConfig::new(vector_store_ids),
         ));
         self
     }
 
-    /// Add an MCP server
+    /// Add an MCP server. Its calls need approval.
     pub fn with_mcp_server(
         mut self,
         server_label: impl Into<String>,
@@ -325,13 +321,7 @@ impl ResponseRequest {
     ) -> Self {
         let tools = self.enhanced_tools.get_or_insert_with(Vec::new);
         tools.push(crate::models::tools::EnhancedTool::Mcp(
-            crate::models::tools::McpTool {
-                server_label: server_label.into(),
-                server_url: server_url.into(),
-                require_approval: crate::models::tools::McpApproval::Sensitive,
-                headers: None,
-                timeout_ms: None,
-            },
+            crate::models::tools::McpTool::server(server_label, server_url),
         ));
         self
     }

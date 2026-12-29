@@ -89,7 +89,7 @@ pub enum Grammar {
 
 /// Tool choice configuration
 #[derive(Debug, Clone, Ser, De)]
-#[serde(untagged)]
+#[serde(rename_all = "lowercase")]
 pub enum ToolChoice {
     /// Let the model choose automatically
     Auto,
@@ -98,8 +98,10 @@ pub enum ToolChoice {
     /// Don't use any tools
     None,
     /// Force a specific function to be called
+    #[serde(untagged)]
     Function(FunctionToolSelection),
     /// Only allow specific tools
+    #[serde(untagged)]
     AllowedTools(AllowedToolSelection),
 }
 
