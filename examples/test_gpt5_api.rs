@@ -28,7 +28,7 @@ async fn demo_basic_request(gpt5_api: &GPT5Api) {
     }];
 
     match gpt5_api
-        .create_minimal_response(models::GPT_5, ResponseInput::Messages(basic_messages))
+        .create_minimal_response(models::GPT_6_2_SOL, ResponseInput::Messages(basic_messages))
         .await
     {
         Ok(response) => {
@@ -64,7 +64,7 @@ async fn demo_fast_response(gpt5_api: &GPT5Api) {
 
     match gpt5_api
         .create_fast_response(
-            models::GPT_5,
+            models::GPT_6_2_SOL,
             ResponseInput::Messages(fast_messages),
             Verbosity::Low,
         )
@@ -107,7 +107,7 @@ async fn demo_reasoning_levels(gpt5_api: &GPT5Api) {
 
         match gpt5_api
             .create_reasoned_response(
-                models::GPT_5,
+                models::GPT_6_2_SOL,
                 ResponseInput::Messages(reasoning_messages.clone()),
                 effort,
                 Verbosity::Medium,
@@ -288,7 +288,7 @@ async fn execute_first_conversation_turn(
 > {
     let response = gpt5_api
         .create_reasoned_response(
-            models::GPT_5,
+            models::GPT_6_2_SOL,
             ResponseInput::Messages(messages),
             ReasoningEffort::High,
             Verbosity::Medium,
@@ -313,7 +313,7 @@ async fn execute_followup_conversation(gpt5_api: &GPT5Api, response_id: String) 
 
     match gpt5_api
         .continue_conversation(
-            models::GPT_5,
+            models::GPT_6_2_SOL,
             ResponseInput::Messages(followup_messages),
             response_id,
             ReasoningEffort::Medium,

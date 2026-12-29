@@ -2,6 +2,7 @@ use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::shared_utilities::EnumConverter;
 use crate::error::{OpenAIError, Result};
+use crate::models::gpt5::is_reasoning_model;
 use crate::models::responses::{
     Message, MessageRole, ResponseInput, ResponseRequest, ResponseResult,
 };
@@ -192,7 +193,13 @@ impl ResponsesApi {
             openai_request["temperature"] = json!(temp);
         }
         if let Some(max_tokens) = request.max_tokens {
-            openai_request["max_tokens"] = json!(max_tokens);
+            // Reasoning models reject the deprecated `max_tokens`.
+            let field = if is_reasoning_model(&request.model) {
+                "max_completion_tokens"
+            } else {
+                "max_tokens"
+            };
+            openai_request[field] = json!(max_tokens);
         }
         if let Some(top_p) = request.top_p {
             openai_request["top_p"] = json!(top_p);

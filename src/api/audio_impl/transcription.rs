@@ -21,17 +21,27 @@ impl AudioApi {
         RequestValidator::validate_required_string(&request.model, "model")?;
         RequestValidator::validate_temperature(request.temperature)?;
 
+        // `gpt-transcribe` takes a list of candidate languages and rejects `language`.
+        let (language, languages) = if request.model.starts_with(AudioModels::GPT_TRANSCRIBE) {
+            (None, request.language.as_ref())
+        } else {
+            (request.language.as_ref(), None)
+        };
+
         // Build form using shared utilities
-        let form = FormBuilder::build_transcription_form(
+        let mut form = FormBuilder::build_transcription_form(
             file_data,
             request.file.clone(),
             request.model.clone(),
-            request.language.as_ref(),
+            language,
             request.prompt.as_ref(),
             request.response_format.as_ref(),
             request.temperature,
             request.timestamp_granularities.as_ref(),
         )?;
+        if let Some(language) = languages {
+            form = form.text("languages[]", language.clone());
+        }
 
         // Send request using shared utilities
         let response = MultipartRequestExecutor::send_multipart_request(
@@ -65,7 +75,7 @@ impl AudioApi {
         self.create_transcription(request, file_data).await
     }
 
-    /// Quick transcription with minimal parameters
+    /// Quick transcription with minimal parameters, using `gpt-transcribe`
     pub async fn transcribe(
         &self,
         file_path: impl AsRef<Path>,
@@ -78,7 +88,7 @@ impl AudioApi {
             .unwrap_or("audio.mp3")
             .to_string();
 
-        let mut request = AudioTranscriptionRequest::new(file_name, AudioModels::WHISPER_1);
+        let mut request = AudioTranscriptionRequest::new(file_name, AudioModels::GPT_TRANSCRIBE);
 
         if let Some(lang) = language {
             request.language = Some(lang.to_string());
@@ -91,6 +101,8 @@ impl AudioApi {
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated)] // Also covers whisper-1, which still answers.
+
     use super::*;
     #[cfg(test)]
     use crate::models::audio::{TranscriptionBuilder, TranscriptionFormat};
@@ -150,5 +162,33 @@ mod tests {
         assert!(response.has_metadata());
         assert_eq!(response.word_count(), 2);
         assert_eq!(response.duration(), Some(2.5));
+    }
+
+    #[tokio::test]
+    async fn quick_transcription_uses_the_current_model_and_language_field() {
+        use httpmock::prelude::*;
+
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/v1/audio/transcriptions")
+                    .body_includes("gpt-transcribe")
+                    .body_includes("name=\"languages[]\"")
+                    .body_excludes("name=\"language\"");
+                then.status(200)
+                    .header("Content-Type", "application/json")
+                    .body(r#"{"text":"Hello","languages":[{"code":"en"}]}"#);
+            })
+            .await;
+
+        let directory = tempfile::tempdir().expect("directory");
+        let path = directory.path().join("clip.mp3");
+        std::fs::write(&path, b"audio").expect("file");
+        let api = AudioApi::new_with_base_url("test-key", &server.base_url()).expect("API");
+        let text = api.transcribe(&path, Some("en")).await.expect("text");
+
+        mock.assert_async().await;
+        assert_eq!(text, "Hello");
     }
 }

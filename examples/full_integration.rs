@@ -36,7 +36,7 @@ fn print_header() {
 /// Generate batch job for yara-x questions
 fn generate_batch_job() -> std::path::PathBuf {
     println!("Step 1: Generating batch job with yara-x questions...");
-    let generator = BatchJobGenerator::new(Some("gpt-5-nano".to_string()));
+    let generator = BatchJobGenerator::new(Some("gpt-6-luna".to_string()));
     let batch_file = std::path::Path::new("test_batch.jsonl");
     generator.generate_test_suite(batch_file, "basic").unwrap();
     println!("✓ Generated batch file: {}", batch_file.display());

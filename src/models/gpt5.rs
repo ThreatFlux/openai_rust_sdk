@@ -1,68 +1,104 @@
-//! GPT-5 model constants and configuration
+//! Model constants and reasoning configuration for the GPT-5 and GPT-6 families
 
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 
-/// GPT-5 model constants
+/// Model constants for the GPT-5 and GPT-6 families.
+///
+/// Constants marked deprecated name a model that OpenAI has shut down or has
+/// scheduled to shut down. Their notes give the date and the replacement that
+/// OpenAI recommends.
 pub mod models {
-    /// GPT-5.6 Sol - latest high-end reasoning model.
+    /// GPT-6.3 Astra - most capable model, for the most demanding work.
+    pub const GPT_6_3_ASTRA: &str = "gpt-6.3-astra";
+    /// GPT-6.2 Astra - previous Astra model.
+    pub const GPT_6_2_ASTRA: &str = "gpt-6.2-astra";
+    /// GPT-6 Astra - first Astra model.
+    pub const GPT_6_ASTRA: &str = "gpt-6-astra";
+    /// GPT-6.2 Sol - current model for complex work at a lower cost than Astra.
+    pub const GPT_6_2_SOL: &str = "gpt-6.2-sol";
+    /// GPT-6.1 Sol - previous Sol model.
+    pub const GPT_6_1_SOL: &str = "gpt-6.1-sol";
+    /// GPT-6 Sol - first Sol model of the GPT-6 family.
+    pub const GPT_6_SOL: &str = "gpt-6-sol";
+    /// GPT-6.1 Terra - current balanced model.
+    pub const GPT_6_1_TERRA: &str = "gpt-6.1-terra";
+    /// GPT-6 Luna - current efficient model for focused, high-volume work.
+    pub const GPT_6_LUNA: &str = "gpt-6-luna";
+
+    /// GPT-5.6 Sol - high-end GPT-5 family reasoning model.
     pub const GPT_5_6_SOL: &str = "gpt-5.6-sol";
-    /// GPT-5.6 Terra - latest balanced reasoning model.
+    /// GPT-5.6 Terra - balanced GPT-5 family reasoning model.
     pub const GPT_5_6_TERRA: &str = "gpt-5.6-terra";
-    /// GPT-5.6 Luna - latest efficient reasoning model.
+    /// GPT-5.6 Luna - efficient GPT-5 family reasoning model.
     pub const GPT_5_6_LUNA: &str = "gpt-5.6-luna";
-    /// GPT-5.4 - current general-purpose reasoning model.
+    /// GPT-5.5 - general-purpose reasoning model.
+    pub const GPT_5_5: &str = "gpt-5.5";
+    /// GPT-5.4 - general-purpose reasoning model.
     pub const GPT_5_4: &str = "gpt-5.4";
-    /// GPT-5.4 Mini - current compact reasoning model.
+    /// GPT-5.4 Mini - compact reasoning model.
     pub const GPT_5_4_MINI: &str = "gpt-5.4-mini";
-    /// GPT-5.4 Nano - current high-throughput reasoning model.
+    /// GPT-5.4 Nano - high-throughput reasoning model.
+    #[deprecated(since = "4.0.0", note = "shuts down on 2027-04-01; use GPT_6_LUNA")]
     pub const GPT_5_4_NANO: &str = "gpt-5.4-nano";
-    /// GPT-5.3 Chat Latest - current chat-optimized model.
+    /// GPT-5.3 Chat Latest - chat-optimized model.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-08-10; use GPT_5_6_SOL")]
     pub const GPT_5_3_CHAT_LATEST: &str = "gpt-5.3-chat-latest";
 
-    /// GPT-5 models - Latest reasoning models
+    /// GPT-5.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-12-11; use GPT_6_2_SOL")]
     pub const GPT_5: &str = "gpt-5";
-    /// GPT-5 Mini - Smaller, faster version of GPT-5
+    /// GPT-5 Mini.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-12-11; use GPT_6_1_TERRA")]
     pub const GPT_5_MINI: &str = "gpt-5-mini";
-    /// GPT-5 Nano - Smallest, fastest version of GPT-5
+    /// GPT-5 Nano.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-12-11; use GPT_6_LUNA")]
     pub const GPT_5_NANO: &str = "gpt-5-nano";
-    /// GPT-5 Chat Latest - Latest chat-optimized GPT-5 model
+    /// GPT-5 Chat Latest.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-07-23; use GPT_5_6_SOL")]
     pub const GPT_5_CHAT_LATEST: &str = "gpt-5-chat-latest";
-
-    /// Model snapshots with dates
+    /// GPT-5 snapshot from 2025-08-07.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-12-11; use GPT_6_2_SOL")]
     pub const GPT_5_2025_08_07: &str = "gpt-5-2025-08-07";
-    /// GPT-5 snapshot from 2025-01-01 (deprecated; retained for compatibility).
-    #[deprecated(since = "1.6.0", note = "use GPT_5_2025_08_07")]
+    /// GPT-5 snapshot from 2025-01-01 (never released; retained for compatibility).
+    #[deprecated(since = "1.6.0", note = "use GPT_6_2_SOL")]
     pub const GPT_5_2025_01_01: &str = "gpt-5-2025-01-01";
     /// GPT-5 Mini snapshot from 2025-08-07.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-12-11; use GPT_6_1_TERRA")]
     pub const GPT_5_MINI_2025_08_07: &str = "gpt-5-mini-2025-08-07";
-    /// GPT-5 Mini snapshot from 2025-01-01 (deprecated; retained for compatibility).
-    #[deprecated(since = "1.6.0", note = "use GPT_5_MINI_2025_08_07")]
+    /// GPT-5 Mini snapshot from 2025-01-01 (never released; retained for compatibility).
+    #[deprecated(since = "1.6.0", note = "use GPT_6_1_TERRA")]
     pub const GPT_5_MINI_2025_01_01: &str = "gpt-5-mini-2025-01-01";
     /// GPT-5 Nano snapshot from 2025-08-07.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-12-11; use GPT_6_LUNA")]
     pub const GPT_5_NANO_2025_08_07: &str = "gpt-5-nano-2025-08-07";
-    /// GPT-5 Nano snapshot from 2025-01-01 (deprecated; retained for compatibility).
-    #[deprecated(since = "1.6.0", note = "use GPT_5_NANO_2025_08_07")]
+    /// GPT-5 Nano snapshot from 2025-01-01 (never released; retained for compatibility).
+    #[deprecated(since = "1.6.0", note = "use GPT_6_LUNA")]
     pub const GPT_5_NANO_2025_01_01: &str = "gpt-5-nano-2025-01-01";
 
-    /// GPT-4.1 models
+    /// GPT-4.1.
+    #[deprecated(since = "4.0.0", note = "shuts down on 2027-01-14; use GPT_6_LUNA")]
     pub const GPT_4_1: &str = "gpt-4.1";
-    /// GPT-4.1 Mini - Smaller version of GPT-4.1
+    /// GPT-4.1 Mini.
+    #[deprecated(since = "4.0.0", note = "shuts down on 2027-01-14; use GPT_6_LUNA")]
     pub const GPT_4_1_MINI: &str = "gpt-4.1-mini";
-    /// GPT-4.1 Nano - Smallest version of GPT-4.1
+    /// GPT-4.1 Nano.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-10-23; use GPT_5_6_LUNA")]
     pub const GPT_4_1_NANO: &str = "gpt-4.1-nano";
-
-    /// GPT-4 models
+    /// GPT-4.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-10-23; use GPT_5_6_SOL")]
     pub const GPT_4: &str = "gpt-4";
-    /// GPT-4 Turbo - Previous generation turbo model
+    /// GPT-4 Turbo.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-10-23; use GPT_5_6_SOL")]
     pub const GPT_4_TURBO: &str = "gpt-4-turbo";
-
-    /// GPT-3.5 models
+    /// GPT-3.5 Turbo.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-10-23; use GPT_5_6_TERRA")]
     pub const GPT_3_5_TURBO: &str = "gpt-3.5-turbo";
-
-    /// O-series reasoning models (legacy)
+    /// o3 reasoning model.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-12-11; use GPT_6_2_SOL")]
     pub const O3: &str = "o3";
-    /// O4 Mini - Legacy reasoning model
+    /// o4-mini reasoning model.
+    #[deprecated(since = "4.0.0", note = "shut down on 2026-10-23; use GPT_5_6_TERRA")]
     pub const O4_MINI: &str = "o4-mini";
 }
 
@@ -298,45 +334,81 @@ pub struct GPT5ModelSelector;
 impl GPT5ModelSelector {
     /// Select the best model for complex reasoning tasks
     #[must_use]
-    pub fn for_complex_reasoning() -> &'static str {
-        models::GPT_5_6_SOL
+    pub const fn for_complex_reasoning() -> &'static str {
+        models::GPT_6_2_SOL
     }
 
     /// Select the best model for cost-optimized reasoning
     #[must_use]
-    pub fn for_cost_optimized() -> &'static str {
-        models::GPT_5_4_MINI
+    pub const fn for_cost_optimized() -> &'static str {
+        models::GPT_6_1_TERRA
     }
 
     /// Select the best model for high-throughput tasks
     #[must_use]
-    pub fn for_high_throughput() -> &'static str {
-        models::GPT_5_4_NANO
+    pub const fn for_high_throughput() -> &'static str {
+        models::GPT_6_LUNA
     }
 
     /// Select the best model for coding tasks
     #[must_use]
-    pub fn for_coding() -> &'static str {
-        models::GPT_5_4
+    pub const fn for_coding() -> &'static str {
+        models::GPT_6_2_SOL
     }
 
     /// Select the best model for chat applications
     #[must_use]
-    pub fn for_chat() -> &'static str {
-        models::GPT_5_3_CHAT_LATEST
+    pub const fn for_chat() -> &'static str {
+        models::GPT_5_6_SOL
     }
 
-    /// Get migration recommendation from an older model
+    /// Get the replacement that OpenAI recommends for an older model.
+    ///
+    /// Dated snapshots such as `gpt-4.1-2025-04-14` map like their base model.
+    /// A model that is not on OpenAI's deprecation list maps to GPT-6.2 Sol.
     #[must_use]
     pub fn migration_from(old_model: &str) -> &'static str {
-        match old_model {
-            "o3" => models::GPT_5,
-            "gpt-4.1" | "gpt-4" | "gpt-4-turbo" => models::GPT_5,
-            "o4-mini" | "gpt-4.1-mini" => models::GPT_5_MINI,
-            "gpt-4.1-nano" | "gpt-3.5-turbo" => models::GPT_5_NANO,
-            _ => models::GPT_5,
-        }
+        // Longer prefixes come first, so `gpt-4.1-nano` never matches `gpt-4.1`.
+        const REPLACEMENTS: &[(&str, &str)] = &[
+            ("gpt-5.4-nano", models::GPT_6_LUNA),
+            ("gpt-5.3-chat", models::GPT_5_6_SOL),
+            ("gpt-5.2-chat", models::GPT_5_6_SOL),
+            ("gpt-5.1-codex-mini", models::GPT_5_6_TERRA),
+            ("gpt-5-chat", models::GPT_5_6_SOL),
+            ("gpt-5-codex", models::GPT_5_6_SOL),
+            ("gpt-5-mini", models::GPT_6_1_TERRA),
+            ("gpt-5-nano", models::GPT_6_LUNA),
+            ("gpt-4.1-nano", models::GPT_5_6_LUNA),
+            ("gpt-4.1", models::GPT_6_LUNA),
+            ("gpt-4o-2024-05-13", models::GPT_5_6_SOL),
+            ("gpt-4o", models::GPT_6_LUNA),
+            ("gpt-4", models::GPT_5_6_SOL),
+            ("gpt-3.5", models::GPT_5_6_TERRA),
+            ("o4-mini", models::GPT_5_6_TERRA),
+            ("o3-mini", models::GPT_5_6_SOL),
+            ("o1", models::GPT_5_6_SOL),
+        ];
+        REPLACEMENTS
+            .iter()
+            .find(|(prefix, _)| old_model.starts_with(prefix))
+            .map_or(models::GPT_6_2_SOL, |(_, replacement)| replacement)
     }
+}
+
+/// Whether a model name belongs to the GPT-6 family.
+pub(crate) fn is_gpt6_model(model: &str) -> bool {
+    model.trim_start().starts_with("gpt-6")
+}
+
+/// Whether a model reasons before it answers, so that Chat Completions rejects
+/// `max_tokens` and sampling controls for it.
+pub(crate) fn is_reasoning_model(model: &str) -> bool {
+    let model = model.trim_start();
+    is_gpt6_model(model)
+        || model.starts_with("gpt-5")
+        || ["o1", "o3", "o4"]
+            .iter()
+            .any(|prefix| model.starts_with(prefix))
 }
 
 #[cfg(test)]
@@ -369,20 +441,56 @@ mod tests {
     }
 
     #[test]
-    fn current_model_selector_prefers_latest_models() {
-        assert_eq!(
-            GPT5ModelSelector::for_complex_reasoning(),
-            models::GPT_5_6_SOL
-        );
-        assert_eq!(
-            GPT5ModelSelector::for_cost_optimized(),
-            models::GPT_5_4_MINI
-        );
-        assert_eq!(
-            GPT5ModelSelector::for_high_throughput(),
-            models::GPT_5_4_NANO
-        );
-        assert_eq!(GPT5ModelSelector::for_coding(), models::GPT_5_4);
-        assert_eq!(GPT5ModelSelector::for_chat(), models::GPT_5_3_CHAT_LATEST);
+    fn model_selector_returns_available_models() {
+        assert_eq!(GPT5ModelSelector::for_complex_reasoning(), "gpt-6.2-sol");
+        assert_eq!(GPT5ModelSelector::for_cost_optimized(), "gpt-6.1-terra");
+        assert_eq!(GPT5ModelSelector::for_high_throughput(), "gpt-6-luna");
+        assert_eq!(GPT5ModelSelector::for_coding(), "gpt-6.2-sol");
+        assert_eq!(GPT5ModelSelector::for_chat(), "gpt-5.6-sol");
+    }
+
+    #[test]
+    fn migration_follows_the_published_replacements() {
+        for (old, new) in [
+            ("gpt-5", "gpt-6.2-sol"),
+            ("gpt-5-2025-08-07", "gpt-6.2-sol"),
+            ("gpt-5-mini", "gpt-6.1-terra"),
+            ("gpt-5-nano-2025-08-07", "gpt-6-luna"),
+            ("gpt-5.3-chat-latest", "gpt-5.6-sol"),
+            ("gpt-5.4-nano", "gpt-6-luna"),
+            ("gpt-4.1", "gpt-6-luna"),
+            ("gpt-4.1-mini-2025-04-14", "gpt-6-luna"),
+            ("gpt-4.1-nano", "gpt-5.6-luna"),
+            ("gpt-4o-mini", "gpt-6-luna"),
+            ("gpt-4-turbo", "gpt-5.6-sol"),
+            ("gpt-3.5-turbo", "gpt-5.6-terra"),
+            ("o3", "gpt-6.2-sol"),
+            ("o3-mini", "gpt-5.6-sol"),
+            ("o4-mini", "gpt-5.6-terra"),
+            ("something-else", "gpt-6.2-sol"),
+        ] {
+            assert_eq!(GPT5ModelSelector::migration_from(old), new, "{old}");
+        }
+    }
+
+    #[test]
+    fn reasoning_models_are_recognized() {
+        for model in [
+            "gpt-6-luna",
+            "gpt-6.3-astra",
+            "gpt-5.6-sol",
+            "o3",
+            "o4-mini",
+        ] {
+            assert!(is_reasoning_model(model), "{model}");
+        }
+        for model in [
+            "gpt-4o-mini",
+            "gpt-4.1",
+            "gpt-3.5-turbo",
+            "omni-moderation-latest",
+        ] {
+            assert!(!is_reasoning_model(model), "{model}");
+        }
     }
 }

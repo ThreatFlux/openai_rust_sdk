@@ -1,6 +1,11 @@
 //! # Audio Translation
 //!
 //! This module provides audio translation functionality for the Audio API.
+//!
+//! The endpoint shuts down on 2027-02-26. OpenAI replaces it with
+//! `/v1/realtime/translations`.
+
+#![allow(deprecated)]
 
 use super::types::{
     ApiClientConstructors, AudioModels, AudioResponseHandler, AudioTranslationRequest,
@@ -11,6 +16,10 @@ use crate::api::audio::AudioApi;
 
 impl AudioApi {
     /// Translate audio to English text
+    #[deprecated(
+        since = "4.0.0",
+        note = "/v1/audio/translations shuts down on 2027-02-26; use Realtime translation"
+    )]
     pub async fn create_translation(
         &self,
         request: &AudioTranslationRequest,
@@ -49,6 +58,10 @@ impl AudioApi {
     }
 
     /// Translate audio from file path
+    #[deprecated(
+        since = "4.0.0",
+        note = "/v1/audio/translations shuts down on 2027-02-26; use Realtime translation"
+    )]
     pub async fn translate_file(
         &self,
         file_path: impl AsRef<Path>,
@@ -60,6 +73,10 @@ impl AudioApi {
     }
 
     /// Quick translation with minimal parameters
+    #[deprecated(
+        since = "4.0.0",
+        note = "/v1/audio/translations shuts down on 2027-02-26; use Realtime translation"
+    )]
     pub async fn translate(&self, file_path: impl AsRef<Path>) -> Result<String> {
         let file_name = file_path
             .as_ref()

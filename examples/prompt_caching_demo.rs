@@ -146,14 +146,13 @@ async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error
         let start = Instant::now();
 
         let request = ResponseRequest::new_messages(
-            "gpt-4o-mini",
+            "gpt-6-luna",
             vec![
                 Message::developer(SYSTEM_PROMPT),
                 Message::user("What are the key principles of effective data visualization?"),
             ],
         )
-        .with_max_tokens(200)
-        .with_temperature(0.7);
+        .with_max_tokens(1000);
 
         let response = api.create_response(&request).await?;
         let elapsed = start.elapsed();
@@ -214,7 +213,7 @@ async fn demo_cache_key_routing(api: &ResponsesApi) -> Result<(), Box<dyn std::e
         let start = Instant::now();
 
         let request = ResponseRequest::new_messages(
-            "gpt-4o-mini",
+            "gpt-6-luna",
             vec![
                 Message::developer(SYSTEM_PROMPT),
                 Message::developer(EXAMPLES),
@@ -311,7 +310,7 @@ async fn test_poorly_structured_prompts(
 
 fn create_well_structured_request(query: &str) -> ResponseRequest {
     ResponseRequest::new_messages(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         vec![
             Message::developer(SYSTEM_PROMPT),
             Message::developer(EXAMPLES),
@@ -324,7 +323,7 @@ fn create_well_structured_request(query: &str) -> ResponseRequest {
 
 fn create_poorly_structured_request(timestamp: &str, query: &str) -> ResponseRequest {
     ResponseRequest::new_messages(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         vec![
             Message::developer(&SYSTEM_PROMPT[..512]),
             Message::user(format!("Current timestamp: 2024-03-20 {}", timestamp)),
@@ -342,7 +341,7 @@ async fn demo_cache_persistence(api: &ResponsesApi) -> Result<(), Box<dyn std::e
     println!("Testing cache persistence over time...\n");
 
     let persistence_request = ResponseRequest::new_messages(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         vec![
             Message::developer(SYSTEM_PROMPT),
             Message::user("Explain the concept of cache persistence"),
@@ -401,7 +400,7 @@ async fn demo_conversation_caching(api: &ResponsesApi) -> Result<(), Box<dyn std
 
     // First turn
     let start = Instant::now();
-    let request = ResponseRequest::new_messages("gpt-4o-mini", conversation.clone())
+    let request = ResponseRequest::new_messages("gpt-6-luna", conversation.clone())
         .with_max_tokens(150)
         .with_prompt_cache_key("conversation-ml");
 
@@ -418,7 +417,7 @@ async fn demo_conversation_caching(api: &ResponsesApi) -> Result<(), Box<dyn std
 
     // Second turn (should benefit from caching)
     let start = Instant::now();
-    let request = ResponseRequest::new_messages("gpt-4o-mini", conversation.clone())
+    let request = ResponseRequest::new_messages("gpt-6-luna", conversation.clone())
         .with_max_tokens(150)
         .with_prompt_cache_key("conversation-ml");
 
@@ -438,7 +437,7 @@ async fn demo_conversation_caching(api: &ResponsesApi) -> Result<(), Box<dyn std
 
     // Third turn
     let start = Instant::now();
-    let request = ResponseRequest::new_messages("gpt-4o-mini", conversation.clone())
+    let request = ResponseRequest::new_messages("gpt-6-luna", conversation.clone())
         .with_max_tokens(150)
         .with_prompt_cache_key("conversation-ml");
 

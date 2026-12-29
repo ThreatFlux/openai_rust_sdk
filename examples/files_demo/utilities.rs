@@ -11,9 +11,9 @@ pub const SAMPLE_FINE_TUNE_DATA: &str = r#"{"messages": [{"role": "system", "con
 {"messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "What is deep learning?"}, {"role": "assistant", "content": "Deep learning is a subset of machine learning that uses artificial neural networks with multiple layers (deep networks) to model and understand complex patterns in data."}], "tools": []}"#;
 
 /// Sample batch processing data
-pub const SAMPLE_BATCH_DATA: &str = r#"{"custom_id": "request-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-3.5-turbo", "messages": [{"role": "user", "content": "Hello, world!"}], "max_tokens": 50}}
-{"custom_id": "request-2", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-3.5-turbo", "messages": [{"role": "user", "content": "What is AI?"}], "max_tokens": 100}}
-{"custom_id": "request-3", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-3.5-turbo", "messages": [{"role": "user", "content": "Explain quantum computing."}], "max_tokens": 150}}"#;
+pub const SAMPLE_BATCH_DATA: &str = r#"{"custom_id": "request-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "Hello, world!"}], "max_tokens": 50}}
+{"custom_id": "request-2", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "What is AI?"}], "max_tokens": 100}}
+{"custom_id": "request-3", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "Explain quantum computing."}], "max_tokens": 150}}"#;
 
 /// Sample document for assistants
 pub const SAMPLE_DOCUMENT: &str = r"# OpenAI API Documentation

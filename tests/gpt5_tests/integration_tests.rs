@@ -12,7 +12,7 @@ fn test_complete_gpt5_request_workflow() {
     let tools = vec![create_test_function_tool()];
 
     let request = GPT5RequestBuilder::new()
-        .gpt5()
+        .gpt6_sol()
         .input("Solve this complex problem step by step")
         .instructions("You are an expert problem solver")
         .previous_response("resp_previous")
@@ -28,7 +28,7 @@ fn test_complete_gpt5_request_workflow() {
     let req = request.unwrap();
 
     // Verify all components are set correctly
-    assert_eq!(req.model, models::GPT_5);
+    assert_eq!(req.model, models::GPT_6_2_SOL);
     assert!(req.instructions.is_some());
     assert!(req.previous_response_id.is_some());
     assert!(req.reasoning.is_some());
@@ -47,7 +47,7 @@ fn test_minimal_gpt5_request() {
     let req = request.unwrap();
 
     // Verify minimal setup
-    assert_eq!(req.model, models::GPT_5);
+    assert_eq!(req.model, models::GPT_6_2_SOL);
     assert!(req.instructions.is_none());
     assert!(req.reasoning.is_none());
     assert!(req.text.is_none());
@@ -58,9 +58,12 @@ fn test_minimal_gpt5_request() {
 #[test]
 fn test_different_model_variants() {
     let models_to_test = vec![
-        (GPT5RequestBuilder::new().gpt5(), models::GPT_5),
-        (GPT5RequestBuilder::new().gpt5_mini(), models::GPT_5_MINI),
-        (GPT5RequestBuilder::new().gpt5_nano(), models::GPT_5_NANO),
+        (GPT5RequestBuilder::new().gpt6_sol(), models::GPT_6_2_SOL),
+        (
+            GPT5RequestBuilder::new().gpt6_terra(),
+            models::GPT_6_1_TERRA,
+        ),
+        (GPT5RequestBuilder::new().gpt6_luna(), models::GPT_6_LUNA),
     ];
 
     for (builder, expected_model) in models_to_test {

@@ -38,7 +38,7 @@ pub async fn demo_retrieve_specific_model(
     println!("\n🔍 Example 2: Retrieve Specific Model Details");
     println!("─────────────────────────────────────────────");
 
-    let model_id = "gpt-4";
+    let model_id = "gpt-6-luna";
     match api.retrieve_model(model_id).await {
         Ok(model) => {
             print_model_details(&model);

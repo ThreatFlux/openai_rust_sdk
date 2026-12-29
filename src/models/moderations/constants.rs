@@ -36,10 +36,18 @@ pub const SCORE_MAPPINGS: &[(&str, ScoreGetter)] = &[
 pub struct ModerationModels;
 
 impl ModerationModels {
-    /// Stable moderation model (recommended for production)
+    /// Current moderation model, for text and images. The API default.
+    pub const OMNI_LATEST: &'static str = "omni-moderation-latest";
+
+    /// Dated snapshot of the current moderation model.
+    pub const OMNI_2024_09_26: &'static str = "omni-moderation-2024-09-26";
+
+    /// Stable text-only moderation model
+    #[deprecated(since = "4.0.0", note = "shut down on 2025-10-27; use OMNI_LATEST")]
     pub const STABLE: &'static str = "text-moderation-stable";
 
-    /// Latest moderation model (may change over time)
+    /// Latest text-only moderation model
+    #[deprecated(since = "4.0.0", note = "shut down on 2025-10-27; use OMNI_LATEST")]
     pub const LATEST: &'static str = "text-moderation-latest";
 }
 

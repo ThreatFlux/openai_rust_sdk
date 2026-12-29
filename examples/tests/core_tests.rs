@@ -25,16 +25,12 @@ pub async fn run_core_api_tests(api_key: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn run_assistant_related_tests(api_key: &str) -> Result<()> {
-    crate::tests::assistants_tests::run_assistants_api_test(api_key).await?;
-    crate::tests::threads_tests::run_threads_api_test(api_key).await?;
-    crate::tests::runs_tests::run_runs_api_test(api_key).await?;
+pub async fn run_vector_store_tests(api_key: &str) -> Result<()> {
     crate::tests::vector_stores_tests::run_vector_stores_api_test(api_key).await?;
     Ok(())
 }
 
 pub async fn run_specialized_api_tests(api_key: &str) -> Result<()> {
-    crate::tests::fine_tuning_tests::run_fine_tuning_api_test(api_key).await?;
     crate::tests::audio_tests::run_audio_api_test(api_key).await?;
     Ok(())
 }

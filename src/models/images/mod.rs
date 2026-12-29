@@ -1,7 +1,7 @@
 //! # Images Models
 //!
 //! Data structures for the OpenAI Images API including image generation,
-//! editing, and variation endpoints using DALL-E models.
+//! editing, and the retired variation endpoint.
 
 /// Builder patterns for creating image requests
 pub mod builders;
@@ -32,6 +32,8 @@ pub use validation::validate_request;
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated)] // Covers the retired DALL-E constants too.
+
     use super::*;
     use crate::models::common_builder::Builder;
 

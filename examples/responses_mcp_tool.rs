@@ -88,7 +88,7 @@ async fn main() -> anyhow::Result<()> {
         "Using the docs MCP server, find the `make watch-run` workflow and summarize the steps.",
     );
 
-    let request = CreateResponseRequest::new_messages("gpt-5-chat-latest", vec![developer, user])
+    let request = CreateResponseRequest::new_messages("gpt-5.6-sol", vec![developer, user])
         .with_enhanced_tools(vec![mcp_tool])
         .with_enhanced_tool_choice(EnhancedToolChoice::Auto)
         .with_parallel_tool_calls(false)

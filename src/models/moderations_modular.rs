@@ -93,7 +93,10 @@ mod tests {
             .stable_model()
             .build();
 
-        assert_eq!(req.model, Some(ModerationModels::STABLE.to_string()));
+        assert_eq!(
+            req.model,
+            Some(ModerationModels::OMNI_2024_09_26.to_string())
+        );
     }
 
     #[test]

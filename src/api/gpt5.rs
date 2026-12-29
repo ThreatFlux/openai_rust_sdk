@@ -1,29 +1,56 @@
-//! GPT-5 specific API features and functionality
+//! Convenience client for the GPT-5 and GPT-6 model families.
+//!
+//! Every call goes to `POST /v1/responses`, so reasoning effort, verbosity,
+//! tools, tool choice and `previous_response_id` all reach the API.
 
 #![allow(clippy::missing_docs_in_private_items)]
 
 use crate::{
-    api::{common::ApiClientConstructors, responses::ResponsesApi},
+    api::{common::ApiClientConstructors, responses_v2::ResponsesApiV2},
     error::{OpenAIError, Result},
     models::{
         functions::{Tool, ToolChoice},
-        gpt5::{ReasoningConfig, ReasoningEffort, TextConfig, Verbosity, models},
+        gpt5::{ReasoningConfig, ReasoningEffort, TextConfig, Verbosity, is_gpt6_model, models},
         responses::{ResponseInput, ResponseRequest, ResponseResult},
+        responses_v2::{from_legacy_request, to_legacy_response},
     },
 };
 
-/// GPT-5 specific API client with advanced features
+/// Convenience client for GPT-5 and GPT-6 models, backed by the Responses API
 pub struct GPT5Api {
-    /// Underlying responses API
-    responses_api: ResponsesApi,
+    /// Underlying Responses API client
+    responses_api: ResponsesApiV2,
 }
 
 impl GPT5Api {
     /// Create a new GPT-5 API client
     pub fn new(api_key: String) -> Result<Self> {
         Ok(Self {
-            responses_api: ResponsesApi::new(api_key)?,
+            responses_api: ResponsesApiV2::new(api_key)?,
         })
+    }
+
+    /// Create a new client with a custom base URL
+    pub fn new_with_base_url(api_key: String, base_url: String) -> Result<Self> {
+        Ok(Self {
+            responses_api: ResponsesApiV2::new_with_base_url(api_key, base_url)?,
+        })
+    }
+
+    /// Send a request built with [`GPT5RequestBuilder`], or by hand.
+    ///
+    /// The GPT-6 family does not accept `minimal` reasoning effort. OpenAI's
+    /// migration guide replaces it with `low`, and so does this method.
+    pub async fn create_response(&self, request: &ResponseRequest) -> Result<ResponseResult> {
+        let mut modern = from_legacy_request(request);
+        if is_gpt6_model(&modern.model)
+            && let Some(reasoning) = modern.reasoning.as_mut()
+            && reasoning.effort == Some(ReasoningEffort::Minimal)
+        {
+            reasoning.effort = Some(ReasoningEffort::Low);
+        }
+        let response = self.responses_api.create_response(&modern).await?;
+        Ok(to_legacy_response(&response))
     }
 
     /// Create a response with minimal reasoning for fastest time-to-first-token
@@ -40,7 +67,7 @@ impl GPT5Api {
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
     /// Create a response with low latency settings
@@ -58,7 +85,7 @@ impl GPT5Api {
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
     /// Create a response with configurable reasoning effort
@@ -77,7 +104,7 @@ impl GPT5Api {
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
     /// Create a response for complex reasoning tasks
@@ -87,7 +114,7 @@ impl GPT5Api {
         instructions: Option<String>,
     ) -> Result<ResponseResult> {
         let request = ResponseRequest {
-            model: models::GPT_5.to_string(),
+            model: models::GPT_6_2_SOL.to_string(),
             input: input.into(),
             instructions,
             reasoning: Some(ReasoningConfig::high()),
@@ -95,7 +122,7 @@ impl GPT5Api {
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
     /// Create a response for coding tasks with optimal settings
@@ -105,7 +132,7 @@ impl GPT5Api {
         verbosity: Verbosity,
     ) -> Result<ResponseResult> {
         let request = ResponseRequest {
-            model: models::GPT_5.to_string(),
+            model: models::GPT_6_2_SOL.to_string(),
             input: input.into(),
             reasoning: Some(ReasoningConfig::medium()),
             text: Some(TextConfig::new(verbosity)),
@@ -113,7 +140,7 @@ impl GPT5Api {
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
     /// Create a response for frontend development
@@ -122,7 +149,7 @@ impl GPT5Api {
         input: impl Into<ResponseInput>,
     ) -> Result<ResponseResult> {
         let request = ResponseRequest {
-            model: models::GPT_5.to_string(),
+            model: models::GPT_6_2_SOL.to_string(),
             input: input.into(),
             reasoning: Some(ReasoningConfig::medium()),
             text: Some(TextConfig::medium()),
@@ -130,7 +157,7 @@ impl GPT5Api {
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
     /// Continue a conversation using previous response ID for `CoT`
@@ -149,7 +176,7 @@ impl GPT5Api {
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
     /// Create a response with tools and minimal reasoning
@@ -170,43 +197,42 @@ impl GPT5Api {
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
-    /// Create a cost-optimized response using GPT-5-mini
+    /// Create a cost-optimized response using GPT-6.1 Terra
     pub async fn create_cost_optimized_response(
         &self,
         input: impl Into<ResponseInput>,
     ) -> Result<ResponseResult> {
         let request = ResponseRequest {
-            model: models::GPT_5_MINI.to_string(),
+            model: models::GPT_6_1_TERRA.to_string(),
             input: input.into(),
             reasoning: Some(ReasoningConfig::low()),
             text: Some(TextConfig::medium()),
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
-    /// Create a high-throughput response using GPT-5-nano
+    /// Create a high-throughput response using GPT-6 Luna
     pub async fn create_high_throughput_response(
         &self,
         input: impl Into<ResponseInput>,
     ) -> Result<ResponseResult> {
         let request = ResponseRequest {
-            model: models::GPT_5_NANO.to_string(),
+            model: models::GPT_6_LUNA.to_string(),
             input: input.into(),
             reasoning: Some(ReasoningConfig::minimal()),
             text: Some(TextConfig::low()),
             ..Default::default()
         };
 
-        self.responses_api.create_response(&request).await
+        self.create_response(&request).await
     }
 
-    // Note: Streaming support will be added in a future update
-    // For now, use the standard create_* methods with async/await
+    // For streaming, use `ResponsesApiV2::stream_response`.
 }
 
 /// Builder for GPT-5 requests with fluent API
@@ -235,7 +261,7 @@ impl GPT5RequestBuilder {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            model: models::GPT_5.to_string(),
+            model: models::GPT_6_2_SOL.to_string(),
             input: None,
             instructions: None,
             previous_response_id: None,
@@ -255,8 +281,34 @@ impl GPT5RequestBuilder {
         self
     }
 
-    /// Use GPT-5 (default)
+    /// Use GPT-6.2 Sol (default)
     #[must_use]
+    pub fn gpt6_sol(self) -> Self {
+        self.model(models::GPT_6_2_SOL)
+    }
+
+    /// Use GPT-6.1 Terra
+    #[must_use]
+    pub fn gpt6_terra(self) -> Self {
+        self.model(models::GPT_6_1_TERRA)
+    }
+
+    /// Use GPT-6 Luna
+    #[must_use]
+    pub fn gpt6_luna(self) -> Self {
+        self.model(models::GPT_6_LUNA)
+    }
+
+    /// Use GPT-6.3 Astra
+    #[must_use]
+    pub fn gpt6_astra(self) -> Self {
+        self.model(models::GPT_6_3_ASTRA)
+    }
+
+    /// Use GPT-5
+    #[must_use]
+    #[deprecated(since = "4.0.0", note = "gpt-5 shut down on 2026-12-11; use gpt6_sol")]
+    #[allow(deprecated)]
     pub fn gpt5(mut self) -> Self {
         self.model = models::GPT_5.to_string();
         self
@@ -264,6 +316,11 @@ impl GPT5RequestBuilder {
 
     /// Use GPT-5-mini
     #[must_use]
+    #[deprecated(
+        since = "4.0.0",
+        note = "gpt-5-mini shut down on 2026-12-11; use gpt6_terra"
+    )]
+    #[allow(deprecated)]
     pub fn gpt5_mini(mut self) -> Self {
         self.model = models::GPT_5_MINI.to_string();
         self
@@ -271,6 +328,11 @@ impl GPT5RequestBuilder {
 
     /// Use GPT-5-nano
     #[must_use]
+    #[deprecated(
+        since = "4.0.0",
+        note = "gpt-5-nano shut down on 2026-12-11; use gpt6_luna"
+    )]
+    #[allow(deprecated)]
     pub fn gpt5_nano(mut self) -> Self {
         self.model = models::GPT_5_NANO.to_string();
         self
@@ -405,5 +467,105 @@ impl GPT5RequestBuilder {
             max_tokens: self.max_tokens,
             ..Default::default()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::functions::FunctionTool;
+    use httpmock::prelude::*;
+    use serde_json::{Value, json};
+
+    /// A completed response in the documented shape.
+    fn reply(output: &Value) -> Value {
+        json!({
+            "id": "resp_1", "object": "response", "created_at": 1, "status": "completed",
+            "model": "gpt-6.2-sol", "output": output,
+            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+        })
+    }
+
+    fn client(server: &MockServer) -> GPT5Api {
+        GPT5Api::new_with_base_url("test-key".into(), server.base_url()).expect("client")
+    }
+
+    #[tokio::test]
+    async fn tool_calls_send_tools_reasoning_and_verbosity() {
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path("/v1/responses").json_body(json!({
+                    "model": "gpt-6.2-sol",
+                    "input": "Weather in Paris?",
+                    "reasoning": {"effort": "low"},
+                    "text": {"verbosity": "low"},
+                    "tool_choice": "auto",
+                    "tools": [{
+                        "type": "function", "name": "get_weather", "description": "Weather",
+                        "parameters": {"type": "object"}
+                    }]
+                }));
+                then.status(200).json_body(reply(&json!([{
+                    "type": "function_call", "id": "fc_1", "call_id": "call_1",
+                    "name": "get_weather", "arguments": "{\"city\":\"Paris\"}",
+                    "status": "completed"
+                }])));
+            })
+            .await;
+
+        let tool = Tool::function(FunctionTool {
+            name: "get_weather".into(),
+            description: "Weather".into(),
+            parameters: json!({"type": "object"}),
+            strict: None,
+        });
+        let result = client(&server)
+            .create_tool_response(
+                models::GPT_6_2_SOL,
+                "Weather in Paris?",
+                vec![tool],
+                Some(ToolChoice::Auto),
+            )
+            .await
+            .expect("response");
+
+        mock.assert_async().await;
+        let calls = result.choices[0].message.function_calls.as_ref().unwrap();
+        assert_eq!(calls[0].call_id, "call_1");
+        assert_eq!(calls[0].name, "get_weather");
+    }
+
+    #[tokio::test]
+    async fn continued_conversations_send_the_previous_response_id() {
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path("/v1/responses").json_body(json!({
+                    "model": "gpt-6-luna",
+                    "input": "And now?",
+                    "previous_response_id": "resp_0",
+                    "reasoning": {"effort": "high"}
+                }));
+                then.status(200).json_body(reply(&json!([{
+                    "type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+                    "content": [{"type": "output_text", "text": "Done", "annotations": []}]
+                }])));
+            })
+            .await;
+
+        let result = client(&server)
+            .continue_conversation(
+                models::GPT_6_LUNA,
+                "And now?",
+                "resp_0".into(),
+                ReasoningEffort::High,
+            )
+            .await
+            .expect("response");
+
+        mock.assert_async().await;
+        assert_eq!(result.id.as_deref(), Some("resp_1"));
+        assert_eq!(result.choices[0].message.content.as_deref(), Some("Done"));
     }
 }

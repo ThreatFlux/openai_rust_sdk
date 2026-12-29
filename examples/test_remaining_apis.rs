@@ -2,8 +2,7 @@
 //! Test remaining untested APIs
 
 use openai_rust_sdk::api::{
-    assistants::AssistantsApi, audio::AudioApi, common::ApiClientConstructors, files::FilesApi,
-    fine_tuning::FineTuningApi, threads::ThreadsApi, vector_stores::VectorStoresApi,
+    audio::AudioApi, common::ApiClientConstructors, files::FilesApi, vector_stores::VectorStoresApi,
 };
 use std::env;
 
@@ -15,44 +14,6 @@ async fn test_files_api(api_key: &str) {
             Err(e) => println!("❌ Files API error: {e}"),
         },
         Err(e) => println!("❌ Failed to create Files API: {e}"),
-    }
-}
-
-async fn test_assistants_api(api_key: &str) {
-    println!("\n🤖 Testing Assistants API...");
-    match AssistantsApi::new(api_key) {
-        Ok(api) => {
-            match api
-                .list_assistants(Some(
-                    openai_rust_sdk::models::assistants::ListAssistantsParams::default(),
-                ))
-                .await
-            {
-                Ok(assistants) => println!(
-                    "✅ Assistants API works! Found {} assistants",
-                    assistants.data.len()
-                ),
-                Err(e) => println!("❌ Assistants API error: {e}"),
-            }
-        }
-        Err(e) => println!("❌ Failed to create Assistants API: {e}"),
-    }
-}
-
-async fn test_threads_api(api_key: &str) {
-    println!("\n🧵 Testing Threads API...");
-    match ThreadsApi::new(api_key) {
-        Ok(api) => {
-            use openai_rust_sdk::models::threads::ThreadRequest;
-            match api.create_thread(ThreadRequest::default()).await {
-                Ok(thread) => {
-                    println!("✅ Thread created! ID: {}", thread.id);
-                    let _ = api.delete_thread(&thread.id).await;
-                }
-                Err(e) => println!("❌ Threads API error: {e}"),
-            }
-        }
-        Err(e) => println!("❌ Failed to create Threads API: {e}"),
     }
 }
 
@@ -70,16 +31,7 @@ async fn test_storage_apis(api_key: &str) {
     }
 }
 
-async fn test_training_audio_apis(api_key: &str) {
-    println!("\n🎯 Testing Fine-tuning API...");
-    match FineTuningApi::new(api_key) {
-        Ok(api) => match api.list_fine_tuning_jobs(None).await {
-            Ok(jobs) => println!("✅ Fine-tuning API works! Found {} jobs", jobs.data.len()),
-            Err(e) => println!("❌ Fine-tuning API error: {e}"),
-        },
-        Err(e) => println!("❌ Failed to create Fine-tuning API: {e}"),
-    }
-
+fn test_audio_api(api_key: &str) {
     println!("\n🎤 Testing Audio Transcription API...");
     match AudioApi::new(api_key) {
         Ok(_api) => println!("⚠️  Audio transcription requires an actual audio file to test"),
@@ -95,10 +47,8 @@ async fn main() {
     println!("{}", "=".repeat(50));
 
     test_files_api(&api_key).await;
-    test_assistants_api(&api_key).await;
-    test_threads_api(&api_key).await;
     test_storage_apis(&api_key).await;
-    test_training_audio_apis(&api_key).await;
+    test_audio_api(&api_key);
 
     println!("\n");
     println!("{}", "=".repeat(50));

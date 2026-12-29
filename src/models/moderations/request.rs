@@ -9,7 +9,7 @@ pub struct ModerationRequest {
     /// Input text to moderate (string or array of strings)
     pub input: ModerationInput,
 
-    /// ID of the model to use (e.g., "text-moderation-stable", "text-moderation-latest")
+    /// ID of the model to use (e.g., "omni-moderation-latest")
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }

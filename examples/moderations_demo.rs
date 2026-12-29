@@ -78,12 +78,12 @@ async fn demo_different_models(moderations: &ModerationsApi) -> Result<(), OpenA
     println!("Default model - Flagged: {}", default_result.flagged);
 
     let stable_result = moderations
-        .moderate_text_with_model(test_text, "text-moderation-stable")
+        .moderate_text_with_model(test_text, "omni-moderation-2024-09-26")
         .await?;
     println!("Stable model - Flagged: {}", stable_result.flagged);
 
     let latest_result = moderations
-        .moderate_text_with_model(test_text, "text-moderation-latest")
+        .moderate_text_with_model(test_text, "omni-moderation-latest")
         .await?;
     println!("Latest model - Flagged: {}", latest_result.flagged);
     println!();
@@ -194,7 +194,7 @@ async fn demo_moderation_builder(moderations: &ModerationsApi) -> Result<(), Ope
     println!("------------------------------------");
 
     let builder_request = ModerationBuilder::new("I'm excited to learn about AI safety!")
-        .model("text-moderation-latest")
+        .model("omni-moderation-latest")
         .build();
 
     let builder_result = moderations.create_moderation(&builder_request).await?;

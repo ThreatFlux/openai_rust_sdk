@@ -76,7 +76,7 @@ async fn demo_basic_web_search(api: &ResponsesApi) -> Result<(), Box<dyn std::er
     println!("─────────────────────────────");
 
     let web_search_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "What are the latest developments in quantum computing from 2025?",
     )
     .with_web_search()
@@ -101,7 +101,7 @@ async fn demo_advanced_web_search(api: &ResponsesApi) -> Result<(), Box<dyn std:
         .build();
 
     let filtered_search_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "Find recent research papers on transformer architectures",
     )
     .with_enhanced_tool(advanced_web_tool)
@@ -126,7 +126,7 @@ async fn demo_file_search(api: &ResponsesApi) -> Result<(), Box<dyn std::error::
         .build();
 
     let file_search_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "What does the documentation say about batch processing?",
     )
     .with_enhanced_tool(file_search_tool)
@@ -156,7 +156,7 @@ async fn demo_mcp_server(api: &ResponsesApi) -> Result<(), Box<dyn std::error::E
         .build();
 
     let mcp_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "What transport protocols are supported in the latest MCP specification?",
     )
     .with_enhanced_tool(mcp_tool)
@@ -182,7 +182,7 @@ async fn demo_multiple_tools(api: &ResponsesApi) -> Result<(), Box<dyn std::erro
 
     let vector_store_ids = vec!["vs_example123".to_string()];
     let multi_tool_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "Search the web for OpenAI's latest announcements and compare with any documentation we have"
     )
     .with_web_search()
@@ -216,7 +216,7 @@ async fn demo_function_calling(api: &ResponsesApi) -> Result<(), Box<dyn std::er
         .build();
 
     let function_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "What's the weather in Tokyo and search for recent weather patterns there?",
     )
     .with_enhanced_tool(function_tool)
@@ -243,7 +243,7 @@ async fn demo_image_generation(api: &ResponsesApi) -> Result<(), Box<dyn std::er
         .build();
 
     let image_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "Generate an image of a futuristic cybersecurity operations center",
     )
     .with_enhanced_tool(image_tool)
@@ -274,7 +274,7 @@ async fn demo_code_interpreter(api: &ResponsesApi) -> Result<(), Box<dyn std::er
         .build();
 
     let code_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "Calculate the first 20 Fibonacci numbers and analyze their growth rate",
     )
     .with_enhanced_tool(code_tool)
@@ -301,7 +301,7 @@ async fn demo_tool_choice_control(api: &ResponsesApi) -> Result<(), Box<dyn std:
     use openai_rust_sdk::models::tools::EnhancedToolChoice;
 
     let controlled_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "Tell me about Paris (use web search if needed)",
     )
     .with_web_search()

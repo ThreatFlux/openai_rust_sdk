@@ -5,12 +5,11 @@
 
 use openai_rust_sdk::{
     api::{
-        audio::AudioApi, common::ApiClientConstructors, embeddings::EmbeddingsApi,
-        images::ImagesApi, models::ModelsApi, moderations::ModerationsApi, responses::ResponsesApi,
+        common::ApiClientConstructors, embeddings::EmbeddingsApi, images::ImagesApi,
+        models::ModelsApi, moderations::ModerationsApi, responses::ResponsesApi,
         streaming::StreamingApi,
     },
     models::{
-        audio::{AudioSpeechRequest, Voice},
         embeddings::{EmbeddingInput, EmbeddingRequest},
         images::ImageSize,
         moderations::ModerationRequest,
@@ -188,34 +187,8 @@ impl TestRunner {
         }
     }
 
-    async fn test_audio_api(&self) {
-        self.print_test_header("Test 7: Audio API - Text to Speech", "🔊");
-
-        let audio_api = match AudioApi::new(&self.api_key) {
-            Ok(api) => api,
-            Err(e) => {
-                self.print_error(&format!("Failed to create AudioApi: {e}"));
-                return;
-            }
-        };
-
-        let request = AudioSpeechRequest::new("tts-1", "Hello, this is a test.", Voice::Alloy);
-        match audio_api.create_speech(&request).await {
-            Ok(audio_data) => {
-                self.print_success("Speech generation successful!");
-                println!("   Audio data size: {} bytes", audio_data.audio_data.len());
-            }
-            Err(e) => {
-                self.print_error(&format!("Audio API failed: {e}"));
-                if e.to_string().contains("insufficient_quota") {
-                    println!("   Note: This requires a paid API key with TTS access");
-                }
-            }
-        }
-    }
-
     async fn test_images_api(&self) {
-        self.print_test_header("Test 8: Images API - DALL-E", "🎨");
+        self.print_test_header("Test 8: Images API", "🎨");
 
         let images_api = match ImagesApi::new(&self.api_key) {
             Ok(api) => api,
@@ -228,8 +201,8 @@ impl TestRunner {
         match images_api
             .generate_image(
                 "A simple red circle on white background",
-                Some("dall-e-2"),
-                Some(ImageSize::Size256x256),
+                Some("gpt-image-2.6-flare"),
+                Some(ImageSize::Size1024x1024),
                 None,
             )
             .await
@@ -237,18 +210,16 @@ impl TestRunner {
             Ok(response) => {
                 self.print_success("Image generation successful!");
                 if let Some(image) = response.data.first()
-                    && let Some(url) = &image.url
+                    && let Some(data) = &image.b64_json
                 {
-                    println!("   Image URL: {url}");
+                    println!("   Image data: {} base64 characters", data.len());
                 }
             }
             Err(e) => {
                 self.print_error(&format!("Images API failed: {e}"));
                 if e.to_string().contains("insufficient_quota") || e.to_string().contains("billing")
                 {
-                    println!(
-                        "   Note: DALL-E requires a paid API key with image generation credits"
-                    );
+                    println!("   Note: Image generation requires a paid API key");
                 }
             }
         }
@@ -270,10 +241,10 @@ fn create_chat_request() -> ResponseRequest {
     ];
 
     ResponseRequest {
-        model: "gpt-3.5-turbo".to_string(),
+        model: "gpt-6-luna".to_string(),
         input: ResponseInput::Messages(messages),
-        temperature: Some(0.7),
-        max_tokens: Some(100),
+        temperature: None,
+        max_tokens: Some(1000),
         response_format: None,
         instructions: None,
         previous_response_id: None,
@@ -387,7 +358,6 @@ async fn test_live_openai_apis() -> Result<(), Box<dyn std::error::Error>> {
     test_runner.test_moderations_api().await;
     test_runner.test_error_handling().await;
     test_runner.test_streaming_api().await;
-    test_runner.test_audio_api().await;
     test_runner.test_images_api().await;
 
     println!("\n");
@@ -436,19 +406,6 @@ async fn test_batch_api_creation() {
     match BatchApi::new("test-key") {
         Ok(_) => println!("✅ Batch API created successfully"),
         Err(e) => println!("❌ Failed to create Batch API: {e}"),
-    }
-}
-
-#[tokio::test]
-async fn test_assistants_api_creation() {
-    use openai_rust_sdk::api::{assistants::AssistantsApi, common::ApiClientConstructors};
-
-    println!("\n🤖 Testing Assistants API Creation");
-    println!("{}", "-".repeat(50));
-
-    match AssistantsApi::new("test-key") {
-        Ok(_) => println!("✅ Assistants API created successfully"),
-        Err(e) => println!("❌ Failed to create Assistants API: {e}"),
     }
 }
 

@@ -65,7 +65,7 @@ async fn demo_session_creation(
     println!("🎯 Demo 1: Creating Real-time Audio Session");
     println!("============================================");
 
-    let session_request = RealtimeSessionBuilder::gpt_4o_realtime()
+    let session_request = RealtimeSessionBuilder::gpt_realtime()
         .instructions("You are a helpful voice assistant. Respond naturally and conversationally.")
         .voice(RealtimeVoice::Alloy)
         .temperature(0.8)

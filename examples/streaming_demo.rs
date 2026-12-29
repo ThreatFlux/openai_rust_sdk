@@ -147,7 +147,7 @@ async fn await_batch_job_streaming() -> Result<()> {
 
 #[cfg(feature = "yara")]
 async fn prepare_batch_jobs() -> Result<Vec<String>> {
-    let generator = BatchJobGenerator::new(Some("gpt-4".to_string()));
+    let generator = BatchJobGenerator::new(Some("gpt-6.2-sol".to_string()));
     let temp_file = tempfile::NamedTempFile::new()?;
 
     generator.generate_test_suite(temp_file.path(), "comprehensive")?;

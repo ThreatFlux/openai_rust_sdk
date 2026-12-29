@@ -88,13 +88,11 @@ fn demo_request_building() {
     println!("\n2️⃣ Request Building Demonstration");
     println!("─────────────────────────────────");
 
-    let basic_request = ResponseRequest::new_text("gpt-4o-mini", "Hello, world!")
-        .with_temperature(0.7)
-        .with_max_tokens(100);
+    let basic_request =
+        ResponseRequest::new_text("gpt-6-luna", "Hello, world!").with_max_tokens(100);
 
     println!("✅ Basic Request:");
     println!("   Model: {}", basic_request.model);
-    println!("   Temperature: {:?}", basic_request.temperature);
     println!("   Max tokens: {:?}", basic_request.max_tokens);
 
     let messages = vec![
@@ -103,8 +101,7 @@ fn demo_request_building() {
         Message::user("What can you do?"),
     ];
 
-    let conversation_request =
-        ResponseRequest::new_messages("gpt-4o-mini", messages).with_temperature(0.5);
+    let conversation_request = ResponseRequest::new_messages("gpt-6-luna", messages);
 
     println!("✅ Conversation Request:");
     println!("   Model: {}", conversation_request.model);
@@ -124,11 +121,10 @@ fn demo_gpt5_builder() -> Result<(), Box<dyn std::error::Error>> {
     println!("──────────────────────────────────────");
 
     let gpt5_request = GPT5RequestBuilder::new()
-        .gpt5_mini()
+        .gpt6_terra()
         .input("Explain quantum computing briefly")
         .high_reasoning()
         .medium_verbosity()
-        .temperature(0.8)
         .max_tokens(200)
         .build()?;
 
@@ -136,7 +132,6 @@ fn demo_gpt5_builder() -> Result<(), Box<dyn std::error::Error>> {
     println!("   Model: {}", gpt5_request.model);
     println!("   Reasoning: {:?}", gpt5_request.reasoning);
     println!("   Text config: {:?}", gpt5_request.text);
-    println!("   Temperature: {:?}", gpt5_request.temperature);
 
     Ok(())
 }
@@ -254,15 +249,16 @@ fn demo_model_constants() {
     println!("\n6️⃣ Available Models");
     println!("──────────────────");
 
-    println!("✅ GPT-5 Family:");
-    println!("   GPT-5: {}", models::GPT_5);
-    println!("   GPT-5 Mini: {}", models::GPT_5_MINI);
-    println!("   GPT-5 Nano: {}", models::GPT_5_NANO);
-    println!("   GPT-5 Chat Latest: {}", models::GPT_5_CHAT_LATEST);
+    println!("✅ GPT-6 Family:");
+    println!("   Astra: {}", models::GPT_6_3_ASTRA);
+    println!("   Sol: {}", models::GPT_6_2_SOL);
+    println!("   Terra: {}", models::GPT_6_1_TERRA);
+    println!("   Luna: {}", models::GPT_6_LUNA);
 
-    println!("✅ Legacy Models:");
-    println!("   GPT-4 Turbo: {}", models::GPT_4_TURBO);
-    println!("   O4 Mini: {}", models::O4_MINI);
+    println!("✅ GPT-5.6 Family:");
+    println!("   Sol: {}", models::GPT_5_6_SOL);
+    println!("   Terra: {}", models::GPT_5_6_TERRA);
+    println!("   Luna: {}", models::GPT_5_6_LUNA);
 }
 
 #[cfg(feature = "yara")]

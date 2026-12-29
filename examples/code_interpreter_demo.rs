@@ -39,7 +39,7 @@ async fn demo_auto_mode(responses_api: &ResponsesApi) -> Result<(), Box<dyn std:
         .build();
 
     let auto_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "Generate a dataset of 100 random points, fit a polynomial curve, and create a visualization. \
          Save the plot as 'curve_fit.png' and provide statistics about the fit quality."
     )
@@ -141,7 +141,7 @@ async fn analyze_with_container(
         .build();
 
     let explicit_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "Load the sample_data.csv file, analyze the trends by category, \
          create a time series visualization, and calculate growth rates. \
          Save your analysis as 'analysis_report.txt' and the visualization as 'trends.html'.",
@@ -318,7 +318,7 @@ async fn demo_multi_step_analysis(
         .build();
 
     let complex_request = ResponseRequest::new_text(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         "Perform a comprehensive analysis:\n\
          1. Generate synthetic sales data for 12 months\n\
          2. Apply seasonal decomposition\n\

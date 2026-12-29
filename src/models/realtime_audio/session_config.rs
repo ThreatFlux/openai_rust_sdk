@@ -263,10 +263,24 @@ pub struct InputAudioTranscriptionConfig {
 pub struct RealtimeAudioModels;
 
 impl RealtimeAudioModels {
+    /// GPT Realtime 2.1 - current speech-to-speech model
+    pub const GPT_REALTIME_2_1: &'static str = "gpt-realtime-2.1";
+
+    /// GPT Realtime 2.1 Mini - current compact speech-to-speech model
+    pub const GPT_REALTIME_2_1_MINI: &'static str = "gpt-realtime-2.1-mini";
+
     /// GPT-4o real-time preview model
+    #[deprecated(
+        since = "4.0.0",
+        note = "shut down on 2026-05-07; use GPT_REALTIME_2_1"
+    )]
     pub const GPT_4O_REALTIME_PREVIEW: &'static str = "gpt-4o-realtime-preview";
 
     /// GPT-4o mini real-time preview model
+    #[deprecated(
+        since = "4.0.0",
+        note = "shut down on 2026-05-07; use GPT_REALTIME_2_1_MINI"
+    )]
     pub const GPT_4O_MINI_REALTIME_PREVIEW: &'static str = "gpt-4o-mini-realtime-preview";
 }
 
@@ -306,7 +320,7 @@ mod tests {
     #[test]
     fn test_session_request_creation() {
         let request = RealtimeSessionRequest {
-            model: RealtimeAudioModels::GPT_4O_REALTIME_PREVIEW.to_string(),
+            model: RealtimeAudioModels::GPT_REALTIME_2_1.to_string(),
             config: Some(RealtimeSessionConfig::default()),
             instructions: Some("You are a helpful assistant.".to_string()),
             voice: Some(RealtimeVoice::Alloy),
@@ -314,7 +328,7 @@ mod tests {
             max_response_output_tokens: Some(4096),
         };
 
-        assert_eq!(request.model, "gpt-4o-realtime-preview");
+        assert_eq!(request.model, "gpt-realtime-2.1");
         assert!(request.config.is_some());
         assert_eq!(request.voice, Some(RealtimeVoice::Alloy));
     }

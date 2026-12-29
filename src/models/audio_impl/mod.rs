@@ -23,6 +23,8 @@ pub use types::*;
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated)] // Also covers models that are shutting down.
+
     use super::*;
     use crate::models::common_builder::{Builder, WithFormat, WithSpeed, WithTemperature};
 

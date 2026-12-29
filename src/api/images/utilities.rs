@@ -120,47 +120,38 @@ impl ImageSupportUtils {
 pub struct ImageRecommendationUtils;
 
 impl ImageRecommendationUtils {
-    /// Get recommended settings for different use cases
+    /// Get recommended settings for different use cases.
+    ///
+    /// The style is always `None`, because GPT image models take the style from
+    /// the prompt.
     #[must_use]
     pub fn recommend_settings(
         use_case: &str,
     ) -> (String, ImageSize, Option<ImageQuality>, Option<ImageStyle>) {
         match use_case.to_lowercase().as_str() {
             "avatar" | "profile" => (
-                ImageModels::DALL_E_3.to_string(),
+                ImageModels::GPT_IMAGE_2_6_SUNBURST.to_string(),
                 ImageSize::Size1024x1024,
                 Some(ImageQuality::Hd),
-                Some(ImageStyle::Natural),
+                None,
             ),
             "wallpaper" | "background" => (
-                ImageModels::DALL_E_3.to_string(),
+                ImageModels::GPT_IMAGE_2_6_SUNBURST.to_string(),
                 ImageSize::Size1792x1024,
                 Some(ImageQuality::Hd),
-                Some(ImageStyle::Vivid),
+                None,
             ),
             "poster" | "vertical" => (
-                ImageModels::DALL_E_3.to_string(),
+                ImageModels::GPT_IMAGE_2_6_SUNBURST.to_string(),
                 ImageSize::Size1024x1792,
                 Some(ImageQuality::Hd),
-                Some(ImageStyle::Vivid),
-            ),
-            "thumbnail" | "icon" => (
-                ImageModels::DALL_E_2.to_string(),
-                ImageSize::Size256x256,
-                None,
-                None,
-            ),
-            "concept" | "draft" => (
-                ImageModels::DALL_E_2.to_string(),
-                ImageSize::Size512x512,
-                None,
                 None,
             ),
             _ => (
-                ImageModels::DALL_E_3.to_string(),
+                ImageModels::GPT_IMAGE_2_6_FLARE.to_string(),
                 ImageSize::Size1024x1024,
                 Some(ImageQuality::Standard),
-                Some(ImageStyle::Natural),
+                None,
             ),
         }
     }

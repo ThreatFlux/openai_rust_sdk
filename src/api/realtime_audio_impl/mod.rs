@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn test_session_builder() {
-        let request = RealtimeSessionBuilder::gpt_4o_realtime()
+        let request = RealtimeSessionBuilder::gpt_realtime()
             .instructions("You are a helpful assistant")
             .voice(RealtimeVoice::Alloy)
             .temperature(0.8)
@@ -65,7 +65,7 @@ mod tests {
 
         assert_eq!(
             request.model,
-            crate::models::realtime_audio::RealtimeAudioModels::GPT_4O_REALTIME_PREVIEW
+            crate::models::realtime_audio::RealtimeAudioModels::GPT_REALTIME_2_1
         );
         assert_eq!(
             request.instructions,

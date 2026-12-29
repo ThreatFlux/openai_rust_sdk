@@ -86,7 +86,7 @@ async fn simple_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std:
     );
 
     let request =
-        ResponseRequest::new_messages("gpt-4-vision-preview", vec![message]).with_max_tokens(500);
+        ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(500);
 
     match client.create_response(&request).await {
         Ok(response) => {
@@ -139,8 +139,8 @@ async fn image_detail_levels(client: &OpenAIClient) -> Result<(), Box<dyn std::e
         let estimated_tokens = message.estimate_tokens();
         println!("Estimated tokens for this message: {estimated_tokens}");
 
-        let request = ResponseRequest::new_messages("gpt-4-vision-preview", vec![message])
-            .with_max_tokens(200);
+        let request =
+            ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(200);
 
         match client.create_response(&request).await {
             Ok(response) => {
@@ -185,7 +185,7 @@ async fn multi_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std::
     println!("Text content only: {}", message.text_content());
 
     let request =
-        ResponseRequest::new_messages("gpt-4-vision-preview", vec![message]).with_max_tokens(600);
+        ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(600);
 
     match client.create_response(&request).await {
         Ok(response) => {
@@ -359,7 +359,7 @@ async fn backward_compatibility(client: &OpenAIClient) -> Result<(), Box<dyn std
     println!("Image URLs: {:?}", text_message.image_urls());
 
     let request =
-        ResponseRequest::new_messages("gpt-3.5-turbo", vec![text_message]).with_max_tokens(100);
+        ResponseRequest::new_messages("gpt-6-luna", vec![text_message]).with_max_tokens(100);
 
     match client.create_response(&request).await {
         Ok(response) => {

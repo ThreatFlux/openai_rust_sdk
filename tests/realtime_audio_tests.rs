@@ -46,14 +46,14 @@ async fn test_custom_config_creation() {
 
 #[test]
 fn test_session_request_builder() {
-    let request = RealtimeSessionBuilder::gpt_4o_realtime()
+    let request = RealtimeSessionBuilder::gpt_realtime()
         .instructions("Test instructions")
         .voice(RealtimeVoice::Nova)
         .temperature(0.9)
         .max_response_tokens(2048)
         .build();
 
-    assert_eq!(request.model, RealtimeAudioModels::GPT_4O_REALTIME_PREVIEW);
+    assert_eq!(request.model, RealtimeAudioModels::GPT_REALTIME_2_1);
     assert_eq!(request.instructions, Some("Test instructions".to_string()));
     assert_eq!(request.voice, Some(RealtimeVoice::Nova));
     assert_eq!(request.temperature, Some(0.9));
@@ -314,13 +314,10 @@ async fn test_session_state_transitions() {
 
 #[test]
 fn test_audio_models_constants() {
+    assert_eq!(RealtimeAudioModels::GPT_REALTIME_2_1, "gpt-realtime-2.1");
     assert_eq!(
-        RealtimeAudioModels::GPT_4O_REALTIME_PREVIEW,
-        "gpt-4o-realtime-preview"
-    );
-    assert_eq!(
-        RealtimeAudioModels::GPT_4O_MINI_REALTIME_PREVIEW,
-        "gpt-4o-mini-realtime-preview"
+        RealtimeAudioModels::GPT_REALTIME_2_1_MINI,
+        "gpt-realtime-2.1-mini"
     );
 }
 

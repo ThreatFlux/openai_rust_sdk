@@ -65,7 +65,7 @@ async fn basic_function_calling(client: &OpenAIClient) -> Result<(), Box<dyn std
     // Make a simple function call
     let response = client
         .call_function(
-            "gpt-4",
+            "gpt-6.2-sol",
             "What's the weather like in San Francisco?",
             tools,
             Some(ToolChoice::auto()),
@@ -140,7 +140,10 @@ fn create_parallel_function_request() -> openai_rust_sdk::models::responses::Res
     let conversation = ChatBuilder::new()
         .user("I'm visiting New York tomorrow. Can you tell me the weather, current time, and any interesting events happening?");
 
-    openai_rust_sdk::models::responses::ResponseRequest::new_messages("gpt-4", conversation.build())
+    openai_rust_sdk::models::responses::ResponseRequest::new_messages(
+        "gpt-6.2-sol",
+        conversation.build(),
+    )
 }
 
 /// Execute the parallel function calling flow
@@ -232,7 +235,7 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
     let mut stream = client
         .streaming()
         .call_function_stream(
-            "gpt-4",
+            "gpt-6.2-sol",
             "What's the weather in Tokyo and London?",
             tools,
             Some(ToolChoice::auto()),
@@ -334,7 +337,7 @@ async fn execute_conversation_flow(
 {
     client
         .function_conversation(
-            "gpt-4",
+            "gpt-6.2-sol",
             initial_messages,
             tools,
             Some(5), // Max 5 iterations
@@ -434,7 +437,10 @@ fn create_weather_function_config(tools: Vec<Tool>) -> FunctionConfig {
 fn create_weather_request(
     conversation: ChatBuilder,
 ) -> openai_rust_sdk::models::responses::ResponseRequest {
-    openai_rust_sdk::models::responses::ResponseRequest::new_messages("gpt-4", conversation.build())
+    openai_rust_sdk::models::responses::ResponseRequest::new_messages(
+        "gpt-6.2-sol",
+        conversation.build(),
+    )
 }
 
 async fn execute_weather_assistant_flow(

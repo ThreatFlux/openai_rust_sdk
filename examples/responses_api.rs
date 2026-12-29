@@ -13,7 +13,7 @@ async fn main() -> anyhow::Result<()> {
     let client = OpenAIClient::new(api_key)?;
 
     // Basic response
-    let request = CreateResponseRequest::new_text("gpt-4o-mini", "List three Rust advantages")
+    let request = CreateResponseRequest::new_text("gpt-6-luna", "List three Rust advantages")
         .with_service_tier(ServiceTier::Auto);
     let response = client.create_response_v2(&request).await?;
     println!("Response: {}", response.output_text());

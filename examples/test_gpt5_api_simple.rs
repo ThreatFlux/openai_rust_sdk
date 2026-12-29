@@ -61,7 +61,7 @@ async fn test_minimal_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
     println!("{}", "-".repeat(60));
 
     match gpt5_api
-        .create_minimal_response("gpt-5", input.clone())
+        .create_minimal_response("gpt-6.2-sol", input.clone())
         .await
     {
         Ok(response) => {
@@ -85,7 +85,7 @@ async fn test_fast_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
     println!("{}", "-".repeat(60));
 
     match gpt5_api
-        .create_fast_response("gpt-5-nano", input.clone(), Verbosity::Low)
+        .create_fast_response("gpt-6-luna", input.clone(), Verbosity::Low)
         .await
     {
         Ok(response) => {
@@ -106,7 +106,7 @@ async fn test_reasoned_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
 
     match gpt5_api
         .create_reasoned_response(
-            "gpt-5-nano",
+            "gpt-6-luna",
             input.clone(),
             ReasoningEffort::Medium,
             Verbosity::Medium,
@@ -194,7 +194,7 @@ async fn test_multi_turn_conversation(gpt5_api: &GPT5Api) {
     let messages_input = ResponseInput::Messages(messages);
 
     match gpt5_api
-        .create_minimal_response("gpt-5", messages_input)
+        .create_minimal_response("gpt-6.2-sol", messages_input)
         .await
     {
         Ok(response) => {

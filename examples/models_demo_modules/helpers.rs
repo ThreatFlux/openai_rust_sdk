@@ -169,7 +169,7 @@ pub fn get_completion_types_config() -> Vec<CompletionType> {
 
 /// Helper function to get chat models for cost comparison
 pub fn get_chat_models_for_comparison() -> Vec<&'static str> {
-    vec!["gpt-4", "gpt-4-turbo", "gpt-4o", "gpt-3.5-turbo"]
+    vec!["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]
 }
 
 /// Helper function to print cost results

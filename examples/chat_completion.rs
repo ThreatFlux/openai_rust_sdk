@@ -68,7 +68,7 @@ async fn simple_text_generation(client: &OpenAIClient) -> Result<(), Box<dyn std
 
     let prompt = "Explain what Rust programming language is in one sentence.";
 
-    match client.generate_text("gpt-3.5-turbo", prompt).await {
+    match client.generate_text("gpt-6-luna", prompt).await {
         Ok(response) => {
             println!("Prompt: {prompt}");
             println!("Response: {response}");
@@ -91,7 +91,7 @@ async fn streaming_text_generation(
 
     let prompt = "Write a short poem about artificial intelligence.";
 
-    match client.generate_text_stream("gpt-3.5-turbo", prompt).await {
+    match client.generate_text_stream("gpt-6-luna", prompt).await {
         Ok(mut stream) => {
             println!("Prompt: {prompt}");
             print!("Streaming response: ");
@@ -132,7 +132,7 @@ async fn multi_turn_conversation(client: &OpenAIClient) -> Result<(), Box<dyn st
         .assistant("Of course! Async programming allows you to write non-blocking code that can handle multiple tasks concurrently. What specific aspect would you like to learn about?")
         .user("How does it work in Rust specifically?");
 
-    match client.chat("gpt-3.5-turbo", conversation).await {
+    match client.chat("gpt-6-luna", conversation).await {
         Ok(response) => {
             println!("Final user message: How does it work in Rust specifically?");
             println!("Assistant response: {response}");
@@ -157,7 +157,7 @@ async fn conversation_with_instructions(
         .developer("You are a helpful Rust programming tutor. Always provide code examples and explain concepts clearly.")
         .user("What is the difference between String and &str in Rust?");
 
-    match client.chat("gpt-3.5-turbo", conversation).await {
+    match client.chat("gpt-6-luna", conversation).await {
         Ok(response) => {
             println!("System: You are a helpful Rust programming tutor...");
             println!("User: What is the difference between String and &str in Rust?");
@@ -182,16 +182,16 @@ async fn custom_parameters(client: &OpenAIClient) -> Result<(), Box<dyn std::err
 
     match client
         .create_custom_response(
-            "gpt-3.5-turbo",
+            "gpt-6-luna",
             input,
-            Some(0.9), // High temperature for creativity
-            Some(150), // Limit tokens
+            None,       // Reasoning models do not accept a temperature
+            Some(1000), // Limit tokens, reasoning included
             Some("Write in a whimsical, child-friendly style.".to_string()),
         )
         .await
     {
         Ok(response) => {
-            println!("Custom parameters: temperature=0.9, max_tokens=150");
+            println!("Custom parameters: max_tokens=1000");
             println!("Instructions: Write in a whimsical, child-friendly style");
             if let Some(choice) = response.choices.first() {
                 println!(
@@ -241,7 +241,7 @@ async fn prompt_template_usage(client: &OpenAIClient) -> Result<(), Box<dyn std:
     };
 
     let request = ResponseRequest::new_text(
-        "gpt-3.5-turbo",
+        "gpt-6-luna",
         "Explain the concept of {{concept}} in {{language}} programming language for a {{difficulty}} level student."
     )
     .with_prompt_template("programming_tutor", "1.0")
@@ -276,7 +276,7 @@ async fn streaming_conversation(client: &OpenAIClient) -> Result<(), Box<dyn std
         .developer("You are a helpful assistant that explains things step by step.")
         .user("Explain how to make a simple web server in Rust using warp crate");
 
-    match client.chat_stream("gpt-3.5-turbo", conversation).await {
+    match client.chat_stream("gpt-6-luna", conversation).await {
         Ok(mut stream) => {
             println!("User: Explain how to make a simple web server in Rust using warp crate");
             print!("Assistant (streaming): ");
@@ -324,7 +324,7 @@ async fn error_handling_example(client: &OpenAIClient) -> Result<(), Box<dyn std
     println!("-------------------------");
 
     // This will likely fail with invalid API key in demo mode
-    let result = client.generate_text("gpt-3.5-turbo", "Hello").await;
+    let result = client.generate_text("gpt-6-luna", "Hello").await;
 
     match result {
         Ok(response) => {

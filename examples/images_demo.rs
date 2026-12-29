@@ -1,81 +1,57 @@
 #![allow(clippy::pedantic, clippy::nursery)]
-//! # Images API Demo
+//! Generate an image, then edit it, with the GPT image models.
 //!
-//! This example demonstrates the comprehensive usage of the Images API,
-//! including image generation, editing, and variation creation using DALL-E models.
+//! ```bash
+//! export OPENAI_API_KEY="your-api-key-here"
+//! cargo run --example images_demo
+//! ```
+//!
+//! The example makes two billable requests and writes `demo_image.png` and
+//! `demo_image_edited.png` to the current directory.
 
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, images::ImagesApi},
-    error::Result,
+    error::{OpenAIError, Result},
+    models::images::{
+        ImageEditBuilder, ImageGenerationBuilder, ImageQuality, ImageResponse, ImageSize,
+    },
 };
 
 mod common;
-mod images_demo_modules;
 
-use images_demo_modules::{
-    editing::demo_edit_builder,
-    generation::{demo_convenience_method, demo_generation_builder, run_generation_demos},
-    utilities::{demo_cost_estimation, run_utility_demos},
-    variations::demo_variation_builder,
-};
+const GENERATED: &str = "demo_image.png";
+const EDITED: &str = "demo_image_edited.png";
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Initialize the Images API client
-    let images_api = initialize_api()?;
+    let api = ImagesApi::new(common::get_api_key())?;
 
-    println!("🎨 OpenAI Images API Demo");
-    println!("========================\n");
+    // Flare suits quick iterations; Sunburst suits fine detail.
+    let mut request =
+        ImageGenerationBuilder::gpt_image_flare("A lighthouse at dusk, watercolor").build();
+    request.size = Some(ImageSize::Size1024x1024);
+    request.quality = Some(ImageQuality::Standard);
+    save(&api.create_image(&request).await?, GENERATED).await?;
 
-    // Run all image generation demos
-    run_generation_demos(&images_api).await?;
-
-    // Run image manipulation demos
-    run_manipulation_demos(&images_api).await?;
-
-    // Run utility and advanced demos
-    run_utility_demos(&images_api).await?;
-
-    // Run builder pattern demos
-    run_builder_demos(&images_api).await?;
-
-    println!("\n✅ All demos completed successfully!");
-
-    Ok(())
+    let edit =
+        ImageEditBuilder::gpt_image_sunburst(GENERATED, "Add a small sailing boat on the horizon")
+            .size(ImageSize::Size1024x1024)
+            .build();
+    let edited = api
+        .edit_image_from_files(GENERATED, None::<&str>, &edit)
+        .await?;
+    save(&edited, EDITED).await
 }
 
-/// Initialize the API client
-fn initialize_api() -> Result<ImagesApi> {
-    let api_key = common::get_api_key();
-    ImagesApi::new(api_key)
-}
-
-/// Run image manipulation demos (editing and variations)
-async fn run_manipulation_demos(images_api: &ImagesApi) -> Result<()> {
-    use images_demo_modules::{editing::demo_image_editing, variations::demo_image_variations};
-
-    // Demo 4: Image Editing (requires sample image)
-    demo_image_editing(images_api).await?;
-
-    // Demo 5: Image Variations (requires sample image)
-    demo_image_variations(images_api).await?;
-
-    Ok(())
-}
-
-/// Run builder pattern demos
-async fn run_builder_demos(images_api: &ImagesApi) -> Result<()> {
-    println!("🏗️ Demo 9: Builder Patterns");
-    println!("---------------------------");
-
-    demo_generation_builder();
-    demo_edit_builder();
-    demo_variation_builder();
-    demo_convenience_method(images_api).await?;
-
-    // Demo 8: Cost Estimation
-    demo_cost_estimation();
-
-    println!();
+/// GPT image models return base64 data rather than a URL.
+async fn save(response: &ImageResponse, path: &str) -> Result<()> {
+    let image = response
+        .first_image()
+        .ok_or_else(|| OpenAIError::ParseError("the reply holds no image".to_owned()))?;
+    image
+        .save_b64_to_file(path)
+        .await
+        .map_err(OpenAIError::FileError)?;
+    println!("Saved {path}");
     Ok(())
 }

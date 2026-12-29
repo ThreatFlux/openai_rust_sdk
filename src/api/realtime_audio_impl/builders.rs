@@ -27,14 +27,36 @@ impl RealtimeSessionBuilder {
         }
     }
 
+    /// Use GPT Realtime 2.1
+    #[must_use]
+    pub fn gpt_realtime() -> Self {
+        Self::new(RealtimeAudioModels::GPT_REALTIME_2_1)
+    }
+
+    /// Use GPT Realtime 2.1 Mini
+    #[must_use]
+    pub fn gpt_realtime_mini() -> Self {
+        Self::new(RealtimeAudioModels::GPT_REALTIME_2_1_MINI)
+    }
+
     /// Use GPT-4o real-time model
     #[must_use]
+    #[deprecated(
+        since = "4.0.0",
+        note = "gpt-4o-realtime-preview shut down on 2026-05-07; use gpt_realtime"
+    )]
+    #[allow(deprecated)]
     pub fn gpt_4o_realtime() -> Self {
         Self::new(RealtimeAudioModels::GPT_4O_REALTIME_PREVIEW)
     }
 
     /// Use GPT-4o mini real-time model
     #[must_use]
+    #[deprecated(
+        since = "4.0.0",
+        note = "gpt-4o-mini-realtime-preview shut down on 2026-05-07; use gpt_realtime_mini"
+    )]
+    #[allow(deprecated)]
     pub fn gpt_4o_mini_realtime() -> Self {
         Self::new(RealtimeAudioModels::GPT_4O_MINI_REALTIME_PREVIEW)
     }

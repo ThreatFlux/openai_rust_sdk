@@ -9,9 +9,9 @@ use serde::{self, Deserialize, Serialize};
 #[derive(Debug, Clone, Ser, De, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ImageQuality {
-    /// Standard quality (faster and cheaper)
+    /// Standard quality of the retired DALL-E 3 model; sent as `medium` to GPT image models
     Standard,
-    /// High definition quality (more detailed but slower and more expensive)
+    /// High definition quality of the retired DALL-E 3 model; sent as `high` to GPT image models
     Hd,
 }
 
@@ -25,22 +25,22 @@ pub enum ImageResponseFormat {
     B64Json,
 }
 
-/// Image sizes supported by DALL-E
+/// Image sizes for image generation and editing
 #[derive(Debug, Clone, Ser, De, PartialEq, Eq)]
 pub enum ImageSize {
-    /// 256x256 pixels (dall-e-2 only)
+    /// 256x256 pixels (retired dall-e-2 only)
     #[serde(rename = "256x256")]
     Size256x256,
-    /// 512x512 pixels (dall-e-2 only)
+    /// 512x512 pixels (retired dall-e-2 only)
     #[serde(rename = "512x512")]
     Size512x512,
-    /// 1024x1024 pixels (dall-e-2 and dall-e-3)
+    /// 1024x1024 pixels
     #[serde(rename = "1024x1024")]
     Size1024x1024,
-    /// 1792x1024 pixels (dall-e-3 only)
+    /// 1792x1024 pixels
     #[serde(rename = "1792x1024")]
     Size1792x1024,
-    /// 1024x1792 pixels (dall-e-3 only)
+    /// 1024x1792 pixels
     #[serde(rename = "1024x1792")]
     Size1024x1792,
 }
@@ -59,11 +59,40 @@ pub enum ImageStyle {
 pub struct ImageModels;
 
 impl ImageModels {
-    /// DALL-E 3 model (latest, highest quality)
+    /// GPT Image 2.6 Sunburst - best for fine detail
+    pub const GPT_IMAGE_2_6_SUNBURST: &'static str = "gpt-image-2.6-sunburst";
+
+    /// GPT Image 2.6 Flare - best for quick iterations
+    pub const GPT_IMAGE_2_6_FLARE: &'static str = "gpt-image-2.6-flare";
+
+    /// GPT Image 2.5 Sunburst
+    pub const GPT_IMAGE_2_5_SUNBURST: &'static str = "gpt-image-2.5-sunburst";
+
+    /// GPT Image 2.5 Flare
+    pub const GPT_IMAGE_2_5_FLARE: &'static str = "gpt-image-2.5-flare";
+
+    /// DALL-E 3 model
+    #[deprecated(
+        since = "4.0.0",
+        note = "shut down on 2026-05-12; use GPT_IMAGE_2_6_SUNBURST or GPT_IMAGE_2_6_FLARE"
+    )]
     pub const DALL_E_3: &'static str = "dall-e-3";
 
-    /// DALL-E 2 model (faster, supports more features like editing and variations)
+    /// DALL-E 2 model
+    #[deprecated(
+        since = "4.0.0",
+        note = "shut down on 2026-05-12; use GPT_IMAGE_2_6_SUNBURST or GPT_IMAGE_2_6_FLARE"
+    )]
     pub const DALL_E_2: &'static str = "dall-e-2";
+
+    /// Whether a model is one of the GPT image models.
+    ///
+    /// These always return base64 image data and reject the `response_format`
+    /// and `style` parameters of the retired DALL-E models.
+    #[must_use]
+    pub fn is_gpt_image(model: &str) -> bool {
+        model.starts_with("gpt-image") || model.starts_with("chatgpt-image")
+    }
 }
 
 #[cfg(test)]

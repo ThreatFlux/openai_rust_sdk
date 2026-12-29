@@ -2,6 +2,8 @@
 //!
 //! Builder patterns for creating audio API requests with fluent interfaces.
 
+#![allow(deprecated)] // Constructors for models that are shutting down stay available.
+
 use super::models::AudioModels;
 use super::requests::{AudioSpeechRequest, AudioTranscriptionRequest, AudioTranslationRequest};
 use super::types::{AudioFormat, TranscriptionFormat, Voice};
@@ -26,11 +28,19 @@ impl SpeechBuilder {
     }
 
     /// Use the standard TTS model
+    #[deprecated(
+        since = "4.0.0",
+        note = "tts-1 shuts down on 2027-01-06 with /v1/audio/speech; use the Realtime API"
+    )]
     pub fn tts_1(input: impl Into<String>, voice: Voice) -> Self {
         Self::new(AudioModels::TTS_1, input, voice)
     }
 
     /// Use the high-definition TTS model
+    #[deprecated(
+        since = "4.0.0",
+        note = "tts-1-hd shuts down on 2027-01-06 with /v1/audio/speech; use the Realtime API"
+    )]
     pub fn tts_1_hd(input: impl Into<String>, voice: Voice) -> Self {
         Self::new(AudioModels::TTS_1_HD, input, voice)
     }
@@ -75,7 +85,16 @@ impl TranscriptionBuilder {
         }
     }
 
+    /// Use the current file transcription model
+    pub fn gpt_transcribe(file: impl Into<String>) -> Self {
+        Self::new(file, AudioModels::GPT_TRANSCRIBE)
+    }
+
     /// Use the Whisper model
+    #[deprecated(
+        since = "4.0.0",
+        note = "whisper-1 shuts down on 2027-02-26; use gpt_transcribe"
+    )]
     pub fn whisper(file: impl Into<String>) -> Self {
         Self::new(file, AudioModels::WHISPER_1)
     }
@@ -138,6 +157,10 @@ impl TranslationBuilder {
     }
 
     /// Use the Whisper model
+    #[deprecated(
+        since = "4.0.0",
+        note = "whisper-1 and /v1/audio/translations shut down on 2027-02-26; use Realtime translation"
+    )]
     pub fn whisper(file: impl Into<String>) -> Self {
         Self::new(file, AudioModels::WHISPER_1)
     }

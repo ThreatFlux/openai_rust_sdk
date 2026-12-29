@@ -122,7 +122,7 @@ async fn test_basic_completion(api_key: &str) -> Result<(), Box<dyn std::error::
 
     let client = OpenAIClient::new(api_key)?;
     let response = client
-        .generate_text("gpt-4o-mini", "Say hello in a creative way!")
+        .generate_text("gpt-6-luna", "Say hello in a creative way!")
         .await?;
 
     print_success("Simple completion successful:");
@@ -136,7 +136,7 @@ async fn test_batch_api(api_key: &str) -> Result<(), Box<dyn std::error::Error>>
     print_test_header(2, "OpenAI Batch API with YARA Validation");
 
     let batch_api = BatchApi::new(api_key.to_string())?;
-    let batch_generator = BatchJobGenerator::new(Some("gpt-4o-mini".to_string()));
+    let batch_generator = BatchJobGenerator::new(Some("gpt-6-luna".to_string()));
 
     let temp_dir = tempfile::tempdir().expect("Failed to create temp directory");
     let temp_file = temp_dir.path().join("batch_api_test.jsonl");
@@ -243,9 +243,7 @@ async fn test_responses_api(api_key: &str) -> Result<(), Box<dyn std::error::Err
         Message::user("Write a simple Rust function that adds two numbers."),
     ];
 
-    let request = ResponseRequest::new_messages("gpt-4o-mini", messages)
-        .with_max_tokens(150)
-        .with_temperature(0.7);
+    let request = ResponseRequest::new_messages("gpt-6-luna", messages).with_max_tokens(1000);
 
     let response = responses_api.create_response(&request).await?;
     print_success("Conversation response successful:");
@@ -261,7 +259,7 @@ async fn test_gpt5_api(api_key: &str) -> Result<(), Box<dyn std::error::Error>> 
     let gpt5_api = GPT5Api::new(api_key.to_string())?;
 
     let response = gpt5_api
-        .create_minimal_response("gpt-4o-mini", "Explain quantum computing in one sentence.")
+        .create_minimal_response("gpt-6-luna", "Explain quantum computing in one sentence.")
         .await?;
 
     print_success("GPT-5 style response successful:");
@@ -288,7 +286,7 @@ async fn test_function_calling(api_key: &str) -> Result<(), Box<dyn std::error::
 
     let response = functions_api
         .create_function_response(
-            &ResponseRequest::new_text("gpt-4o-mini", "What's the weather like in San Francisco?"),
+            &ResponseRequest::new_text("gpt-6-luna", "What's the weather like in San Francisco?"),
             &function_config,
         )
         .await?;
@@ -317,7 +315,7 @@ async fn test_streaming_api(api_key: &str) -> Result<(), Box<dyn std::error::Err
 
     let mut stream = streaming_api
         .create_chat_stream(
-            "gpt-4o-mini",
+            "gpt-6-luna",
             vec![Message::user("Count from 1 to 5, one number per line")],
         )
         .await?;

@@ -51,7 +51,7 @@ pub async fn demo_model_availability_check(
     println!("\n🔍 Example 13: Check Model Availability");
     println!("──────────────────────────────────────");
 
-    let models_to_check = ["gpt-4", "gpt-3.5-turbo", "nonexistent-model"];
+    let models_to_check = ["gpt-6-luna", "gpt-6.2-sol", "nonexistent-model"];
 
     for model_id in &models_to_check {
         match api.is_model_available(model_id).await {
