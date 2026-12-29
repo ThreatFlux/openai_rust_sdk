@@ -538,6 +538,7 @@ jobs:
         run: docker pull --platform linux/amd64 "${IMAGE}"
 
       - name: Run Trivy scanner
+        id: trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.76.2
@@ -546,6 +547,8 @@ jobs:
           output: trivy-results.sarif
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           vuln-type: os,library
+          exit-code: "1"
+        # The results are uploaded first; a later step fails the job.
         continue-on-error: true
 
       - name: Upload Trivy results
@@ -553,6 +556,12 @@ jobs:
         with:
           sarif_file: trivy-results.sarif
         if: always() && hashFiles('trivy-results.sarif') != ''
+
+      - name: Require clean vulnerability scan
+        if: steps.trivy.outcome != 'success'
+        run: |
+          echo "::error::The image scan failed or found a vulnerability. See the Trivy scanner step."
+          exit 1
 
   test:
     name: Test Docker Image (${{ matrix.arch }})
