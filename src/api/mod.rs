@@ -125,11 +125,11 @@ pub use vector_stores::*;
 
 // New API clients
 pub use admin::AdminApi;
-pub use content_provenance::ContentProvenanceApi;
 pub use agents::AgentsApi;
 pub use chat_completions::StoredChatCompletionsApi;
 pub use chatkit::ChatKitApi;
 pub use completions::CompletionsApi;
+pub use content_provenance::ContentProvenanceApi;
 pub use conversations::ConversationsApi;
 pub use decisions::DecisionsApi;
 #[allow(deprecated)]

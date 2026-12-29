@@ -3,10 +3,10 @@
 //!
 //! ```bash
 //! export OPENAI_API_KEY="your-api-key-here"
-//! cargo run --example audio_demo -- recording.mp3 en
+//! AUDIO_FILE=recording.mp3 AUDIO_LANGUAGE=en cargo run --example audio_demo
 //! ```
 //!
-//! The second argument is an optional ISO-639-1 language hint.
+//! `AUDIO_LANGUAGE` is an optional ISO-639-1 language hint.
 
 use openai_rust_sdk::{
     api::{audio::AudioApi, common::ApiClientConstructors},
@@ -18,10 +18,8 @@ mod common;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut arguments = std::env::args().skip(1);
-    let path = arguments
-        .next()
-        .ok_or_else(|| OpenAIError::invalid_request("pass the path of an audio file"))?;
+    let path = std::env::var("AUDIO_FILE")
+        .map_err(|_| OpenAIError::invalid_request("set AUDIO_FILE to an audio file"))?;
     if !AudioApi::is_supported_format(&path) {
         return Err(OpenAIError::invalid_request(format!(
             "supported formats: {}",
@@ -30,7 +28,7 @@ async fn main() -> Result<()> {
     }
 
     let mut request = TranscriptionBuilder::gpt_transcribe(path.as_str());
-    if let Some(language) = arguments.next() {
+    if let Ok(language) = std::env::var("AUDIO_LANGUAGE") {
         request = request.language(language);
     }
 

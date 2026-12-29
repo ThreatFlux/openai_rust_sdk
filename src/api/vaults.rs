@@ -9,11 +9,11 @@ use crate::api::base::HttpClient;
 use crate::api::common::{ApiClientConstructors, StandardListParams, build_list_query_params};
 use crate::api::rest::{Query, Rest, endpoints, metadata_query};
 use crate::error::Result;
+use crate::models::shapes::{Deleted, Page};
 use crate::models::vaults::{
     CreateVaultCredentialRequest, CreateVaultRequest, RotateVaultCredentialRequest,
     UpdateVaultRequest, Vault, VaultCredential, VaultStatus,
 };
-use crate::models::shapes::{Deleted, Page};
 use std::collections::HashMap;
 
 /// Vaults API client
