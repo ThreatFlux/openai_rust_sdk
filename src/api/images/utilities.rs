@@ -8,7 +8,11 @@ use std::path::Path;
 pub struct ImageUtils;
 
 impl ImageUtils {
-    /// Check if an image is square (required for edits/variations)
+    /// Guess from the file name whether an image is square
+    #[deprecated(
+        since = "4.0.0",
+        note = "only looks at the file name; image edits no longer need a square image"
+    )]
     pub async fn is_square_image(image_path: impl AsRef<Path>) -> Result<bool> {
         // Preserve the public async contract; this legacy heuristic performs no I/O.
         std::future::ready(Self::check_square_filename(image_path.as_ref())).await
@@ -26,16 +30,13 @@ impl ImageUtils {
         Ok(filename.contains("square") || filename.contains("1024x1024"))
     }
 
-    /// Estimate image file size in bytes
+    /// Roughly estimate the size of an image file in bytes.
+    ///
+    /// Sizes without fixed dimensions, such as `auto`, count as 1024x1024.
     #[must_use]
     pub fn estimate_file_size(size: &ImageSize, format: &str) -> u64 {
-        let pixel_count = match size {
-            ImageSize::Size256x256 => 256 * 256,
-            ImageSize::Size512x512 => 512 * 512,
-            ImageSize::Size1024x1024 => 1024 * 1024,
-            ImageSize::Size1792x1024 => 1792 * 1024,
-            ImageSize::Size1024x1792 => 1024 * 1792,
-        };
+        let (width, height) = size.dimensions().unwrap_or((1024, 1024));
+        let pixel_count = u64::from(width) * u64::from(height);
 
         match format.to_lowercase().as_str() {
             "png" => pixel_count * 3, // Rough estimate: 3 bytes per pixel for PNG
@@ -77,18 +78,13 @@ impl ImageUtils {
         }
 
         // Check file name for operation-specific requirements
-        match operation {
-            "edit" | "variation" => {
-                // These operations require PNG format and square images
-                if let Some(ext) = path.extension()
-                    && ext.to_str().unwrap_or("").to_lowercase() != "png"
-                {
-                    return Err(OpenAIError::invalid_request(
-                        "Image edits and variations require PNG format",
-                    ));
-                }
-            }
-            _ => {}
+        if operation == "variation"
+            && let Some(ext) = path.extension()
+            && ext.to_str().unwrap_or("").to_lowercase() != "png"
+        {
+            return Err(OpenAIError::invalid_request(
+                "Image variations require PNG format",
+            ));
         }
 
         Ok(())
@@ -132,32 +128,39 @@ impl ImageRecommendationUtils {
             "avatar" | "profile" => (
                 ImageModels::GPT_IMAGE_2_6_SUNBURST.to_string(),
                 ImageSize::Size1024x1024,
-                Some(ImageQuality::Hd),
+                Some(ImageQuality::High),
                 None,
             ),
             "wallpaper" | "background" => (
                 ImageModels::GPT_IMAGE_2_6_SUNBURST.to_string(),
-                ImageSize::Size1792x1024,
-                Some(ImageQuality::Hd),
+                ImageSize::Size1536x1024,
+                Some(ImageQuality::High),
                 None,
             ),
             "poster" | "vertical" => (
                 ImageModels::GPT_IMAGE_2_6_SUNBURST.to_string(),
-                ImageSize::Size1024x1792,
-                Some(ImageQuality::Hd),
+                ImageSize::Size1024x1536,
+                Some(ImageQuality::High),
                 None,
             ),
             _ => (
                 ImageModels::GPT_IMAGE_2_6_FLARE.to_string(),
                 ImageSize::Size1024x1024,
-                Some(ImageQuality::Standard),
+                Some(ImageQuality::Medium),
                 None,
             ),
         }
     }
 
-    /// Estimate cost for image generation
-    /// Based on `OpenAI` pricing (as of 2024)
+    /// Per-image list prices of the retired DALL-E models, as this crate recorded them in 2024.
+    ///
+    /// Returns NaN for every other model. GPT image models are billed by token:
+    /// read the counts from [`ImageResponse::usage`](crate::models::images::ImageResponse::usage)
+    /// and the rates from OpenAI's pricing page.
+    #[deprecated(
+        since = "4.0.0",
+        note = "covers only the retired DALL-E models; use ImageResponse::usage with current token prices"
+    )]
     #[must_use]
     pub fn estimate_cost(
         model: &str,
@@ -191,7 +194,7 @@ impl ImageRecommendationUtils {
                     _ => 0.020,                        // Default to 1024x1024
                 }
             }
-            _ => 0.040, // Default to DALL-E 3 standard pricing
+            _ => f64::NAN,
         };
 
         base_cost * f64::from(count)
@@ -223,10 +226,32 @@ mod tests {
     }
 
     #[test]
-    fn validate_image_edit_requires_png() {
-        let result = ImageUtils::validate_image_requirements("edit", "test.jpg");
-        assert!(result.is_err());
-        let result = ImageUtils::validate_image_requirements("edit", "test.png");
-        assert!(result.is_ok());
+    fn edits_accept_every_input_format() {
+        for (operation, path, accepted) in [
+            ("edit", "test.jpg", true),
+            ("edit", "test.webp", true),
+            ("edit", "test.bmp", false),
+            ("variation", "test.jpg", false),
+            ("variation", "test.png", true),
+        ] {
+            let result = ImageUtils::validate_image_requirements(operation, path);
+            assert_eq!(result.is_ok(), accepted, "{operation} {path}");
+        }
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn token_billed_models_have_no_per_image_price() {
+        let size = ImageSize::Size1024x1024;
+        let cost = |model| ImageRecommendationUtils::estimate_cost(model, &size, None, 1);
+        assert!(cost(ImageModels::GPT_IMAGE_2_6_FLARE).is_nan());
+        assert!(cost("dall-e-3") > 0.0);
+    }
+
+    #[test]
+    fn file_size_estimate_covers_custom_sizes() {
+        let estimate = |size| ImageUtils::estimate_file_size(&size, "png");
+        assert_eq!(estimate(ImageSize::custom(1536, 864)), 1536 * 864 * 3);
+        assert_eq!(estimate(ImageSize::Auto), 1024 * 1024 * 3);
     }
 }

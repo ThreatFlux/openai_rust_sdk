@@ -19,6 +19,8 @@ pub mod containers;
 pub mod custom_tools;
 /// Embeddings API for vector representations
 pub mod embeddings;
+/// Typed server-sent event streams
+pub mod event_stream;
 /// Files API for file upload, management, and retrieval
 pub mod files;
 /// Fine-tuning API client (self-serve jobs closed by OpenAI on 2026-12-15)
@@ -33,6 +35,8 @@ pub mod images;
 pub mod models;
 /// Moderations API for content policy classification
 pub mod moderations;
+/// File parts and form fields for multipart uploads
+pub mod multipart;
 /// Real-time Audio API for WebRTC-based audio streaming
 pub mod realtime_audio;
 /// Response API implementation

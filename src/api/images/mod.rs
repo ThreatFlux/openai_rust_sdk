@@ -1,13 +1,15 @@
 //! # Images API
 //!
-//! This module provides access to OpenAI's Images API for generating,
-//! editing, and creating variations of images using DALL-E models.
+//! This module provides access to OpenAI's Images API for generating and
+//! editing images with the GPT image models.
 
 mod builders;
+mod edits;
 mod operations;
 mod utilities;
 
 pub use builders::*;
+pub use edits::*;
 pub use operations::*;
 pub use utilities::*;
 

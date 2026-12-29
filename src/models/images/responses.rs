@@ -3,21 +3,124 @@
 //! Response structures for image generation endpoints including image data
 //! and response utilities.
 
+use super::types::{ImageBackground, ImageOutputFormat, ImageQuality, ImageSize};
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// Response from image generation endpoints
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct ImageResponse {
     /// The Unix timestamp when the images were created
     pub created: u64,
 
     /// The generated images
+    #[serde(default)]
     pub data: Vec<ImageData>,
+
+    /// Background of the images
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<ImageBackground>,
+
+    /// File format of the images
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_format: Option<ImageOutputFormat>,
+
+    /// Quality of the images
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<ImageQuality>,
+
+    /// Size of the images
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<ImageSize>,
+
+    /// Tokens used by the image model
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<ImageUsage>,
+
+    /// Tokens used by the model that wrote `svg` output
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub svg_usage: Option<SvgUsage>,
+
+    /// Model that made the images, which can be a dated snapshot
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+
+    /// Safety identifier that was applied
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety_identifier: Option<String>,
+
+    /// Fields this crate doesn't model
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Tokens used by an image model
+#[derive(Debug, Clone, Default, Ser, De)]
+#[non_exhaustive]
+pub struct ImageUsage {
+    /// Image and text tokens in the input
+    pub input_tokens: u64,
+    /// Tokens in the output
+    pub output_tokens: u64,
+    /// Input and output tokens together
+    pub total_tokens: u64,
+    /// Input tokens by kind
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens_details: Option<ImageTokensDetails>,
+    /// Output tokens by kind
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens_details: Option<ImageTokensDetails>,
+    /// Fields this crate doesn't model
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Image model tokens by kind
+#[derive(Debug, Clone, Default, Ser, De)]
+#[non_exhaustive]
+pub struct ImageTokensDetails {
+    /// Text tokens
+    #[serde(default)]
+    pub text_tokens: u64,
+    /// Image tokens
+    #[serde(default)]
+    pub image_tokens: u64,
+    /// Fields this crate doesn't model
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Tokens used by the model that wrote `svg` output
+#[derive(Debug, Clone, Default, Ser, De)]
+#[non_exhaustive]
+pub struct SvgUsage {
+    /// Model that wrote the SVG
+    pub model: String,
+    /// Tokens in the input
+    pub input_tokens: u64,
+    /// Tokens in the output
+    pub output_tokens: u64,
+    /// Input and output tokens together
+    pub total_tokens: u64,
+    /// Output tokens spent on reasoning
+    #[serde(default)]
+    pub reasoning_tokens: u64,
+    /// Fields this crate doesn't model
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Decode base64 image data
+pub(super) fn decode_base64(data: &str) -> Result<Vec<u8>, String> {
+    use base64::{Engine as _, engine::general_purpose};
+    general_purpose::STANDARD
+        .decode(data)
+        .map_err(|e| format!("Failed to decode base64: {e}"))
 }
 
 /// Individual image data in the response
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct ImageData {
     /// The URL of the generated image (if `response_format` is url)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -30,6 +133,10 @@ pub struct ImageData {
     /// The revised prompt used for generation (DALL-E 3 only)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revised_prompt: Option<String>,
+
+    /// Edit state to send back with this image when editing it again
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted_edit_state: Option<String>,
 }
 
 impl ImageData {
@@ -65,15 +172,10 @@ impl ImageData {
 
     /// Decode base64 image data to bytes
     pub fn decode_b64_json(&self) -> Result<Vec<u8>, String> {
-        match &self.b64_json {
-            Some(b64_data) => {
-                use base64::{Engine as _, engine::general_purpose};
-                general_purpose::STANDARD
-                    .decode(b64_data)
-                    .map_err(|e| format!("Failed to decode base64: {e}"))
-            }
-            None => Err("No base64 data available".to_string()),
-        }
+        self.b64_json.as_deref().map_or_else(
+            || Err("No base64 data available".to_string()),
+            decode_base64,
+        )
     }
 
     /// Save base64 image data to file
@@ -134,8 +236,8 @@ mod tests {
     fn test_image_data_methods() {
         let image_data = ImageData {
             url: Some("https://example.com/image.png".to_string()),
-            b64_json: None,
             revised_prompt: Some("A revised prompt".to_string()),
+            ..ImageData::default()
         };
 
         assert!(image_data.has_url());
@@ -151,15 +253,14 @@ mod tests {
             data: vec![
                 ImageData {
                     url: Some("https://example.com/image1.png".to_string()),
-                    b64_json: None,
-                    revised_prompt: None,
+                    ..ImageData::default()
                 },
                 ImageData {
                     url: Some("https://example.com/image2.png".to_string()),
-                    b64_json: None,
-                    revised_prompt: None,
+                    ..ImageData::default()
                 },
             ],
+            ..ImageResponse::default()
         };
 
         assert_eq!(response.count(), 2);

@@ -3,10 +3,34 @@
 //! Constructor and method implementations for image request and response types.
 
 use super::common::ImageRequestCommon;
-use super::requests::{ImageEditRequest, ImageGenerationRequest, ImageVariationRequest};
-use super::types::{ImageModels, ImageQuality, ImageResponseFormat, ImageSize, ImageStyle};
-use super::validation::{validate_gpt_image_output, validate_request};
+use super::options::ImageOptions;
+use super::requests::{
+    ImageEditRequest, ImageGenerationRequest, ImageReference, ImageReferenceEditRequest,
+    ImageVariationRequest,
+};
+use super::types::{
+    ImageModels, ImageQuality, ImageResponseFormat, ImageSize, ImageStyle, InputFidelity,
+};
+use super::validation::{
+    errors, validate_gpt_image_output, validate_input_image_count, validate_request,
+};
 use serde_json::{Value, json};
+
+/// Change a payload to the parameters that GPT image models accept.
+///
+/// They have no `response_format`, since they always return base64 data, and
+/// name their quality levels differently from DALL-E 3.
+fn use_gpt_image_parameters(payload: &mut Value, quality: Option<&ImageQuality>) {
+    let Some(fields) = payload.as_object_mut() else {
+        return;
+    };
+    fields.remove("response_format");
+    match quality {
+        Some(ImageQuality::Standard) => fields.insert("quality".into(), json!("medium")),
+        Some(ImageQuality::Hd) => fields.insert("quality".into(), json!("high")),
+        _ => None,
+    };
+}
 
 impl ImageGenerationRequest {
     /// Create a new image generation request
@@ -20,6 +44,7 @@ impl ImageGenerationRequest {
             size: None,
             style: None,
             user: None,
+            options: ImageOptions::default(),
         }
     }
 
@@ -64,26 +89,23 @@ impl ImageGenerationRequest {
         self
     }
 
+    /// Set the output options
+    #[must_use]
+    pub fn with_options(mut self, options: ImageOptions) -> Self {
+        self.options = options;
+        self
+    }
+
     /// Validate the request parameters
     pub fn validate(&self) -> Result<(), String> {
         validate_request(self)
     }
 
     /// Serialize the request the way the selected model accepts it.
-    ///
-    /// GPT image models have no `response_format`, since they always return
-    /// base64 data, and name their quality levels differently from DALL-E 3.
     pub fn to_payload(&self) -> serde_json::Result<Value> {
         let mut payload = serde_json::to_value(self)?;
-        if ImageModels::is_gpt_image(&self.model)
-            && let Some(fields) = payload.as_object_mut()
-        {
-            fields.remove("response_format");
-            match self.quality {
-                Some(ImageQuality::Standard) => fields.insert("quality".into(), json!("medium")),
-                Some(ImageQuality::Hd) => fields.insert("quality".into(), json!("high")),
-                None => None,
-            };
+        if ImageModels::is_gpt_image(&self.model) {
+            use_gpt_image_parameters(&mut payload, self.quality.as_ref());
         }
         Ok(payload)
     }
@@ -102,10 +124,48 @@ impl ImageEditRequest {
             mask: None,
             prompt: prompt.into(),
             n: None,
+            quality: None,
             response_format: None,
             size: None,
+            input_fidelity: None,
+            encrypted_edit_state: None,
             user: None,
+            options: ImageOptions::default(),
         }
+    }
+
+    /// Create a request for files that carry their own names, as
+    /// [`ImagesApi::edit_images`](crate::api::images::ImagesApi::edit_images) takes them
+    pub fn for_files(model: impl Into<String>, prompt: impl Into<String>) -> Self {
+        Self::new(model, String::new(), prompt)
+    }
+
+    /// Set the image quality
+    #[must_use]
+    pub fn with_quality(mut self, quality: ImageQuality) -> Self {
+        self.quality = Some(quality);
+        self
+    }
+
+    /// Set how closely to match the input images
+    #[must_use]
+    pub const fn with_input_fidelity(mut self, fidelity: InputFidelity) -> Self {
+        self.input_fidelity = Some(fidelity);
+        self
+    }
+
+    /// Send back the edit state that came with the first input image
+    #[must_use]
+    pub fn with_encrypted_edit_state(mut self, state: impl Into<String>) -> Self {
+        self.encrypted_edit_state = Some(state.into());
+        self
+    }
+
+    /// Set the output options
+    #[must_use]
+    pub fn with_options(mut self, options: ImageOptions) -> Self {
+        self.options = options;
+        self
     }
 
     /// Set the mask image
@@ -148,14 +208,126 @@ impl ImageEditRequest {
         if ImageModels::is_gpt_image(&self.model) {
             validate_gpt_image_output(self.response_format.as_ref(), self.size.as_ref())?;
         }
-        Ok(())
+        self.options.validate()
     }
 
-    /// The `response_format` to send, which GPT image models do not accept.
-    pub(crate) fn wire_response_format(&self) -> Option<&ImageResponseFormat> {
-        self.response_format
-            .as_ref()
-            .filter(|_| !ImageModels::is_gpt_image(&self.model))
+    /// Serialize the fields other than the files the way the selected model accepts them.
+    pub fn to_payload(&self) -> serde_json::Result<Value> {
+        let mut payload = serde_json::to_value(self)?;
+        if ImageModels::is_gpt_image(&self.model) {
+            use_gpt_image_parameters(&mut payload, self.quality.as_ref());
+        }
+        Ok(payload)
+    }
+}
+
+impl ImageReferenceEditRequest {
+    /// Edit images given by URL or file ID
+    pub fn new(
+        model: impl Into<String>,
+        prompt: impl Into<String>,
+        images: impl IntoIterator<Item = ImageReference>,
+    ) -> Self {
+        Self {
+            model: Some(model.into()),
+            prompt: prompt.into(),
+            images: Some(images.into_iter().collect()),
+            ..Self::default()
+        }
+    }
+
+    /// Continue a stored edit by the `x-request-id` of its response
+    pub fn continue_from(
+        previous_request_id: impl Into<String>,
+        prompt: impl Into<String>,
+    ) -> Self {
+        Self {
+            previous_request_id: Some(previous_request_id.into()),
+            prompt: prompt.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Set whether to store this edit so that a later one can continue it
+    #[must_use]
+    pub const fn with_store(mut self, store: bool) -> Self {
+        self.store = Some(store);
+        self
+    }
+
+    /// Send back the edit state that came with the first input image
+    #[must_use]
+    pub fn with_encrypted_edit_state(mut self, state: impl Into<String>) -> Self {
+        self.encrypted_edit_state = Some(state.into());
+        self
+    }
+
+    /// Set the mask
+    #[must_use]
+    pub fn with_mask(mut self, mask: ImageReference) -> Self {
+        self.mask = Some(mask);
+        self
+    }
+
+    /// Set the markup drawn over the first image
+    #[must_use]
+    pub fn with_markup(mut self, markup: ImageReference) -> Self {
+        self.markup = Some(markup);
+        self
+    }
+
+    /// Set the number of images to generate
+    #[must_use]
+    pub const fn with_n(mut self, n: u32) -> Self {
+        self.n = Some(n);
+        self
+    }
+
+    /// Set the image quality
+    #[must_use]
+    pub fn with_quality(mut self, quality: ImageQuality) -> Self {
+        self.quality = Some(quality);
+        self
+    }
+
+    /// Set the image size
+    #[must_use]
+    pub fn with_size(mut self, size: ImageSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+
+    /// Set how closely to match the input images
+    #[must_use]
+    pub const fn with_input_fidelity(mut self, fidelity: InputFidelity) -> Self {
+        self.input_fidelity = Some(fidelity);
+        self
+    }
+
+    /// Set the output options
+    #[must_use]
+    pub fn with_options(mut self, options: ImageOptions) -> Self {
+        self.options = options;
+        self
+    }
+
+    /// Validate the request parameters
+    pub fn validate(&self) -> Result<(), String> {
+        if self.previous_request_id.is_none() || self.images.is_some() {
+            validate_input_image_count(self.images.as_ref().map_or(0, Vec::len))?;
+        }
+        if self.mask.is_some() && self.markup.is_some() {
+            return Err(errors::MASK_AND_MARKUP.to_string());
+        }
+        self.options.validate()?;
+        validate_gpt_image_output(None, self.size.as_ref())
+    }
+
+    /// Serialize the request
+    pub fn to_payload(&self) -> serde_json::Result<Value> {
+        let mut payload = serde_json::to_value(self)?;
+        use_gpt_image_parameters(&mut payload, self.quality.as_ref());
+        Ok(payload)
     }
 }
 
@@ -236,7 +408,7 @@ mod tests {
         assert!(edit.validate().is_ok());
         let edit = edit.with_response_format(ImageResponseFormat::B64Json);
         assert!(edit.validate().is_ok());
-        assert!(edit.wire_response_format().is_none());
+        assert!(edit.to_payload().unwrap().get("response_format").is_none());
     }
 
     #[test]

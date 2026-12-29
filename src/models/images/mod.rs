@@ -7,8 +7,12 @@
 pub mod builders;
 /// Common functionality and traits
 pub mod common;
+/// Events of streamed generations and edits
+pub mod events;
 /// Method implementations for request and response types  
 pub mod implementations;
+/// Output options shared by generation and edits
+pub mod options;
 /// Request type definitions
 pub mod requests;
 /// Response type definitions
@@ -20,6 +24,8 @@ pub mod validation;
 
 // Re-export all public items to maintain API compatibility
 pub use builders::*;
+pub use events::*;
+pub use options::*;
 pub use requests::*;
 pub use responses::*;
 pub use types::*;

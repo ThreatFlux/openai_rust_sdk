@@ -2,7 +2,8 @@
 
 #![allow(deprecated)] // Image variations stay callable until they are removed.
 
-use super::{ImageFormBuilder, ImageRequestBuilder, ImagesApi};
+use super::{ImageEditFiles, ImageFormBuilder, ImageRequestBuilder, ImagesApi};
+use crate::api::multipart::FilePart;
 use crate::error::{OpenAIError, Result};
 use crate::models::images::{
     ImageEditRequest, ImageGenerationRequest, ImageModels, ImageQuality, ImageResponse,
@@ -10,6 +11,16 @@ use crate::models::images::{
 };
 use std::path::Path;
 use tokio::fs;
+
+/// Name image data, treating a name without a known extension as PNG
+fn named_image(name: &str, default: &str, data: Vec<u8>) -> FilePart {
+    let file = FilePart::new(if name.is_empty() { default } else { name }, data);
+    if file.mime_type().starts_with("image/") {
+        file
+    } else {
+        file.with_mime_type("image/png")
+    }
+}
 
 impl ImagesApi {
     /// Generate images from text prompts
@@ -22,40 +33,22 @@ impl ImagesApi {
             .await
     }
 
-    /// Edit images with masks
+    /// Edit one image, optionally with a mask.
+    ///
+    /// The file names come from the request. Use [`edit_images`](Self::edit_images)
+    /// for several images or for markup.
     pub async fn create_image_edit(
         &self,
         request: &ImageEditRequest,
         image_data: Vec<u8>,
         mask_data: Option<Vec<u8>>,
     ) -> Result<ImageResponse> {
-        request.validate().map_err(OpenAIError::invalid_request)?;
-
-        // Create multipart form
-        let mut form = ImageFormBuilder::create_image_multipart_form(
-            "image",
-            image_data,
-            &request.image,
-            &request.model,
-        )?
-        .text("prompt", request.prompt.clone());
-
-        // Add mask if provided
-        if let (Some(mask_bytes), Some(mask_name)) = (mask_data, &request.mask) {
-            form = ImageFormBuilder::add_image_part(form, "mask", mask_bytes, mask_name)?;
+        let mut files = ImageEditFiles::new([named_image(&request.image, "image.png", image_data)]);
+        if let Some(mask_data) = mask_data {
+            let name = request.mask.as_deref().unwrap_or_default();
+            files = files.with_mask(named_image(name, "mask.png", mask_data));
         }
-
-        form = ImageFormBuilder::add_optional_form_fields(
-            form,
-            request.n,
-            request.wire_response_format(),
-            request.size.as_ref(),
-            request.user.as_ref(),
-        )?;
-
-        self.http_client
-            .post_multipart("/v1/images/edits", form)
-            .await
+        self.edit_images(request, files).await
     }
 
     /// Create variations of images

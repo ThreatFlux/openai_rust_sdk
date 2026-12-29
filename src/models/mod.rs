@@ -29,7 +29,7 @@ pub mod fine_tuning;
 pub mod functions;
 /// GPT-5 specific models and configuration
 pub mod gpt5;
-/// Images models for DALL-E image generation, editing, and variations
+/// Images models for image generation and editing
 pub mod images;
 /// Models API for listing and retrieving model information
 #[allow(clippy::module_inception)]
@@ -54,6 +54,8 @@ pub mod skills;
 pub mod threads;
 /// Comprehensive tools support (web search, file search, MCP, etc.)
 pub mod tools;
+/// Shared shape of server-sent event enums
+pub(crate) mod typed_events;
 /// Uploads models for multipart large file uploads
 pub mod uploads;
 /// Vector stores models for RAG and knowledge management
@@ -139,8 +141,10 @@ pub use images::builders as image_builders;
 pub use images::requests as image_requests;
 pub use images::types as image_types;
 pub use images::{
-    ImageData, ImageEditRequest, ImageGenerationRequest, ImageModels, ImageQuality, ImageResponse,
-    ImageResponseFormat, ImageSize, ImageStyle, ImageVariationRequest,
+    ImageBackground, ImageData, ImageEditRequest, ImageGenerationRequest, ImageModels,
+    ImageOptions, ImageOutputFormat, ImageQuality, ImageReference, ImageReferenceEditRequest,
+    ImageResponse, ImageResponseFormat, ImageSize, ImageStreamEvent, ImageStyle, ImageUsage,
+    ImageVariationRequest,
 };
 
 // Models API - explicit exports to avoid conflicts
