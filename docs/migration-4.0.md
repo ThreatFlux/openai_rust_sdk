@@ -112,7 +112,7 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `ResponseUsage`, the token details, `ResponseCreateOptions`,
   `CompactResponseRequest`, `PromptCacheOptions` and `ReasoningConfig` have new
   fields.
-- `ResponseOutput` and `StreamDelta` have a `refusal`.
+- `ResponseOutput` and `StreamDelta` have a `refusal`, and `ToolCallDelta` has a `custom`.
 - `ResponseObject::output_text` holds only the assistant's messages, not reasoning.
 - Stored prompt templates ended on November 30, 2026. Keep prompts in your code.
 - `FunctionResponseResult` has a `refusal`.

@@ -3,7 +3,7 @@
 use crate::error::{OpenAIError, Result};
 use crate::models::functions::FunctionCall;
 use crate::models::responses::{
-    FunctionCallDelta, ResponseChoice, ResponseOutput, ResponseResult, StreamChoice, StreamChunk,
+    ResponseChoice, ResponseOutput, ResponseResult, StreamChoice, StreamChunk,
 };
 use std::collections::BTreeMap;
 
@@ -59,7 +59,12 @@ impl FunctionStreamState {
                 builder.call_id = Some(id.clone());
             }
             if let Some(function) = &delta.function {
-                read_function(builder, function, events);
+                let (name, arguments) = (&function.name, &function.arguments);
+                read_call(builder, name.as_deref(), arguments.as_deref(), events);
+            }
+            if let Some(custom) = &delta.custom {
+                let (name, input) = (&custom.name, &custom.input);
+                read_call(builder, name.as_deref(), input.as_deref(), events);
             }
         }
     }
@@ -113,27 +118,28 @@ impl FunctionStreamState {
     }
 }
 
-/// Add a piece of a call
-fn read_function(
+/// Add a piece of a call: a function's JSON arguments, or the raw input of a custom tool
+fn read_call(
     builder: &mut FunctionCallBuilder,
-    function: &FunctionCallDelta,
+    name: Option<&str>,
+    arguments: Option<&str>,
     events: &mut Vec<FunctionStreamEvent>,
 ) {
-    if let Some(name) = &function.name {
-        builder.name = Some(name.clone());
+    if let Some(name) = name {
+        builder.name = Some(name.to_string());
         if let Some(call_id) = &builder.call_id {
             events.push(FunctionStreamEvent::FunctionCallStarted {
                 call_id: call_id.clone(),
-                function_name: name.clone(),
+                function_name: name.to_string(),
             });
         }
     }
-    if let Some(arguments) = &function.arguments {
+    if let Some(arguments) = arguments {
         builder.arguments.push_str(arguments);
         if let Some(call_id) = &builder.call_id {
             events.push(FunctionStreamEvent::FunctionCallArgumentsDelta {
                 call_id: call_id.clone(),
-                arguments_delta: arguments.clone(),
+                arguments_delta: arguments.to_string(),
             });
         }
     }

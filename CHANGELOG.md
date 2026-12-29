@@ -25,7 +25,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   `create_response` refuses `stream: true`.
 - `ResponsesApi` and `StreamingApi` refuse settings that Chat Completions doesn't
   have, such as `previous_response_id` and `enhanced_tools`, instead of ignoring them.
-- `ResponseOutput` and `StreamDelta` have a new field, `refusal`.
+- `ResponseOutput` and `StreamDelta` have a new field, `refusal`, and `ToolCallDelta`
+  has `custom`.
 - `AdminApiKey.value` is a `Secret`, and `BatchApi::wait_for_completion` returns
   `Timeout` at its deadline.
 

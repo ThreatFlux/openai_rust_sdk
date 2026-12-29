@@ -476,6 +476,33 @@ async fn chat_function_streams_send_the_tools_and_keep_the_order_of_calls() {
 }
 
 #[tokio::test]
+async fn chat_function_streams_deliver_custom_tool_calls() {
+    let custom = |delta: Value| chunk(json!({"tool_calls": [delta]}), Value::Null);
+    let events = [
+        custom(
+            json!({"index": 0, "id": "call_sql", "type": "custom", "custom": {"name": "run_sql", "input": ""}}),
+        ),
+        custom(json!({"index": 0, "custom": {"input": "SELECT "}})),
+        chunk(call_delta(1, Some("call_1"), "{}"), Value::Null),
+        custom(json!({"index": 0, "custom": {"input": "1"}})),
+        chunk(json!({}), json!("tool_calls")),
+    ];
+    let events = function_events("gpt-4.1", CHAT, &chat_request(), sse(&events)).await;
+    let expected = [
+        "start call_sql run_sql",
+        "delta call_sql ",
+        "delta call_sql SELECT ",
+        "start call_1 get_weather",
+        "delta call_1 {}",
+        "delta call_sql 1",
+        "call call_sql SELECT 1",
+        "call call_1 {}",
+        "end tool_calls text=None calls=2",
+    ];
+    assert_eq!(events, ok(&expected));
+}
+
+#[tokio::test]
 async fn chat_function_streams_report_errors_and_cut_off_calls() {
     let start = chunk(call_delta(0, Some("call_1"), "{\"ci"), Value::Null);
     let begun = ok(&["start call_1 get_weather", "delta call_1 {\"ci"]);

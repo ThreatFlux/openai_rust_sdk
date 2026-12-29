@@ -136,6 +136,23 @@ pub struct ToolCallDelta {
     /// Function call delta
     #[serde(skip_serializing_if = "Option::is_none")]
     pub function: Option<FunctionCallDelta>,
+    /// Custom tool call delta
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<CustomToolCallDelta>,
+}
+
+/// Delta for custom tool calls in streaming.
+///
+/// OpenAI's API description leaves it out. It has the shape of a custom tool call in a reply
+/// that isn't streamed.
+#[derive(Debug, Clone, Ser, De)]
+pub struct CustomToolCallDelta {
+    /// Tool name (if starting)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Input delta, as plain text
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
 }
 
 /// Delta for function calls in streaming
