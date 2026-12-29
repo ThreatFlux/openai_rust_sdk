@@ -3,6 +3,7 @@ use crate::api::common::{
     ApiClientConstructors, ListQueryParams, StandardListParams, build_list_query_params,
 };
 use crate::api::shared_utilities::EnumConverter;
+use crate::api::sse::without_leading_bom;
 use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
     CompactResponseRequest, CompactedResponse, ContentPart, CreateResponseRequest,
@@ -93,8 +94,7 @@ impl ResponsesApiV2 {
             .http_client
             .post_stream("/v1/responses", &payload)
             .await?;
-        let stream = response
-            .bytes_stream()
+        let stream = without_leading_bom(response.bytes_stream())
             .eventsource()
             .take_while(|event| {
                 futures::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
@@ -476,7 +476,7 @@ mod tests {
         })
         .to_string();
         let sse_body = format!(
-            "event: response.output_text.delta\ndata: {}\n\n\
+            "\u{FEFF}event: response.output_text.delta\ndata: {}\n\n\
 event: response.completed\ndata: {}\n\n",
             delta_event, completed_event
         );
