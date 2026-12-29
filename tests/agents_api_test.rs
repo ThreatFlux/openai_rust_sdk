@@ -673,6 +673,52 @@ async fn vault_secrets_are_sent_but_not_printed() {
     server.verify().await;
 }
 
+#[test]
+fn a_rotated_credential_can_clear_its_expiry_and_scope() {
+    let refresh = OauthRefreshUpdate::new().clear_scope();
+    let update = McpOauthCredentialUpdate::new()
+        .clear_expires_at()
+        .with_refresh(refresh);
+    let auth = CredentialAuthUpdate::McpOauth(Box::new(update));
+    assert_eq!(
+        serde_json::to_value(RotateVaultCredentialRequest::new().with_auth(auth)).unwrap(),
+        json!({"auth": {"type": "mcp_oauth", "expires_at": null, "refresh": {"scope": null}}})
+    );
+    let kept = McpOauthCredentialUpdate::new().with_access_token("new");
+    assert_eq!(
+        serde_json::to_value(kept).unwrap(),
+        json!({"access_token": "new"})
+    );
+}
+
+#[test]
+fn environment_values_and_headers_stay_out_of_debug_output() {
+    let secrets = || HashMap::from([("KEY".to_string(), "hunter2".into())]);
+    let http = McpHttpTransport::new("https://example.com").with_headers(secrets());
+    assert_eq!(
+        serde_json::to_value(&http).unwrap()["headers"],
+        json!({"KEY": "hunter2"})
+    );
+    for debug in [
+        format!("{http:?}"),
+        format!(
+            "{:?}",
+            McpStdioTransport::new("run", "/workspace").with_env(secrets())
+        ),
+        format!("{:?}", HostedEnvironmentConfig::new().with_env(secrets())),
+        format!(
+            "{:?}",
+            CreateEnvironmentTemplateRequest::new().with_env(secrets())
+        ),
+        format!(
+            "{:?}",
+            UpdateEnvironmentTemplateRequest::new().with_env(secrets())
+        ),
+    ] {
+        assert!(!debug.contains("hunter2"), "{debug}");
+    }
+}
+
 #[tokio::test]
 async fn chatkit_uses_its_own_beta_header() {
     let server = MockServer::start().await;

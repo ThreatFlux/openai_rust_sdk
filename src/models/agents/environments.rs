@@ -1,6 +1,6 @@
 //! Workspaces an agent runs in, their files, and reusable templates
 
-use crate::models::shapes::{setters, string_enum};
+use crate::models::shapes::{Secret, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -446,7 +446,7 @@ pub struct HostedEnvironmentConfig {
     pub desktop: Option<Desktop>,
     /// Environment variables made available to the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub env: Option<HashMap<String, String>>,
+    pub env: Option<HashMap<String, Secret>>,
     /// Directories that contain capabilities exposed to the agent. Defaults to an empty list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability_directories: Option<Vec<String>>,
@@ -489,7 +489,7 @@ setters! {
         with_setup_commands(setup_commands: Vec<SetupCommand>);
         with_network(network: NetworkPolicy);
         with_desktop(desktop: Desktop);
-        with_env(env: HashMap<String, String>);
+        with_env(env: HashMap<String, Secret>);
         with_capability_directories(capability_directories: Vec<String>);
         with_skills(skills: Vec<SkillInput>);
         with_plugins(plugins: Vec<InlinePlugin>);

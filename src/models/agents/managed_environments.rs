@@ -5,7 +5,7 @@ use super::environments::{
     EnvironmentStatus, EnvironmentType, FileInput, InlinePlugin, MountedFile, NetworkPolicy,
     SetupCommand, SkillInput,
 };
-use crate::models::shapes::{Change, setters};
+use crate::models::shapes::{Change, Secret, setters};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -141,7 +141,7 @@ pub struct CreateEnvironmentTemplateRequest {
     pub desktop: Option<Desktop>,
     /// Environment variables made available to the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub env: Option<HashMap<String, String>>,
+    pub env: Option<HashMap<String, Secret>>,
     /// Directories that contain capabilities exposed to the agent. Defaults to an empty list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability_directories: Option<Vec<String>>,
@@ -176,7 +176,7 @@ setters! {
         with_setup_commands(setup_commands: Vec<SetupCommand>);
         with_network(network: NetworkPolicy);
         with_desktop(desktop: Desktop);
-        with_env(env: HashMap<String, String>);
+        with_env(env: HashMap<String, Secret>);
         with_capability_directories(capability_directories: Vec<String>);
         with_skills(skills: Vec<SkillInput>);
         with_plugins(plugins: Vec<InlinePlugin>);
@@ -207,7 +207,7 @@ pub struct UpdateEnvironmentTemplateRequest {
     pub desktop: Change<Desktop>,
     /// Replacement confidential environment values.
     #[serde(skip_serializing_if = "Change::is_keep")]
-    pub env: Change<HashMap<String, String>>,
+    pub env: Change<HashMap<String, Secret>>,
     /// Directories that expose capabilities to the agent.
     #[serde(skip_serializing_if = "Change::is_keep")]
     pub capability_directories: Change<Vec<String>>,
@@ -240,7 +240,7 @@ setters! {
         nullable with_setup_commands clear_setup_commands(setup_commands: Vec<SetupCommand>);
         nullable with_network clear_network(network: NetworkPolicy);
         nullable with_desktop clear_desktop(desktop: Desktop);
-        nullable with_env clear_env(env: HashMap<String, String>);
+        nullable with_env clear_env(env: HashMap<String, Secret>);
         nullable with_capability_directories clear_capability_directories(capability_directories: Vec<String>);
         nullable with_skills clear_skills(skills: Vec<SkillInput>);
         nullable with_plugins clear_plugins(plugins: Vec<InlinePlugin>);

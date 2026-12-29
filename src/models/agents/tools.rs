@@ -104,7 +104,7 @@ pub struct McpHttpTransport {
     pub authorization: Option<Secret>,
     /// Additional HTTP headers sent to the MCP server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub headers: Option<HashMap<String, String>>,
+    pub headers: Option<HashMap<String, Secret>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -126,7 +126,7 @@ impl McpHttpTransport {
 setters! {
     McpHttpTransport {
         with_authorization(authorization: into Secret);
-        with_headers(headers: HashMap<String, String>);
+        with_headers(headers: HashMap<String, Secret>);
     }
 }
 
@@ -143,7 +143,7 @@ pub struct McpStdioTransport {
     pub cwd: String,
     /// Environment variables with their values. Only sessions accept them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub env: Option<HashMap<String, String>>,
+    pub env: Option<HashMap<String, Secret>>,
     /// Environment variable names to inherit from the selected execution environment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_vars: Option<Vec<String>>,
@@ -170,7 +170,7 @@ impl McpStdioTransport {
 setters! {
     McpStdioTransport {
         with_args(args: Vec<String>);
-        with_env(env: HashMap<String, String>);
+        with_env(env: HashMap<String, Secret>);
         with_env_vars(env_vars: Vec<String>);
     }
 }

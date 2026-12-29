@@ -255,8 +255,8 @@ pub struct OauthRefreshUpdate {
     pub refresh_token: Option<Secret>,
     /// Replacement space-separated OAuth scopes for refresh requests. Omit to keep the scopes,
     /// or pass `null` to stop sending a scope parameter.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    pub scope: Change<String>,
     /// Client-secret updates for the existing token endpoint authentication method.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_endpoint_auth: Option<TokenEndpointAuthUpdate>,
@@ -276,7 +276,7 @@ impl OauthRefreshUpdate {
 setters! {
     OauthRefreshUpdate {
         with_refresh_token(refresh_token: into Secret);
-        with_scope(scope: into String);
+        nullable with_scope clear_scope(scope: into String);
         with_token_endpoint_auth(token_endpoint_auth: TokenEndpointAuthUpdate);
     }
 }
@@ -351,8 +351,8 @@ pub struct McpOauthCredentialUpdate {
     /// The replacement expiry as an RFC 3339 timestamp, or `null` to clear it. Omitting this
     /// field preserves the expiry unless a new access token is supplied, in which case the
     /// expiry is cleared.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    pub expires_at: Change<String>,
     /// Optional write-only refresh-token and client-secret updates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh: Option<OauthRefreshUpdate>,
@@ -372,7 +372,7 @@ impl McpOauthCredentialUpdate {
 setters! {
     McpOauthCredentialUpdate {
         with_access_token(access_token: into Secret);
-        with_expires_at(expires_at: into String);
+        nullable with_expires_at clear_expires_at(expires_at: into String);
         with_refresh(refresh: OauthRefreshUpdate);
     }
 }
