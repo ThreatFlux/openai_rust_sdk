@@ -13,7 +13,7 @@ async fn main() -> Result<()> {
     tests::core_tests::print_test_header();
 
     tests::core_tests::run_core_api_tests(&api_key).await?;
-    tests::core_tests::run_assistant_related_tests(&api_key).await?;
+    tests::core_tests::run_vector_store_tests(&api_key).await?;
     tests::core_tests::run_specialized_api_tests(&api_key).await?;
 
     tests::core_tests::print_test_footer();

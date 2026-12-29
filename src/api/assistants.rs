@@ -54,6 +54,8 @@
 //! # });
 //! ```
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use crate::api::base::{HttpClient, validate_request};
 use crate::api::common::ApiClientConstructors;
 use crate::constants::endpoints;
@@ -64,6 +66,10 @@ use crate::models::assistants::{
 use crate::{http_delete_beta, http_get_beta};
 
 /// `OpenAI` Assistants API client for managing AI assistants
+#[deprecated(
+    since = "4.0.0",
+    note = "the Assistants API closed on 2026-08-26; use ResponsesApiV2 and ConversationsApi"
+)]
 #[derive(Debug, Clone)]
 pub struct AssistantsApi {
     /// HTTP client for making API requests

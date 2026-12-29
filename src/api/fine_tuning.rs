@@ -64,6 +64,8 @@
 //! # });
 //! ```
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::constants::endpoints;
@@ -80,6 +82,10 @@ use tokio::time;
 type EventCallback = Box<dyn Fn(&FineTuningJobEvent) + Send + Sync>;
 
 /// `OpenAI` Fine-tuning API client for managing fine-tuning jobs
+#[deprecated(
+    since = "4.0.0",
+    note = "self-serve fine-tuning closed on 2026-12-15 and returns HTTP 410; existing fine-tuned models still answer"
+)]
 #[derive(Debug, Clone)]
 pub struct FineTuningApi {
     /// HTTP client for making API requests

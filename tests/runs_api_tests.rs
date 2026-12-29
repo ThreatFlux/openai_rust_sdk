@@ -5,6 +5,8 @@
 //! These tests cover all aspects of run management, tool calling, step tracking,
 //! status monitoring, and error handling.
 
+#![allow(deprecated)] // Closed APIs keep their wire tests until they are removed.
+
 use openai_rust_sdk::api::runs::RunsApi;
 use openai_rust_sdk::models::assistants::AssistantTool;
 use openai_rust_sdk::models::runs::{

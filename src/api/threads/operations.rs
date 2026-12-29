@@ -3,6 +3,8 @@
 //! This module contains all methods related to managing conversation threads,
 //! including creation, retrieval, modification, and deletion operations.
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use super::{
     client::ThreadsApi,
     types::{DeletionStatus, Thread, ThreadRequest},

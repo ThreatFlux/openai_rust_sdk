@@ -77,6 +77,8 @@
 //! # });
 //! ```
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::streaming::helpers::to_streaming_json;
@@ -88,6 +90,10 @@ use crate::models::runs::{
 };
 
 /// `OpenAI` Runs API client for managing assistant run execution
+#[deprecated(
+    since = "4.0.0",
+    note = "the Assistants API closed on 2026-08-26; use ResponsesApiV2"
+)]
 #[derive(Debug, Clone)]
 pub struct RunsApi {
     /// HTTP client for making API requests

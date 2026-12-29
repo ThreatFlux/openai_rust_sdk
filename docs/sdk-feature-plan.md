@@ -67,6 +67,6 @@ alpha graders/checkpoint permissions, and stored Chat Completions operations
 remain separate implementation slices. Each needs its own verified typed models,
 transport semantics, examples, and tests before changing its coverage status.
 
-The Assistants modules remain legacy source-compatibility surfaces. Their presence
-does not establish live endpoint availability after OpenAI's published retirement
-date. New integrations should use Responses and Conversations.
+OpenAI has closed the Assistants, Videos, Evals, and self-serve fine-tuning APIs.
+Their modules remain as deprecated source-compatibility surfaces, and their calls
+fail. New integrations should use Responses and Conversations.

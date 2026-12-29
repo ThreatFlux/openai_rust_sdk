@@ -3,11 +3,17 @@
 //! This module contains the main ThreadsApi struct and its core functionality,
 //! including initialization and common configuration methods.
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::error::Result;
 
 /// `OpenAI` Threads API client for managing conversation threads and messages
+#[deprecated(
+    since = "4.0.0",
+    note = "the Assistants API closed on 2026-08-26; use ConversationsApi"
+)]
 #[derive(Debug, Clone)]
 pub struct ThreadsApi {
     /// HTTP client for making API requests

@@ -58,6 +58,8 @@
 //! # });
 //! ```
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 /// Core client implementation and API struct
 pub mod client;
 /// Message file management functionality

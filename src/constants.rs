@@ -13,7 +13,7 @@ pub const API_VERSION_PREFIX: &str = "/v1";
 pub const CONTENT_TYPE_JSON: &str = "application/json";
 
 /// `OpenAI` Beta header value for assistants API
-pub const OPENAI_BETA_ASSISTANTS: &str = "assistants=v1";
+pub const OPENAI_BETA_ASSISTANTS: &str = "assistants=v2";
 
 /// Common HTTP header names
 pub mod headers {
@@ -628,7 +628,7 @@ mod tests {
         assert_eq!(OPENAI_API_BASE_URL, "https://api.openai.com");
         assert_eq!(API_VERSION_PREFIX, "/v1");
         assert_eq!(CONTENT_TYPE_JSON, "application/json");
-        assert_eq!(OPENAI_BETA_ASSISTANTS, "assistants=v1");
+        assert_eq!(OPENAI_BETA_ASSISTANTS, "assistants=v2");
     }
 
     #[test]

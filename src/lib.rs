@@ -3,7 +3,7 @@
 //! `openai_rust_sdk` is an unofficial, async, type-safe Rust client for the OpenAI API. The
 //! [Responses API](api::responses_v2) is the recommended starting point for new integrations;
 //! the crate also covers conversations, streaming and tools, Batch, files, vector stores,
-//! media, Realtime, fine-tuning, evals, and administration APIs.
+//! media, Realtime, and administration APIs.
 //!
 //! This community-maintained crate is not affiliated with, endorsed by, or maintained by OpenAI.
 //! The API changes quickly, so consult the dated
@@ -13,7 +13,7 @@
 //! ## Quick start
 //!
 //! Set `OPENAI_API_KEY` and choose `OPENAI_MODEL` explicitly (for example,
-//! [`gpt-5.6-luna`](https://developers.openai.com/api/docs/models/gpt-5.6-luna)), then create a
+//! [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna)), then create a
 //! response:
 //!
 //! ```rust,no_run
@@ -48,10 +48,12 @@
 //!
 //! ## API lifecycle
 //!
-//! Responses and Conversations are the modern integration path. Assistants, Threads, and Runs
-//! remain available for migration, but OpenAI has deprecated the Assistants API and announced its
-//! shutdown for August 26, 2026. See OpenAI's
-//! [migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses).
+//! Responses and Conversations are the modern integration path. OpenAI has closed the
+//! Assistants API (August 26, 2026), the Videos API (September 24, 2026), the Evals API
+//! (November 30, 2026), and self-serve fine-tuning (December 15, 2026). Their clients remain as
+//! deprecated items so that existing code still compiles, but calls to them fail. See OpenAI's
+//! [migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses) and
+//! [deprecations page](https://developers.openai.com/api/docs/deprecations).
 //!
 //! ## Cargo features
 //!
@@ -151,6 +153,7 @@ pub mod webhooks;
 // Re-export main OpenAI API types for convenience
 pub use api::batch::BatchApi;
 pub use api::streaming::StreamingApi;
+#[allow(deprecated)] // Closed APIs stay exported until they are removed.
 pub use api::{
     AdminApi, AssistantsApi, ConversationsApi, CustomToolsApi, EvalsApi, FineTuningApi,
     FunctionsApi, RealtimeAudioApi, ResponsesApi, RunsApi, SkillsApi, ThreadsApi, UploadsApi,

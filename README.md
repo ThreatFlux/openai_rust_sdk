@@ -57,16 +57,16 @@ cargo add tokio --features macros,rt-multi-thread
 ```
 
 Set your credentials and choose a model explicitly. `OPENAI_MODEL` is required by this example;
-[`gpt-5.6-luna`](https://developers.openai.com/api/docs/models/gpt-5.6-luna) is one
+[`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna) is one
 option for cost-sensitive, high-volume workloads:
 
 ```bash
 export OPENAI_API_KEY="your_api_key_here"
-export OPENAI_MODEL="gpt-5.6-luna"
+export OPENAI_MODEL="gpt-6-luna"
 ```
 
 PowerShell users can set `$Env:OPENAI_API_KEY = "your_api_key_here"` and
-`$Env:OPENAI_MODEL = "gpt-5.6-luna"`.
+`$Env:OPENAI_MODEL = "gpt-6-luna"`.
 
 Create `src/main.rs`:
 
@@ -118,10 +118,10 @@ operations but does not yet mirror every endpoint or event in the current OpenAI
 | Responses and Conversations | Supported | [Quick start](examples/quickstart.rs), [Responses example](examples/responses_api.rs) |
 | Typed streaming and tools | Partial | [Streaming](examples/responses_api.rs), [MCP](examples/responses_mcp_tool.rs), [response formats](examples/response_format_demo.rs) |
 | Batch, Files, Uploads, and Vector Stores | Supported | [Batch](examples/batch_list_jobs.rs), [Files](examples/files_demo.rs), [Vector Stores](examples/vector_stores_demo.rs) |
-| Audio, Images, and Videos | Partial | [Audio](examples/audio_demo.rs), [Images](examples/images_demo.rs) |
+| Audio and Images | Partial | [Audio](examples/audio_demo.rs), [Images](examples/images_demo.rs) |
 | Realtime | Partial | [Realtime example](examples/realtime_audio_demo.rs) |
-| Evals, Fine-tuning, and Administration | Partial | [Fine-tuning](examples/fine_tuning_demo.rs) |
-| Assistants, Threads, and Runs | Legacy | [Migration guidance](https://developers.openai.com/api/docs/guides/migrate-to-responses) |
+| Administration | Partial | [API coverage](docs/api-coverage.md) |
+| Assistants, Threads, Runs, Videos, Evals, and self-serve fine-tuning | Closed by OpenAI | [Migration guidance](https://developers.openai.com/api/docs/guides/migrate-to-responses) |
 
 See [API coverage](docs/api-coverage.md) for endpoint-level notes, lifecycle information, and
 currently unsupported surfaces.

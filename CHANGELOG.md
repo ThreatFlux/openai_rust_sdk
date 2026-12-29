@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Replace built-in default models that OpenAI has shut down. Image calls default
+  to GPT Image 2.6 instead of DALL-E, `GPT5Api` and `GPT5RequestBuilder` to the
+  GPT-6 family instead of GPT-5, `AudioApi::transcribe` to `gpt-transcribe`
+  instead of `whisper-1`, and `BatchJobGenerator::new(None)` to `gpt-6-luna`
+  instead of `gpt-4`. `GPT5ModelSelector` no longer recommends retired models.
+- Send GPT image models only the parameters they accept: no `response_format`,
+  and `standard`/`hd` quality as `medium`/`high`. A URL response, a style, or a
+  size below the minimum is rejected before the request is sent.
+- `GPT5Api` now calls `POST /v1/responses`. It used Chat Completions before and
+  silently dropped reasoning, verbosity, tools, tool choice, and
+  `previous_response_id`.
+- Chat Completions requests to reasoning models send `max_completion_tokens`,
+  because these models reject `max_tokens`.
+
+### Deprecated
+
+- The clients of APIs that OpenAI has closed: `AssistantsApi`, `ThreadsApi`,
+  `RunsApi`, `VideosApi`, `EvalsApi`, `FineTuningApi`, and image variations.
+- Text to speech, which ends on January 6, 2027, and audio translation, which
+  ends on February 26, 2027.
+- Constants and constructors for retired models. Each note names the shutdown
+  date and the replacement.
+
+### Added
+
+- Constants for the GPT-6 family, GPT-5.5, GPT Image 2.5 and 2.6,
+  `gpt-transcribe`, GPT Realtime 2.1, and the omni moderation models.
+
+## [3.0.0] - 2026-11-18
+
 ### Breaking
 
 - Replace public Realtime chrono timestamps with SDK-reexported Jiff 1.0.1

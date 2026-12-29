@@ -11,9 +11,9 @@ including known gaps and legacy endpoints, use the canonical
 | Responses | Typed create, retrieve, list, cancel, compact, token-counting, input-item, and streaming APIs |
 | Tools | Function calling, web and file search, MCP, image generation, computer use, shell, apply-patch, and custom tools |
 | Conversations | Typed conversation and item operations for Responses-based applications |
-| Platform APIs | Clients for Batch, files, uploads, vector stores, media, evals, fine-tuning, moderation, and administration |
+| Platform APIs | Clients for Batch, files, uploads, vector stores, media, moderation, and administration |
 | Realtime | Useful REST session operations and experimental connection helpers, with important gaps documented in the coverage matrix |
-| Legacy migration | Assistants, Threads, and Runs remain available while users migrate to Responses |
+| Closed APIs | Deprecated clients for Assistants, Threads, Runs, Videos, Evals, and fine-tuning keep old code compiling; OpenAI no longer answers these calls |
 
 “Typed” does not imply that every current OpenAI endpoint or event is implemented. OpenAI evolves
 the API independently of this community project. Check
@@ -60,6 +60,6 @@ TLS/runtime details, error handling, and a production-readiness checklist.
 - Use the generated [docs.rs API reference](https://docs.rs/openai_rust_sdk).
 - Review [the changelog](CHANGELOG.md) before upgrading.
 
-The Assistants API is deprecated and scheduled to shut down on August 26, 2026. New integrations
-should use Responses; existing integrations should follow OpenAI's
+OpenAI closed the Assistants API on August 26, 2026. New integrations should use Responses;
+existing integrations should follow OpenAI's
 [migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses).
