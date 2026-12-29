@@ -24,8 +24,10 @@ pub mod classification;
 /// Functions to build capabilities for different model types
 pub mod capability_builders;
 
+/// Announced shutdown dates
+pub mod shutdowns;
+
 // Re-export all public items for easy access
-pub use capability_builders::*;
 pub use classification::*;
 pub use enums::*;
 pub use implementations::*;
@@ -106,6 +108,7 @@ mod tests {
             root: None,
             parent: None,
             permission: None,
+            shutdown_date: None,
         };
 
         assert!(model.is_deprecated());
@@ -122,6 +125,7 @@ mod tests {
             root: None,
             parent: None,
             permission: None,
+            shutdown_date: None,
         };
 
         assert!(model.supports_completion_type(&CompletionType::Chat));
@@ -140,7 +144,7 @@ mod tests {
 
     #[test]
     fn test_cost_estimation() {
-        let caps = ModelCapabilities::from_model_id("gpt-4");
+        let caps = ModelCapabilities::from_model_id("gpt-6.2-sol");
         let cost = caps.estimate_monthly_cost(1_000_000, 500_000);
         assert!(cost.is_some());
 
@@ -164,22 +168,24 @@ mod tests {
     fn create_test_models_response() -> ListModelsResponse {
         let models = vec![
             Model {
-                id: "gpt-4".to_string(),
+                id: "gpt-6.2-sol".to_string(),
                 object: "model".to_string(),
                 created: 1000,
                 owned_by: "openai".to_string(),
                 root: None,
                 parent: None,
                 permission: None,
+                shutdown_date: None,
             },
             Model {
-                id: "dall-e-3".to_string(),
+                id: "gpt-image-2.6-flare".to_string(),
                 object: "model".to_string(),
                 created: 2000,
                 owned_by: "openai".to_string(),
                 root: None,
                 parent: None,
                 permission: None,
+                shutdown_date: None,
             },
             Model {
                 id: "text-davinci-003".to_string(), // deprecated
@@ -189,54 +195,58 @@ mod tests {
                 root: None,
                 parent: None,
                 permission: None,
+                shutdown_date: None,
             },
         ];
 
         ListModelsResponse {
             object: "list".to_string(),
             data: models,
+            first_id: None,
+            last_id: None,
+            has_more: false,
         }
     }
 
     fn test_family_filtering(response: &ListModelsResponse) {
-        let gpt4_models = response.filter_by_family(ModelFamily::GPT4);
+        let gpt4_models = response.filter_by_family(ModelFamily::GPT6);
         assert_eq!(gpt4_models.len(), 1);
-        assert_eq!(gpt4_models[0].id, "gpt-4");
+        assert_eq!(gpt4_models[0].id, "gpt-6.2-sol");
     }
 
     fn test_completion_type_filtering(response: &ListModelsResponse) {
         let chat_models = response.filter_by_completion_type(&CompletionType::Chat);
         assert_eq!(chat_models.len(), 1);
-        assert_eq!(chat_models[0].id, "gpt-4");
+        assert_eq!(chat_models[0].id, "gpt-6.2-sol");
     }
 
     fn test_available_models(response: &ListModelsResponse) {
         let available = response.available_models();
-        assert_eq!(available.len(), 2); // gpt-4 and dall-e-3
+        assert_eq!(available.len(), 2); // gpt-6.2-sol and gpt-image-2.6-flare
     }
 
     fn test_grouping_by_family(response: &ListModelsResponse) {
         let grouped = response.group_by_family();
-        assert!(grouped.contains_key(&ModelFamily::GPT4));
-        assert!(grouped.contains_key(&ModelFamily::DALLE));
+        assert!(grouped.contains_key(&ModelFamily::GPT6));
+        assert!(grouped.contains_key(&ModelFamily::GPTImage));
     }
 
     fn test_latest_models(response: &ListModelsResponse) {
         let latest = response.latest_models();
-        assert!(latest.contains_key(&ModelFamily::GPT4));
-        assert_eq!(latest.get(&ModelFamily::GPT4).unwrap().id, "gpt-4");
+        assert!(latest.contains_key(&ModelFamily::GPT6));
+        assert_eq!(latest.get(&ModelFamily::GPT6).unwrap().id, "gpt-6.2-sol");
     }
 
     fn test_finding_suitable_models(response: &ListModelsResponse) {
         let requirements = ModelRequirements::chat();
         let suitable = response.find_suitable_models(&requirements);
         assert_eq!(suitable.len(), 1);
-        assert_eq!(suitable[0].id, "gpt-4");
+        assert_eq!(suitable[0].id, "gpt-6.2-sol");
     }
 
     #[test]
     fn test_model_capabilities_cost_estimation() {
-        let caps = ModelCapabilities::from_model_id("gpt-4");
+        let caps = ModelCapabilities::from_model_id("gpt-6.2-sol");
 
         // Test with both input and output costs
         let cost = caps.estimate_monthly_cost(1_000_000, 500_000);

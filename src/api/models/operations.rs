@@ -80,7 +80,12 @@ impl ModelsApi {
     pub async fn is_model_available(&self, model_id: impl AsRef<str>) -> Result<bool> {
         match self.retrieve_model(model_id).await {
             Ok(model) => Ok(model.is_available()),
-            Err(OpenAIError::ApiError { status: 404, .. }) => Ok(false),
+            Err(
+                OpenAIError::Api {
+                    status_code: 404, ..
+                }
+                | OpenAIError::ApiError { status: 404, .. },
+            ) => Ok(false),
             Err(e) => Err(e),
         }
     }

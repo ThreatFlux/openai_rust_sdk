@@ -97,6 +97,18 @@ async fn errors_of_the_files_api_are_reported() {
     assert!(error.to_string().contains("Invalid purpose"), "{error}");
 }
 
+#[tokio::test]
+async fn a_missing_file_does_not_exist() {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/files/file_1"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({"error": {
+            "message": "No such file", "type": "invalid_request_error", "param": null, "code": null}})))
+        .mount(&server)
+        .await;
+    let api = FilesApi::new_with_base_url("test-key".to_string(), server.uri()).unwrap();
+    assert!(!api.file_exists("file_1").await.unwrap());
+}
+
 mod uploads {
     use super::*;
 

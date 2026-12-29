@@ -932,7 +932,12 @@ impl VectorStoresApi {
     pub async fn vector_store_exists(&self, vector_store_id: impl Into<String>) -> Result<bool> {
         match self.retrieve_vector_store(vector_store_id).await {
             Ok(_) => Ok(true),
-            Err(OpenAIError::ApiError { status: 404, .. }) => Ok(false),
+            Err(
+                OpenAIError::Api {
+                    status_code: 404, ..
+                }
+                | OpenAIError::ApiError { status: 404, .. },
+            ) => Ok(false),
             Err(e) => Err(e),
         }
     }

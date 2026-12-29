@@ -152,3 +152,15 @@ async fn api_errors_are_reported() {
     assert!(!matches!(error, OpenAIError::ParseError(_)));
     assert!(error.to_string().contains("Bad filter"), "{error}");
 }
+
+#[tokio::test]
+async fn a_missing_store_does_not_exist() {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/vector_stores/vs_1"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({"error": {
+            "message": "No such store", "type": "invalid_request_error", "param": null, "code": null}})))
+        .mount(&server)
+        .await;
+    let api = Api::new_with_base_url("test-key".to_string(), server.uri()).unwrap();
+    assert!(!api.vector_store_exists("vs_1").await.unwrap());
+}

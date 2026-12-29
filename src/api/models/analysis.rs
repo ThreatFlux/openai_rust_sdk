@@ -33,9 +33,8 @@ impl ModelsApi {
                         // Second priority: max tokens (if available)
                         match (a_caps.max_tokens, b_caps.max_tokens) {
                             (Some(a_tokens), Some(b_tokens)) => a_tokens.cmp(&b_tokens),
-                            (Some(_), None) => std::cmp::Ordering::Greater,
-                            (None, Some(_)) => std::cmp::Ordering::Less,
-                            (None, None) => a.created.cmp(&b.created),
+                            // An unknown limit says nothing about the model
+                            _ => a.created.cmp(&b.created),
                         }
                     }
                     Some(ordering) => ordering,

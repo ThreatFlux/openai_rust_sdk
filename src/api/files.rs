@@ -464,7 +464,12 @@ impl FilesApi {
     pub async fn file_exists(&self, file_id: &str) -> Result<bool> {
         match self.retrieve_file(file_id).await {
             Ok(_) => Ok(true),
-            Err(OpenAIError::ApiError { status: 404, .. }) => Ok(false),
+            Err(
+                OpenAIError::Api {
+                    status_code: 404, ..
+                }
+                | OpenAIError::ApiError { status: 404, .. },
+            ) => Ok(false),
             Err(e) => Err(e),
         }
     }

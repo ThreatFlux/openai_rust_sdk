@@ -2,6 +2,7 @@
 //!
 //! Utility functions and helpers for working with models.
 
+use crate::models::models::shutdowns::without_snapshot_date;
 use crate::models::models::{Model, ModelCapabilities};
 
 /// Utility functions for working with models
@@ -20,6 +21,10 @@ impl ModelUtils {
     ///     "gpt-3.5-turbo"
     /// );
     /// assert_eq!(ModelUtils::extract_base_model_name("gpt-4-32k"), "gpt-4");
+    /// assert_eq!(
+    ///     ModelUtils::extract_base_model_name("gpt-5.4-mini-2026-03-17"),
+    ///     "gpt-5.4-mini"
+    /// );
     /// ```
     #[must_use]
     pub fn extract_base_model_name(model_id: &str) -> String {
@@ -34,7 +39,7 @@ impl ModelUtils {
             "-chat",
         ];
 
-        let mut base_name = model_id.to_string();
+        let mut base_name = without_snapshot_date(model_id).to_string();
         for suffix in &suffixes {
             if let Some(pos) = base_name.rfind(suffix) {
                 base_name = base_name[..pos].to_string();
@@ -102,16 +107,11 @@ impl ModelUtils {
             }
 
             // Third: max tokens
-            match (a_caps.max_tokens, b_caps.max_tokens) {
-                (Some(a_tokens), Some(b_tokens)) => {
-                    match a_tokens.cmp(&b_tokens) {
-                        std::cmp::Ordering::Equal => {}
-                        ordering => return ordering.reverse(), // Higher context first
-                    }
-                }
-                (Some(_), None) => return std::cmp::Ordering::Less,
-                (None, Some(_)) => return std::cmp::Ordering::Greater,
-                _ => {}
+            // An unknown limit says nothing about the model
+            if let (Some(a_tokens), Some(b_tokens)) = (a_caps.max_tokens, b_caps.max_tokens)
+                && a_tokens != b_tokens
+            {
+                return b_tokens.cmp(&a_tokens); // Higher context first
             }
 
             // Finally: creation date (newer first)
