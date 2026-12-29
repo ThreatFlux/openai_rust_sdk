@@ -4,6 +4,8 @@ pub mod common;
 pub mod common_builder;
 /// Shared traits and implementations to eliminate model duplication
 pub mod shared_traits;
+/// Macros for wire types
+mod wire;
 
 /// Administration API models for managing users, invites, projects, and more
 pub mod admin;
