@@ -49,10 +49,9 @@ def blocking_findings(report, severities, fixable_only):
                     f"{item['VulnerabilityID']} {item['Severity']} {item['PkgName']} "
                     f"{item['InstalledVersion']} (fixed in {fixed or 'no version yet'})"
                 )
-        for item in result.get("Secrets") or []:
-            if item["Severity"] in severities:
-                # Name the rule and the file only, never the matched text.
-                found.append(f"secret {item['RuleID']} {item['Severity']} in {result['Target']}")
+        # Name only the file, never what matched. The uploaded report has the rule.
+        if any(item["Severity"] in severities for item in result.get("Secrets") or []):
+            found.append(f"embedded credential in {result['Target']}, see the uploaded report")
     return sorted(set(found))
 
 

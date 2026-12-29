@@ -129,11 +129,11 @@ class ScanGateTests(unittest.TestCase):
         )
         self.assertEqual(self.gate({"arm64": [finding("CRITICAL")]}, *options)[0], 1)
 
-    def test_secret_fails_without_printing_the_match(self):
+    def test_embedded_credential_fails_without_printing_it(self):
         secret = {"RuleID": "example-token", "Severity": "CRITICAL", "Match": "do-not-print"}
         code, output, _ = self.gate({}, "--fixable-only", secrets={"arm64": [secret]})
         self.assertEqual(code, 1)
-        self.assertIn("linux/arm64: secret example-token CRITICAL in /app/config", output)
+        self.assertIn("linux/arm64: embedded credential in /app/config", output)
         self.assertNotIn("do-not-print", output)
 
 
