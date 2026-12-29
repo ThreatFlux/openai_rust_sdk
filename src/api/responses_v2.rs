@@ -1,22 +1,24 @@
+//! Client for the Responses API, and [`BetaResponsesApi`] for its multi-agent beta
+
+mod beta;
+mod endpoints;
+
 use crate::api::base::HttpClient;
 use crate::api::common::{
     ApiClientConstructors, ListQueryParams, StandardListParams, build_list_query_params,
 };
-use crate::api::shared_utilities::EnumConverter;
-use crate::error::{OpenAIError, Result};
+use crate::error::Result;
 use crate::models::responses_v2::{
-    CompactResponseRequest, CompactedResponse, ContentPart, CreateResponseRequest,
-    InputTokenCountResponse, ResponseCreateOptions, ResponseInput, ResponseItem, ResponseObject,
-    ResponseStreamEnvelope, ResponseStreamEvent,
+    CompactResponseRequest, CompactedResponse, CreateResponseRequest, InputTokenCountResponse,
+    ResponseCreateOptions, ResponseInclude, ResponseItem, ResponseObject, ResponseStreamEnvelope,
+    ResponseStreamEvent, RetrieveResponseOptions,
 };
 use crate::{De, Ser};
-use eventsource_stream::Eventsource;
+pub use beta::BetaResponsesApi;
+use endpoints::Endpoints;
 use futures::StreamExt as FuturesStreamExt;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::pin::Pin;
-use tokio::sync::mpsc;
-use tokio_stream::wrappers::UnboundedReceiverStream;
 
 /// Streaming response type for the Responses API
 pub type ResponsesEventStream =
@@ -29,21 +31,22 @@ pub type ResponsesEnvelopeStream =
 /// Client for the modern `/v1/responses` API surface
 #[derive(Clone)]
 pub struct ResponsesApiV2 {
-    /// The HTTP client used for making API requests
-    http_client: HttpClient,
+    /// Calls to the stable endpoints
+    endpoints: Endpoints,
 }
 
 impl ApiClientConstructors for ResponsesApiV2 {
     fn from_http_client(http_client: HttpClient) -> Self {
-        Self { http_client }
+        Self {
+            endpoints: Endpoints::stable(http_client),
+        }
     }
 }
 
 impl ResponsesApiV2 {
     /// Create a new response
     pub async fn create_response(&self, request: &CreateResponseRequest) -> Result<ResponseObject> {
-        let payload = request.to_payload()?;
-        self.http_client.post("/v1/responses", &payload).await
+        self.endpoints.post(&[], &request.to_payload()?).await
     }
 
     /// Create a response with current options without changing the legacy request layout.
@@ -52,9 +55,8 @@ impl ResponsesApiV2 {
         request: &CreateResponseRequest,
         options: &ResponseCreateOptions,
     ) -> Result<ResponseObject> {
-        self.http_client
-            .post("/v1/responses", &options.to_payload(request)?)
-            .await
+        let body = options.to_payload(request)?;
+        self.endpoints.post(&[], &body).await
     }
 
     /// Create a streaming response using SSE
@@ -80,56 +82,69 @@ impl ResponsesApiV2 {
             .await
     }
 
-    /// Stream lossless SSE events with automatic compaction and cache-retention options.
+    /// Stream lossless SSE events with the current create options.
     pub async fn stream_response_envelopes_with_options(
         &self,
         request: &CreateResponseRequest,
         options: &ResponseCreateOptions,
     ) -> Result<ResponsesEnvelopeStream> {
-        let mut streaming_request = request.clone();
-        streaming_request.stream = Some(true);
-        let payload = options.to_payload(&streaming_request)?;
-        let response = self
-            .http_client
-            .post_stream("/v1/responses", &payload)
-            .await?;
-        let stream = response
-            .bytes_stream()
-            .eventsource()
-            .take_while(|event| {
-                futures::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
-            })
-            .filter_map(|event| async move { parse_sse_envelope(event) });
-        Ok(Box::pin(stream))
+        let body = options.to_streaming_payload(request)?;
+        self.endpoints.create_stream(&body).await
     }
 
-    /// Retrieve a response by ID
+    /// Stream the events of a stored background response.
+    ///
+    /// Set [`starting_after`](RetrieveResponseOptions::starting_after) to the
+    /// last sequence number you received to go on after a lost connection.
+    ///
+    /// ```rust,no_run
+    /// use futures::StreamExt;
+    /// use openai_rust_sdk::api::responses_v2::ResponsesApiV2;
+    /// use openai_rust_sdk::models::responses_v2::RetrieveResponseOptions;
+    ///
+    /// # async fn run(api: ResponsesApiV2) -> openai_rust_sdk::Result<()> {
+    /// let options = RetrieveResponseOptions::new().with_starting_after(41_u64);
+    /// let mut events = api.resume_response_stream("resp_123", &options).await?;
+    /// while let Some(event) = events.next().await {
+    ///     println!("{}", event?.event_type);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn resume_response_stream(
+        &self,
+        response_id: impl AsRef<str>,
+        options: &RetrieveResponseOptions,
+    ) -> Result<ResponsesEnvelopeStream> {
+        self.endpoints
+            .retrieve_stream(response_id.as_ref(), options)
+            .await
+    }
+
+    /// Retrieve a response by ID.
+    ///
+    /// [`ResponseInclude`] lists the known `include` values.
     pub async fn retrieve_response(
         &self,
         response_id: impl AsRef<str>,
         include: Option<Vec<String>>,
     ) -> Result<ResponseObject> {
-        let mut query: Vec<(String, String)> = Vec::new();
-        if let Some(include) = include
-            && !include.is_empty()
-        {
-            query.push(("include".into(), include.join(",")));
-        }
-        self.http_client
-            .get_with_query(&format!("/v1/responses/{}", response_id.as_ref()), &query)
-            .await
+        let query = include
+            .unwrap_or_default()
+            .into_iter()
+            .map(|value| ("include".to_string(), value))
+            .collect();
+        self.endpoints.retrieve(response_id.as_ref(), query).await
     }
 
     /// Delete a stored response
     pub async fn delete_response(&self, response_id: impl AsRef<str>) -> Result<DeleteResponseAck> {
-        let url = format!("/v1/responses/{}", response_id.as_ref());
-        self.http_client.delete(&url).await
+        self.endpoints.delete(response_id.as_ref()).await
     }
 
     /// Cancel a background response execution
     pub async fn cancel_response(&self, response_id: impl AsRef<str>) -> Result<ResponseObject> {
-        let url = format!("/v1/responses/{}/cancel", response_id.as_ref());
-        self.http_client.post(&url, &Value::Null).await
+        self.endpoints.cancel(response_id.as_ref()).await
     }
 
     /// Query the compatibility stored-response listing endpoint.
@@ -145,9 +160,7 @@ impl ResponsesApiV2 {
         if let Some(status) = &params.status {
             query.push(("status".into(), status.clone()));
         }
-        self.http_client
-            .get_with_query("/v1/responses", &query)
-            .await
+        self.endpoints.get(&[], query).await
     }
 
     /// Compact a conversation with the current Responses compaction endpoint.
@@ -159,7 +172,7 @@ impl ResponsesApiV2 {
         request: &CreateResponseRequest,
     ) -> Result<ResponseObject> {
         let body = CompactResponseRequest::try_from(request)?.to_payload()?;
-        self.http_client.post("/v1/responses/compact", &body).await
+        self.endpoints.post(&["compact"], &body).await
     }
 
     /// Compact context using the dedicated request and `response.compaction` model.
@@ -167,8 +180,8 @@ impl ResponsesApiV2 {
         &self,
         request: &CompactResponseRequest,
     ) -> Result<CompactedResponse> {
-        self.http_client
-            .post("/v1/responses/compact", &request.to_payload()?)
+        self.endpoints
+            .post(&["compact"], &request.to_payload()?)
             .await
     }
 
@@ -179,10 +192,20 @@ impl ResponsesApiV2 {
         &self,
         request: &CreateResponseRequest,
     ) -> Result<InputTokenCountResponse> {
-        let body = request.to_input_token_payload()?;
-        self.http_client
-            .post("/v1/responses/input_tokens", &body)
+        self.endpoints
+            .count(&request.to_input_token_payload()?)
             .await
+    }
+
+    /// Count input tokens under create options that affect counting, such as
+    /// [`access_programs`](ResponseCreateOptions::access_programs).
+    pub async fn count_input_tokens_with_options(
+        &self,
+        request: &CreateResponseRequest,
+        options: &ResponseCreateOptions,
+    ) -> Result<InputTokenCountResponse> {
+        let body = request.to_input_token_payload_with_options(options)?;
+        self.endpoints.count(&body).await
     }
 
     /// List input items used to generate a response
@@ -191,12 +214,19 @@ impl ResponsesApiV2 {
         response_id: impl AsRef<str>,
         params: &StandardListParams,
     ) -> Result<ResponseInputItemList> {
-        let query = build_list_query_params(params);
-        self.http_client
-            .get_with_query(
-                &format!("/v1/responses/{}/input_items", response_id.as_ref()),
-                &query,
-            )
+        self.list_response_input_items_with_include(response_id, params, &[])
+            .await
+    }
+
+    /// List input items together with the extra data named in `include`
+    pub async fn list_response_input_items_with_include(
+        &self,
+        response_id: impl AsRef<str>,
+        params: &StandardListParams,
+        include: &[ResponseInclude],
+    ) -> Result<ResponseInputItemList> {
+        self.endpoints
+            .input_items(response_id.as_ref(), params, include)
             .await
     }
 }
@@ -285,21 +315,7 @@ fn parse_sse_event(
         eventsource_stream::EventStreamError<reqwest::Error>,
     >,
 ) -> Option<Result<ResponseStreamEvent>> {
-    parse_sse_envelope(event).map(|result| result.map(|envelope| envelope.event))
-}
-
-/// Parse one framed event, retaining wire metadata and explicit errors.
-fn parse_sse_envelope(
-    event: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
-    >,
-) -> Option<Result<ResponseStreamEnvelope>> {
-    match event {
-        Ok(event) if event.event == "ping" || event.data.trim() == "[DONE]" => None,
-        Ok(event) => Some(ResponseStreamEnvelope::from_sse(event)),
-        Err(err) => Some(Err(OpenAIError::streaming(err.to_string()))),
-    }
+    endpoints::parse_sse_envelope(event).map(|result| result.map(|envelope| envelope.event))
 }
 
 #[cfg(test)]

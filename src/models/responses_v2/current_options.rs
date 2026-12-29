@@ -255,4 +255,14 @@ impl ResponseCreateOptions {
         }
         Ok(payload)
     }
+
+    /// Serialize the request like [`to_payload`](Self::to_payload), with streaming on
+    pub(crate) fn to_streaming_payload(
+        &self,
+        request: &CreateResponseRequest,
+    ) -> serde_json::Result<Value> {
+        let mut payload = self.to_payload(request)?;
+        payload["stream"] = Value::Bool(true);
+        Ok(payload)
+    }
 }

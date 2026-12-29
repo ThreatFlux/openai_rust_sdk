@@ -111,8 +111,8 @@ pub use moderations::ModerationsApi;
 pub use realtime_audio::*;
 pub use responses::*;
 pub use responses_v2::{
-    DeleteResponseAck, ListResponsesParams as ResponsesListParams, ResponseInputItemList,
-    ResponseList as ResponsesList, ResponsesApiV2,
+    BetaResponsesApi, DeleteResponseAck, ListResponsesParams as ResponsesListParams,
+    ResponseInputItemList, ResponseList as ResponsesList, ResponsesApiV2,
 };
 #[allow(deprecated)]
 pub use runs::*;
