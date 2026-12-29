@@ -1,7 +1,5 @@
-use crate::error::Result;
-use crate::models::functions::{FunctionCall, FunctionCallOutput};
-use crate::models::responses::ResponseRequest;
-use serde_json::{Value, json};
+use crate::models::functions::FunctionCall;
+use serde_json::Value;
 
 use super::client::{FunctionCallEvent, FunctionsApi};
 
@@ -10,9 +8,10 @@ use super::client::{FunctionCallEvent, FunctionsApi};
 pub struct FunctionResponseResult {
     /// Text content from the response
     pub content: Option<String>,
-    /// Function calls made by the model
+    /// Calls of functions and custom tools. The arguments of a custom tool are its raw input text.
     pub function_calls: Vec<FunctionCall>,
-    /// Raw response for additional data
+    /// The raw reply: a chat completion, or a response object for models that call functions
+    /// through `/v1/responses`
     pub response: Value,
 }
 
@@ -33,49 +32,6 @@ impl FunctionsApi {
                     call: call.clone(),
                 });
         }
-    }
-
-    /// Add function results to a request for continuation
-    #[allow(clippy::match_same_arms)]
-    pub(crate) fn add_function_results_to_request(
-        &self,
-        request: &mut ResponseRequest,
-        results: &[FunctionCallOutput],
-    ) -> Result<()> {
-        // Convert current input to messages
-        let mut messages = self.convert_input_to_messages(&request.input)?;
-
-        // Add function result messages
-        for result in results {
-            messages.push(json!({
-                "role": "tool",
-                "tool_call_id": result.call_id,
-                "content": result.output
-            }));
-        }
-
-        // Update the request input
-        request.input = crate::models::responses::ResponseInput::Messages(
-            messages
-                .into_iter()
-                .map(|msg| crate::models::responses::Message {
-                    role: match msg.get("role").and_then(|v| v.as_str()).unwrap_or("user") {
-                        "user" => crate::models::responses::MessageRole::User,
-                        "assistant" => crate::models::responses::MessageRole::Assistant,
-                        "system" => crate::models::responses::MessageRole::Developer,
-                        _ => crate::models::responses::MessageRole::User,
-                    },
-                    content: crate::models::responses::MessageContentInput::Text(
-                        msg.get("content")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                    ),
-                })
-                .collect(),
-        );
-
-        Ok(())
     }
 
     /// Get current timestamp

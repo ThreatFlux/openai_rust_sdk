@@ -1,61 +1,110 @@
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use crate::models::functions::{FunctionCall, FunctionCallOutput};
 use crate::models::responses::ResponseRequest;
-use serde_json::Value;
 
 use super::client::{FunctionCallEvent, FunctionConfig, FunctionsApi};
 use super::helpers::FunctionResponseResult;
+use super::turns::{Turn, TurnMemory};
 
 impl FunctionsApi {
-    /// Create a chat completion with function calling support
+    /// Ask the model, letting it call functions.
+    ///
+    /// The GPT-6 family, and GPT-5.4 and later, call functions through `/v1/responses`, as
+    /// Chat Completions refuses functions for them or takes them only without reasoning. Other
+    /// models use Chat Completions. The result is the same, apart from its raw `response`.
+    ///
+    /// Options are sent as given. Models refuse `temperature` and `top_p` while they reason,
+    /// so leave these out, or turn reasoning off where the model allows it.
+    ///
+    /// # Errors
+    ///
+    /// `stream: true` is refused: use `StreamingApi` or `ResponsesApiV2::stream_response`. A
+    /// response that failed or was cancelled is an error with the API's message.
     pub async fn create_function_response(
         &mut self,
         request: &ResponseRequest,
         config: &FunctionConfig,
     ) -> Result<FunctionResponseResult> {
-        let mut payload = self.build_payload(request)?;
-
-        // Add function calling configuration
-        self.add_function_config(&mut payload, config)?;
-
-        let response = self.send_request(&payload).await?;
-        let result = self.parse_function_response(response)?;
-
-        // Update conversation state with any function calls
-        self.update_conversation_state(&result);
-
+        let (result, turn) = self.ask(request, config, None).await?;
+        self.record(&result, turn);
         Ok(result)
     }
 
-    /// Submit function call results and continue the conversation
+    /// Send the results of function calls and let the model go on.
+    ///
+    /// The conversation continues from the reply that made the calls: pass the results of all
+    /// calls of that reply together. Model, tools and other options come from
+    /// `original_request` and `config`; the input of `original_request` was sent before.
+    ///
+    /// This client and its clones remember the last 256 replies whose calls are unanswered. Use
+    /// [`submit_function_results_to`](Self::submit_function_results_to) for any other reply.
+    /// Results for `/v1/responses` refer to the stored response, which needs an organization
+    /// that lets OpenAI store responses.
     pub async fn submit_function_results(
         &mut self,
         results: Vec<FunctionCallOutput>,
         original_request: &ResponseRequest,
         config: &FunctionConfig,
     ) -> Result<FunctionResponseResult> {
-        // Mark function calls as completed
-        for result in &results {
-            self.conversation_state
-                .completed_calls
-                .insert(result.call_id.clone(), result.clone());
+        require_results(&results)?;
+        let turn = self.turns.find(&results)?;
+        self.answer(turn, results, original_request, config).await
+    }
 
-            self.conversation_state
-                .call_history
-                .push(FunctionCallEvent::CallCompleted {
-                    timestamp: self.current_timestamp(),
-                    call_id: result.call_id.clone(),
-                    output: result.clone(),
-                });
+    /// Send the results of the calls in `reply`, which another client may have received.
+    ///
+    /// With a reply of Chat Completions, `original_request` must hold the whole conversation
+    /// before that reply.
+    pub async fn submit_function_results_to(
+        &mut self,
+        reply: &FunctionResponseResult,
+        results: Vec<FunctionCallOutput>,
+        original_request: &ResponseRequest,
+        config: &FunctionConfig,
+    ) -> Result<FunctionResponseResult> {
+        require_results(&results)?;
+        let turn = if reply.response.get("choices").is_some() {
+            Turn::from_chat(self.chat_messages(original_request)?, &reply.response)
+        } else {
+            Turn::from_response(&reply.response)?
+        };
+        self.answer(turn, results, original_request, config).await
+    }
+
+    /// Continue a turn with the results of its calls
+    async fn answer(
+        &mut self,
+        turn: Turn,
+        results: Vec<FunctionCallOutput>,
+        request: &ResponseRequest,
+        config: &FunctionConfig,
+    ) -> Result<FunctionResponseResult> {
+        let (result, next) = self.ask(request, config, Some((&turn, &results))).await?;
+
+        self.turns.forget(&results);
+        let timestamp = self.current_timestamp();
+        let state = &mut self.conversation_state;
+        for output in results {
+            state.pending_calls.remove(&output.call_id);
+            state.call_history.push(FunctionCallEvent::CallCompleted {
+                timestamp,
+                call_id: output.call_id.clone(),
+                output: output.clone(),
+            });
+            state.completed_calls.insert(output.call_id.clone(), output);
         }
+        self.record(&result, next);
+        Ok(result)
+    }
 
-        // Create a new request with function results
-        let mut request_with_results = original_request.clone();
-        self.add_function_results_to_request(&mut request_with_results, &results)?;
-
-        // Make another API call with the results
-        self.create_function_response(&request_with_results, config)
-            .await
+    /// Keep the calls of a reply until their results come
+    fn record(&mut self, result: &FunctionResponseResult, turn: Turn) {
+        if !result.function_calls.is_empty() {
+            let ids = result.function_calls.iter();
+            let ids = ids.map(|call| call.call_id.clone()).collect();
+            self.turns.remember(ids, turn);
+        }
+        self.update_conversation_state(result);
     }
 
     /// Get pending function calls that need to be executed
@@ -79,5 +128,14 @@ impl FunctionsApi {
     /// Clear the conversation state
     pub fn clear_state(&mut self) {
         self.conversation_state = super::client::ConversationState::default();
+        self.turns = TurnMemory::default();
     }
+}
+
+/// Refuse an empty list of results, which answers no call
+fn require_results(results: &[FunctionCallOutput]) -> Result<()> {
+    if results.is_empty() {
+        return Err(OpenAIError::invalid_request("no function results to send"));
+    }
+    Ok(())
 }

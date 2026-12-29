@@ -5,6 +5,8 @@ use crate::error::Result;
 use crate::models::functions::Tool;
 use std::collections::HashMap;
 
+use super::turns::TurnMemory;
+
 /// Core function calling API for `OpenAI`
 #[derive(Debug, Clone)]
 pub struct FunctionsApi {
@@ -14,6 +16,8 @@ pub struct FunctionsApi {
     pub(crate) custom_tools: CustomToolsApi,
     /// Active conversation state
     pub(crate) conversation_state: ConversationState,
+    /// Replies whose calls wait for results
+    pub(crate) turns: TurnMemory,
 }
 
 /// State management for function calling conversations
@@ -64,6 +68,7 @@ impl ApiClientConstructors for FunctionsApi {
             http_client,
             custom_tools: CustomToolsApi::new(),
             conversation_state: ConversationState::default(),
+            turns: TurnMemory::default(),
         }
     }
 }
@@ -100,7 +105,7 @@ pub struct FunctionConfig {
     pub tool_choice: Option<crate::models::functions::ToolChoice>,
     /// Whether to allow parallel function calls
     pub parallel_function_calls: Option<bool>,
-    /// Whether to use strict mode for schema adherence
+    /// Strict mode for functions that don't set `strict` themselves. Off if absent.
     pub strict_mode: Option<bool>,
     /// Maximum number of function calls per response
     pub max_function_calls: Option<u32>,

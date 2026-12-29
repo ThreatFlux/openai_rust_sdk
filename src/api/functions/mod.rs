@@ -10,6 +10,8 @@ pub mod helpers;
 pub mod parsing;
 /// Tool registration, validation, and execution
 pub mod tools;
+/// Replies whose calls wait for results
+pub(crate) mod turns;
 
 // Re-export all public types and functions
 pub use client::{ConversationState, FunctionCallEvent, FunctionConfig, FunctionsApi};

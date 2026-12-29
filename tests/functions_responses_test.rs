@@ -1,0 +1,617 @@
+//! Legacy shaped clients on top of `/v1/responses`: `GPT5Api`, and `FunctionsApi` for the
+//! models that can't call functions through Chat Completions.
+
+#![allow(clippy::pedantic, clippy::nursery)]
+
+use httpmock::Mock;
+use httpmock::prelude::*;
+use openai_rust_sdk::api::functions::{FunctionConfig, FunctionsApi};
+use openai_rust_sdk::api::gpt5::GPT5Api;
+use openai_rust_sdk::client::OpenAIClient;
+use openai_rust_sdk::error::OpenAIError;
+use openai_rust_sdk::models::functions::{
+    CustomTool, FunctionCallOutput, FunctionTool, Tool, ToolChoice,
+};
+use openai_rust_sdk::models::gpt5::{ReasoningConfig, ReasoningEffort};
+use openai_rust_sdk::models::responses::{Message, ResponseRequest};
+use serde_json::{Value, json};
+
+const RESPONSES: &str = "/v1/responses";
+const CHAT: &str = "/v1/chat/completions";
+
+/// A response object with this status and output
+fn response(id: &str, status: &str, output: Value) -> Value {
+    json!({"id": id, "object": "response", "created_at": 1, "status": status,
+        "model": "gpt-6-luna", "error": null, "incomplete_details": null, "output": output,
+        "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}})
+}
+
+fn text_item(text: &str) -> Value {
+    json!({"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+        "content": [{"type": "output_text", "text": text, "annotations": []}]})
+}
+
+fn function_item(call_id: &str, city: &str) -> Value {
+    json!({"type": "function_call", "id": format!("fc_{call_id}"), "call_id": call_id,
+        "name": "get_weather", "arguments": format!("{{\"city\":\"{city}\"}}"),
+        "status": "completed"})
+}
+
+fn custom_item(input: &str) -> Value {
+    json!({"type": "custom_tool_call", "id": "ctc_1", "call_id": "call_sql", "name": "run_sql",
+        "input": input})
+}
+
+/// A chat completion with this message
+fn completion(message: Value) -> Value {
+    json!({"id": "chatcmpl_1", "object": "chat.completion", "created": 1, "model": "gpt-4.1",
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}]})
+}
+
+fn chat_call(call_id: &str, city: &str) -> Value {
+    json!({"id": call_id, "type": "function", "function": {
+        "name": "get_weather", "arguments": format!("{{\"city\":\"{city}\"}}")}})
+}
+
+async fn expect<'a>(server: &'a MockServer, path: &str, body: Value, reply: Value) -> Mock<'a> {
+    server
+        .mock_async(|when, then| {
+            when.method(POST).path(path).json_body(body);
+            then.status(200).json_body(reply);
+        })
+        .await
+}
+
+async fn gpt5_reply(reply: Value) -> Result<Value, OpenAIError> {
+    let server = MockServer::start_async().await;
+    let mock = server
+        .mock_async(|when, then| {
+            when.method(POST).path(RESPONSES);
+            then.status(200).json_body(reply);
+        })
+        .await;
+    let result = GPT5Api::new_with_base_url("test-key".into(), server.base_url())
+        .unwrap()
+        .create_response(&ResponseRequest::new_text("gpt-6-luna", "Hi"))
+        .await;
+    mock.assert_async().await;
+    result.map(|result| serde_json::to_value(result).unwrap()["choices"][0].clone())
+}
+
+fn weather() -> Tool {
+    Tool::function(FunctionTool::new(
+        "get_weather",
+        "Weather",
+        json!({"type": "object"}),
+    ))
+}
+
+fn sql() -> Tool {
+    Tool::custom(CustomTool::new("run_sql", "SQL"))
+}
+
+fn responses_weather() -> Value {
+    json!({"type": "function", "name": "get_weather", "description": "Weather",
+        "parameters": {"type": "object"}, "strict": false})
+}
+
+fn chat_weather() -> Value {
+    json!({"type": "function", "function": {"name": "get_weather", "description": "Weather",
+        "parameters": {"type": "object"}, "strict": null}})
+}
+
+fn functions(server: &MockServer) -> FunctionsApi {
+    FunctionsApi::with_base_url("test-key", &server.base_url()).unwrap()
+}
+
+// GPT5Api
+
+#[tokio::test]
+async fn failed_and_cancelled_responses_are_errors() {
+    let mut failed = response("resp_1", "failed", json!([]));
+    failed["error"] =
+        json!({"code": "server_error", "message": "The model failed to generate a response."});
+    let error = gpt5_reply(failed).await.unwrap_err().to_string();
+    assert!(error.contains("resp_1 failed"), "{error}");
+    assert!(error.contains("server_error"), "{error}");
+    assert!(
+        error.contains("The model failed to generate a response."),
+        "{error}"
+    );
+
+    let error = gpt5_reply(response("resp_2", "cancelled", json!([])))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("resp_2 was cancelled"));
+}
+
+#[tokio::test]
+async fn finish_reasons_follow_the_response_status() {
+    for (reason, expected) in [
+        ("max_output_tokens", "length"),
+        ("content_filter", "content_filter"),
+        ("steered", "steered"),
+    ] {
+        let mut reply = response("resp_1", "incomplete", json!([text_item("Half an ans")]));
+        reply["incomplete_details"] = json!({"reason": reason});
+        let choice = gpt5_reply(reply).await.unwrap();
+        assert_eq!(choice["finish_reason"], expected);
+        assert_eq!(choice["message"]["content"], "Half an ans");
+    }
+
+    // A call that was cut off must not look complete.
+    let mut reply = response(
+        "resp_1",
+        "incomplete",
+        json!([function_item("call_1", "Par")]),
+    );
+    reply["incomplete_details"] = json!({"reason": "max_output_tokens"});
+    let choice = gpt5_reply(reply).await.unwrap();
+    assert_eq!(choice["finish_reason"], "length");
+
+    let choice = gpt5_reply(response("resp_1", "completed", json!([text_item("Done")])))
+        .await
+        .unwrap();
+    assert_eq!(choice["finish_reason"], "stop");
+}
+
+#[tokio::test]
+async fn custom_tool_calls_keep_their_id_name_and_raw_input() {
+    // Also with input that happens to be JSON
+    for input in ["SELECT 1;\n", "42", "{\"a\":1}"] {
+        let choice = gpt5_reply(response("resp_1", "completed", json!([custom_item(input)])))
+            .await
+            .unwrap();
+        assert_eq!(choice["finish_reason"], "tool_calls");
+        assert_eq!(
+            choice["message"]["function_calls"],
+            json!([{"call_id": "call_sql", "name": "run_sql", "arguments": input}])
+        );
+        assert_eq!(
+            choice["message"]["tool_calls"],
+            json!([{"id": "call_sql", "name": "run_sql", "arguments": input}])
+        );
+    }
+}
+
+#[tokio::test]
+async fn calls_keep_the_order_of_the_output() {
+    let output = json!([
+        function_item("call_z", "Oslo"),
+        custom_item("x"),
+        function_item("call_a", "Rome")
+    ]);
+    let choice = gpt5_reply(response("resp_1", "completed", output))
+        .await
+        .unwrap();
+    let ids: Vec<_> = choice["message"]["function_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| call["call_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["call_z", "call_sql", "call_a"]);
+}
+
+#[tokio::test]
+async fn streaming_is_refused_with_the_method_to_use() {
+    let server = MockServer::start_async().await;
+    let any = server
+        .mock_async(|when, then| {
+            when.method(POST);
+            then.status(200)
+                .json_body(response("resp_1", "completed", json!([])));
+        })
+        .await;
+    let gpt5 = GPT5Api::new_with_base_url("test-key".into(), server.base_url()).unwrap();
+    for model in ["gpt-5.6-sol", "gpt-6-luna"] {
+        let request = ResponseRequest::new_text(model, "Hi").with_streaming(true);
+        let error = gpt5.create_response(&request).await.unwrap_err();
+        assert!(matches!(error, OpenAIError::InvalidRequest(_)));
+        assert!(
+            error
+                .to_string()
+                .contains("ResponsesApiV2::stream_response")
+        );
+    }
+    for (model, method) in [
+        ("gpt-6-luna", "ResponsesApiV2::stream_response"),
+        ("gpt-4.1", "StreamingApi::create_function_stream"),
+    ] {
+        let request = ResponseRequest::new_text(model, "Hi").with_streaming(true);
+        let error = functions(&server)
+            .create_function_response(&request, &FunctionConfig::new())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(method), "{error}");
+    }
+    assert_eq!(any.calls_async().await, 0);
+}
+
+// FunctionsApi
+
+#[tokio::test]
+async fn gpt6_calls_functions_through_responses_over_several_rounds() {
+    let server = MockServer::start_async().await;
+    let tools = json!([
+        responses_weather(),
+        {"type": "custom", "name": "run_sql", "description": "SQL"}
+    ]);
+    let first = expect(
+        &server,
+        RESPONSES,
+        json!({"model": "gpt-6.1-sol", "input": "Weather?", "instructions": "Be brief",
+            "max_output_tokens": 500, "reasoning": {"effort": "low"}, "tools": tools,
+            "tool_choice": "required", "parallel_tool_calls": true}),
+        response(
+            "resp_1",
+            "completed",
+            json!([{"type": "reasoning", "id": "rs_1", "summary": []},
+                function_item("call_1", "Paris"), custom_item("SELECT 1")]),
+        ),
+    )
+    .await;
+    let second = expect(
+        &server,
+        RESPONSES,
+        json!({"model": "gpt-6.1-sol", "previous_response_id": "resp_1", "input": [
+                {"type": "function_call_output", "call_id": "call_1", "output": "20"},
+                {"type": "custom_tool_call_output", "call_id": "call_sql", "output": "1"}],
+            "instructions": "Be brief", "max_output_tokens": 500, "reasoning": {"effort": "low"},
+            "tools": tools}),
+        response(
+            "resp_2",
+            "completed",
+            json!([function_item("call_2", "Rome")]),
+        ),
+    )
+    .await;
+    let third = expect(
+        &server,
+        RESPONSES,
+        json!({"model": "gpt-6.1-sol", "previous_response_id": "resp_2", "input": [
+                {"type": "function_call_output", "call_id": "call_2", "output": "25"}],
+            "instructions": "Be brief", "max_output_tokens": 500, "reasoning": {"effort": "low"},
+            "tools": tools}),
+        response("resp_3", "completed", json!([text_item("Warm")])),
+    )
+    .await;
+
+    let mut request = ResponseRequest::new_text("gpt-6.1-sol", "Weather?")
+        .with_instructions("Be brief")
+        .with_max_tokens(500);
+    request.reasoning = Some(ReasoningConfig::new(ReasoningEffort::Minimal));
+    let config = FunctionConfig::new().with_tools(vec![weather(), sql()]);
+    let mut api = functions(&server);
+
+    let forced = config
+        .clone()
+        .with_tool_choice(ToolChoice::Required)
+        .with_parallel_calls(true);
+    let result = api
+        .create_function_response(&request, &forced)
+        .await
+        .unwrap();
+    assert_eq!(result.content, None);
+    assert_eq!(result.function_calls.len(), 2);
+    assert_eq!(result.function_calls[0].arguments, "{\"city\":\"Paris\"}");
+    assert_eq!(result.function_calls[1].arguments, "SELECT 1");
+    assert_eq!(result.response["id"], "resp_1");
+    assert_eq!(api.get_pending_calls().len(), 2);
+
+    let results = vec![
+        FunctionCallOutput::new("call_1", "20"),
+        FunctionCallOutput::new("call_sql", "1"),
+    ];
+    let result = api
+        .submit_function_results(results, &request, &config)
+        .await
+        .unwrap();
+    assert_eq!(result.function_calls[0].call_id, "call_2");
+    assert_eq!(api.get_pending_calls().len(), 1);
+
+    let result = api
+        .submit_function_results(
+            vec![FunctionCallOutput::new("call_2", "25")],
+            &request,
+            &config,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.content.as_deref(), Some("Warm"));
+    assert!(!api.has_pending_calls());
+    for mock in [first, second, third] {
+        mock.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn other_models_call_functions_through_chat_completions_over_several_rounds() {
+    let server = MockServer::start_async().await;
+    let user = json!({"role": "user", "content": "Weather?"});
+    let system = json!({"role": "system", "content": "Be brief"});
+    let call = |id: &str, city: &str| json!({"role": "assistant", "content": null, "tool_calls": [chat_call(id, city)]});
+    let first = expect(
+        &server,
+        CHAT,
+        json!({"model": "gpt-4.1", "messages": [system, user], "max_tokens": 500,
+            "tools": [chat_weather()],
+            "tool_choice": {"type": "function", "function": {"name": "get_weather"}}}),
+        completion(call("call_1", "Paris")),
+    )
+    .await;
+    let answered = json!([system, user, call("call_1", "Paris"),
+        {"role": "tool", "tool_call_id": "call_1", "content": "20"}]);
+    let second = expect(
+        &server,
+        CHAT,
+        json!({"model": "gpt-4.1", "messages": answered, "max_tokens": 500,
+            "tools": [chat_weather()]}),
+        completion(call("call_2", "Rome")),
+    )
+    .await;
+    let mut answered = answered.as_array().unwrap().clone();
+    answered.push(call("call_2", "Rome"));
+    answered.push(json!({"role": "tool", "tool_call_id": "call_2", "content": "25"}));
+    let third = expect(
+        &server,
+        CHAT,
+        json!({"model": "gpt-4.1", "messages": answered, "max_tokens": 500,
+            "tools": [chat_weather()]}),
+        completion(json!({"role": "assistant", "content": "Warm"})),
+    )
+    .await;
+
+    // Instructions also go along with message input.
+    let request = ResponseRequest::new_messages("gpt-4.1", vec![Message::user("Weather?")])
+        .with_instructions("Be brief")
+        .with_max_tokens(500);
+    let config = FunctionConfig::new().with_tools(vec![weather()]);
+    let mut api = functions(&server);
+    let forced = config
+        .clone()
+        .with_tool_choice(ToolChoice::function("get_weather"));
+    let result = api
+        .create_function_response(&request, &forced)
+        .await
+        .unwrap();
+    assert_eq!(result.function_calls[0].call_id, "call_1");
+    for (id, output) in [("call_1", "20"), ("call_2", "25")] {
+        let results = vec![FunctionCallOutput::new(id, output)];
+        let result = api
+            .submit_function_results(results, &request, &config)
+            .await
+            .unwrap();
+        assert_eq!(result.content.is_some(), id == "call_2");
+    }
+    for mock in [first, second, third] {
+        mock.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn models_are_sent_to_the_endpoint_that_takes_their_functions() {
+    for (model, path) in [
+        ("gpt-6.3-astra", RESPONSES),
+        ("gpt-6-sol", RESPONSES),
+        ("gpt-6-luna", RESPONSES),
+        ("gpt-5.4-mini", RESPONSES),
+        ("gpt-5.6-sol", RESPONSES),
+        ("gpt-5.3-chat-latest", CHAT),
+        ("gpt-5", CHAT),
+        ("gpt-4.1-mini", CHAT),
+        ("o4-mini", CHAT),
+    ] {
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path);
+                then.status(200).json_body(if path == CHAT {
+                    completion(json!({"role": "assistant", "content": "Hi"}))
+                } else {
+                    response("resp_1", "completed", json!([text_item("Hi")]))
+                });
+            })
+            .await;
+        let result = functions(&server)
+            .create_function_response(
+                &ResponseRequest::new_text(model, "Hi"),
+                &FunctionConfig::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.content.as_deref(), Some("Hi"), "{model}");
+        mock.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn reasoning_models_on_chat_completions_get_their_own_options() {
+    let server = MockServer::start_async().await;
+    let mock = expect(
+        &server,
+        CHAT,
+        json!({"model": "o4-mini", "messages": [{"role": "user", "content": "Weather?"}],
+            "max_completion_tokens": 500, "reasoning_effort": "low", "tool_choice": {
+                "type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [
+                    {"type": "function", "function": {"name": "get_weather"}}]}},
+            "tools": [{"type": "function", "function": {"name": "get_weather",
+                "description": "Weather", "parameters": {"type": "object"}, "strict": true}}]}),
+        completion(json!({"role": "assistant", "content": "Hi"})),
+    )
+    .await;
+    let mut request = ResponseRequest::new_text("o4-mini", "Weather?").with_max_tokens(500);
+    request.reasoning = Some(ReasoningConfig::low());
+    // Tools of the request count when the configuration has none.
+    request.tools = Some(vec![weather()]);
+    let config = FunctionConfig::new()
+        .with_strict_mode(true)
+        .with_tool_choice(ToolChoice::allowed_tools(vec!["get_weather".into()]));
+    functions(&server)
+        .create_function_response(&request, &config)
+        .await
+        .unwrap();
+    mock.assert_async().await;
+}
+
+#[tokio::test]
+async fn the_main_client_continues_function_calls_too() {
+    let server = MockServer::start_async().await;
+    let _first = expect(
+        &server,
+        RESPONSES,
+        json!({"model": "gpt-6-luna", "input": "Weather?", "tools": [responses_weather()]}),
+        response(
+            "resp_1",
+            "completed",
+            json!([function_item("call_1", "Paris")]),
+        ),
+    )
+    .await;
+    let second = expect(
+        &server,
+        RESPONSES,
+        json!({"model": "gpt-6-luna", "previous_response_id": "resp_1",
+            "tools": [responses_weather()], "input": [
+                {"type": "function_call_output", "call_id": "call_1", "output": "20"}]}),
+        response("resp_2", "completed", json!([text_item("Warm")])),
+    )
+    .await;
+    let client = OpenAIClient::with_base_url("test-key", server.base_url()).unwrap();
+    let request = ResponseRequest::new_text("gpt-6-luna", "Weather?");
+    let config = FunctionConfig::new().with_tools(vec![weather()]);
+    client
+        .create_function_response(&request, &config)
+        .await
+        .unwrap();
+    let results = vec![FunctionCallOutput::new("call_1", "20")];
+    let result = client
+        .submit_function_results(results, &request, &config)
+        .await
+        .unwrap();
+    assert_eq!(result.content.as_deref(), Some("Warm"));
+    second.assert_async().await;
+}
+
+#[tokio::test]
+async fn another_client_can_answer_a_reply_it_is_given() {
+    for (model, path, reply) in [
+        (
+            "gpt-6-luna",
+            RESPONSES,
+            response(
+                "resp_1",
+                "completed",
+                json!([function_item("call_1", "Paris")]),
+            ),
+        ),
+        (
+            "gpt-4.1",
+            CHAT,
+            completion(json!({"role": "assistant", "content": null,
+                "tool_calls": [chat_call("call_1", "Paris")]})),
+        ),
+    ] {
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path);
+                then.status(200).json_body(reply);
+            })
+            .await;
+        let request = ResponseRequest::new_text(model, "Weather?");
+        let config = FunctionConfig::new().with_tools(vec![weather()]);
+        let first = functions(&server)
+            .create_function_response(&request, &config)
+            .await
+            .unwrap();
+        mock.delete_async().await;
+
+        let results = || vec![FunctionCallOutput::new("call_1", "20")];
+        let mut other = functions(&server);
+        let error = other
+            .submit_function_results(results(), &request, &config)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("submit_function_results_to"));
+
+        let (reply, link) = if path == CHAT {
+            let reply = completion(json!({"role": "assistant", "content": "Warm"}));
+            (reply, "\"tool_call_id\":\"call_1\"")
+        } else {
+            let reply = response("resp_2", "completed", json!([text_item("Warm")]));
+            (reply, "\"previous_response_id\":\"resp_1\"")
+        };
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path).body_includes(link);
+                then.status(200).json_body(reply);
+            })
+            .await;
+        let result = other
+            .submit_function_results_to(&first, results(), &request, &config)
+            .await
+            .unwrap();
+        assert_eq!(result.content.as_deref(), Some("Warm"));
+        mock.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn function_results_can_be_sent_again_after_an_error() {
+    let server = MockServer::start_async().await;
+    let first = server
+        .mock_async(|when, then| {
+            when.method(POST).path(RESPONSES);
+            then.status(200).json_body(response(
+                "resp_1",
+                "completed",
+                json!([function_item("call_1", "Paris")]),
+            ));
+        })
+        .await;
+    let request = ResponseRequest::new_text("gpt-6-luna", "Weather?");
+    let config = FunctionConfig::new().with_tools(vec![weather()]);
+    let mut api = functions(&server);
+    api.create_function_response(&request, &config)
+        .await
+        .unwrap();
+    first.delete_async().await;
+
+    let mut failed = response("resp_2", "failed", json!([]));
+    failed["error"] = json!({"code": "rate_limit_exceeded", "message": "Slow down"});
+    let failing = server
+        .mock_async(|when, then| {
+            when.method(POST).path(RESPONSES);
+            then.status(200).json_body(failed);
+        })
+        .await;
+    let results = || vec![FunctionCallOutput::new("call_1", "20")];
+    let error = api
+        .submit_function_results(results(), &request, &config)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("Slow down"));
+    assert!(api.has_pending_calls());
+    failing.delete_async().await;
+
+    let retried = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path(RESPONSES)
+                .body_includes("\"previous_response_id\":\"resp_1\"");
+            then.status(200)
+                .json_body(response("resp_3", "completed", json!([text_item("Warm")])));
+        })
+        .await;
+    api.submit_function_results(results(), &request, &config)
+        .await
+        .unwrap();
+    retried.assert_async().await;
+
+    let error = api
+        .submit_function_results(Vec::new(), &request, &config)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("no function results"));
+}
