@@ -6,6 +6,7 @@ use futures::StreamExt;
 use openai_rust_sdk::api::agents::{
     AgentEventEnvelope, CursorListParams, ListAgentSessionsParams, ListEnvironmentFilesParams,
 };
+use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
 use openai_rust_sdk::api::common::{ApiClientConstructors, StandardListParams};
 use openai_rust_sdk::api::vaults::ListVaultsParams;
 use openai_rust_sdk::models::agents::*;
@@ -401,6 +402,40 @@ async fn other_agent_writes_match_the_documented_bodies() {
         .await
         .unwrap();
     server.verify().await;
+}
+
+#[tokio::test]
+async fn work_is_started_twice_only_with_an_idempotency_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(500).insert_header("retry-after-ms", "1"))
+        .mount(&server)
+        .await;
+    let http = HttpClient::builder("test-key")
+        .base_url(server.uri())
+        .retry(RetryPolicy::with_max_retries(1))
+        .build()
+        .unwrap();
+    let api = AgentsApi::from_http_client(http);
+    let session = CreateAgentSessionRequest::new();
+    let hosted = EnvironmentConfig::OpenAiHosted(Box::new(HostedEnvironmentConfig::new()));
+    let environment = CreateAgentEnvironmentRequest::new(hosted);
+    let events = [SessionInputEvent::message("Hi")];
+
+    assert!(api.create_session(&session).await.is_err());
+    assert!(api.create_session_stream(&session).await.is_err());
+    assert!(api.create_automation_invocation("auto_1").await.is_err());
+    assert!(api.create_environment(&environment, None).await.is_err());
+    assert!(api.send_session_events("s", &events, None).await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 5);
+
+    let sent = api.send_session_events("s", &events, Some("key-1")).await;
+    assert!(sent.is_err());
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 7);
+    for request in &requests[5..] {
+        assert_eq!(request.headers["idempotency-key"], "key-1");
+    }
 }
 
 #[tokio::test]

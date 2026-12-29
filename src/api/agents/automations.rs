@@ -43,8 +43,11 @@ endpoints! { AgentsApi {
     /// List the runs of an automation
     list list_automation_invocations(automation_id) -> Page<AutomationInvocation> =
         ["agents", "automations", automation_id, "invocations"];
-    /// Run an automation now
-    trigger create_automation_invocation(automation_id) -> AutomationInvocation =
+    /// Run an automation now.
+    ///
+    /// The request is sent once, whatever the client's retry policy is, because a retry
+    /// after a timeout could start a second run.
+    trigger_once create_automation_invocation(automation_id) -> AutomationInvocation =
         ["agents", "automations", automation_id, "invocations"];
     /// Retrieve one run of an automation
     get retrieve_automation_invocation(automation_id, invocation_id) -> AutomationInvocation =

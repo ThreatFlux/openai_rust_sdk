@@ -68,6 +68,8 @@ impl AgentsApi {
     /// Create a session, with its first input if the request has one.
     ///
     /// Fails if the request asks for a stream; use [`Self::create_session_stream`] for that.
+    /// The request is sent once, whatever the client's retry policy is, because a retry
+    /// after a timeout could create a second session.
     pub async fn create_session(
         &self,
         request: &CreateAgentSessionRequest,
@@ -77,10 +79,14 @@ impl AgentsApi {
                 "Use create_session_stream for a request with stream set",
             ));
         }
-        self.rest.post(&["agents", "sessions"], request).await
+        let call = self
+            .rest
+            .request(Method::POST, &["agents", "sessions"])?
+            .json(request)?;
+        Ok(call.without_retries().send().await?.data)
     }
 
-    /// Create a session and stream its events
+    /// Create a session and stream its events. Like [`Self::create_session`], it's sent once.
     pub async fn create_session_stream(
         &self,
         request: &CreateAgentSessionRequest,
@@ -89,7 +95,7 @@ impl AgentsApi {
             .rest
             .request(Method::POST, &["agents", "sessions"])?
             .json(&request.clone().with_stream(true))?;
-        Ok(stream::decode(Rest::stream(call).await?))
+        Ok(stream::decode(Rest::stream(call.without_retries()).await?))
     }
 
     /// Stream the live events of a session.
@@ -114,6 +120,7 @@ impl AgentsApi {
     ///
     /// Success means that the input was accepted, not that it was processed. Repeating
     /// a message with the same idempotency key within 24 hours doesn't send it twice.
+    /// Without a key the client's retry policy doesn't apply.
     pub async fn send_session_events(
         &self,
         session_id: &str,

@@ -52,7 +52,8 @@ impl AgentsApi {
     /// Create an environment.
     ///
     /// Repeating the same request with the same idempotency key within 24 hours
-    /// returns the first environment instead of creating another.
+    /// returns the first environment instead of creating another. Without a key the
+    /// client's retry policy doesn't apply.
     pub async fn create_environment(
         &self,
         request: &CreateAgentEnvironmentRequest,
