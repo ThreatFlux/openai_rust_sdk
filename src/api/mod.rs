@@ -64,6 +64,8 @@ pub mod responses;
 mod responses_helpers;
 /// Modern Responses API implementation for /v1/responses
 pub mod responses_v2;
+/// Responses API over a WebSocket, with steering and several lanes
+pub mod responses_websocket;
 /// Runs API client (closed by OpenAI on 2026-08-26)
 pub mod runs;
 /// Streaming API implementation
@@ -124,6 +126,7 @@ pub use responses_v2::{
     BetaResponsesApi, DeleteResponseAck, ListResponsesParams as ResponsesListParams,
     ResponseInputItemList, ResponseList as ResponsesList, ResponsesApiV2,
 };
+pub use responses_websocket::ResponsesWebSocketApi;
 #[allow(deprecated)]
 pub use runs::*;
 pub use streaming::{FunctionStream, ResponseStream, ResponseStreamExt, StreamingApi};
