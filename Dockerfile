@@ -26,16 +26,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     dpkg-query -s ca-certificates > /ca-certificates.status && \
     rm -rf /var/lib/apt/lists/*
 
-# Verified Rust 1.100.1 on Alpine 3.24 (musl); multi-arch index digest
-FROM rust:1.100.1-alpine3.24@sha256:8dff9d92dbf2ec89a5f1dca2cc9f1e8fff245268023e8697a1c219c5c175f31d AS rust-base
+# Verified Rust 1.101.0 on Alpine 3.24 (musl); multi-arch index digest
+FROM rust:1.101.0-alpine3.24@sha256:2f9eeb0e956710d5c1b119d41ce874662fbfa2e53cf9dd05b8e78584c16ab013 AS rust-base
 
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
 # Install the source-requested components as root before unprivileged builds.
-ENV RUST_VERSION=1.100.1
-RUN rustup component add --toolchain 1.100.1 clippy rustfmt llvm-tools-preview \
-    && rustup default 1.100.1 \
-    && test "$(rustc --version | cut -d ' ' -f 2)" = "1.100.1"
+ENV RUST_VERSION=1.101.0
+RUN rustup component add --toolchain 1.101.0 clippy rustfmt llvm-tools-preview \
+    && rustup default 1.101.0 \
+    && test "$(rustc --version | cut -d ' ' -f 2)" = "1.101.0"
 
 ARG VERSION=0.0.0
 ARG BUILD_DATE=unknown
@@ -158,7 +158,7 @@ LABEL org.opencontainers.image.title="${OCI_IMAGE_TITLE}" \
       org.opencontainers.image.source="${OCI_IMAGE_SOURCE}" \
       org.opencontainers.image.licenses="${OCI_IMAGE_LICENSES}" \
       org.opencontainers.image.documentation="${OCI_IMAGE_DOCUMENTATION}" \
-      com.threatflux.rust.version="1.100.1" \
+      com.threatflux.rust.version="1.101.0" \
       com.threatflux.rust.edition="2024"
 
 # These are the only CA trust files in the pinned static base. Copy the fixed
