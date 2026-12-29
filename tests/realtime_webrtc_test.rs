@@ -479,3 +479,50 @@ async fn dropping_a_session_ends_the_call() {
     assert_eq!(end.unwrap(), "(closed)");
     server.peer.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_ends_when_the_server_hangs_up() {
+    let (url, server) = serve(0).await;
+    let api = api("test-key", &url, RealtimeWebRtcCodec::Pcmu);
+    let config = RealtimeSessionConfig::new().with_model("gpt-realtime-2.1");
+    let session = api.create_session(&config).await.unwrap();
+    let mut heard = session.audio_stream().unwrap();
+    api.connect_webrtc(&session).await.unwrap();
+    let mut events = session.event_stream().unwrap();
+    for _ in 0..2 {
+        timeout(LIMIT, events.recv()).await.unwrap().unwrap().ok();
+    }
+    server.await.unwrap().peer.close().await.unwrap();
+
+    // Sooner than ICE notices, which takes about 30 seconds
+    let soon = Duration::from_secs(10);
+    assert!(timeout(soon, events.recv()).await.unwrap().is_none());
+    assert!(timeout(soon, heard.recv()).await.unwrap().is_none());
+    assert_eq!(session.connection_state(), WebRtcConnectionState::Closed);
+    let silence = AudioBuffer::new(vec![0; 480], 24_000, 1);
+    assert!(session.send_audio(silence).await.is_err());
+    assert!(api.list_sessions().await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_an_attempt_to_connect_ends_the_session() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(201).set_delay(LIMIT))
+        .mount(&server)
+        .await;
+    let api = api("test-key", &server.uri(), RealtimeWebRtcCodec::Pcmu);
+    let config = RealtimeSessionConfig::new().with_model("gpt-realtime-2.1");
+    let session = api.create_session(&config).await.unwrap();
+    let connecting = api.connect_webrtc(&session);
+    assert!(
+        timeout(Duration::from_millis(300), connecting)
+            .await
+            .is_err()
+    );
+    assert_eq!(session.connection_state(), WebRtcConnectionState::Closed);
+    assert!(api.list_sessions().await.is_empty());
+    // The next session clears it away.
+    api.create_session(&config).await.unwrap();
+    assert!(api.get_session(&session.id).await.is_none());
+}

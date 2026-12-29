@@ -52,6 +52,7 @@ impl RealtimeAudioApi {
             .map_err(crate::streaming_err!("Failed to create data channel: {}"))?;
         let (event_sender, event_receiver) = mpsc::unbounded_channel();
         let event_task = tokio::spawn(read_events(
+            peer_connection.clone(),
             data_channel.clone(),
             shared.clone(),
             event_sender,
@@ -121,8 +122,8 @@ impl RealtimeAudioApi {
     /// Connect a session that [`create_session`](Self::create_session) prepared.
     ///
     /// Sends the SDP offer to `/v1/realtime/calls`, applies the answer, and returns once the
-    /// event channel is open. A session can be connected once. A failed attempt closes it, so
-    /// prepare a new one then.
+    /// event channel is open. A session can be connected once. An attempt that fails or is
+    /// cancelled closes it, so prepare a new one then.
     ///
     /// # Errors
     ///
@@ -135,6 +136,7 @@ impl RealtimeAudioApi {
                 "The Realtime session was connected before; create a new one",
             ));
         }
+        let unfinished = CloseOnDrop(Some(session.clone()));
         let limit = self.config.connection_timeout;
         let connected = tokio::time::timeout(limit, self.exchange_sdp(session))
             .await
@@ -144,6 +146,7 @@ impl RealtimeAudioApi {
             self.forget(&session.id).await;
             let _ = session.close().await;
         }
+        unfinished.disarm();
         connected
     }
 
@@ -194,6 +197,26 @@ impl RealtimeAudioApi {
     }
 }
 
+/// Closes a session whose connection attempt is cancelled, which nobody else would do
+struct CloseOnDrop(Option<Arc<RealtimeSession>>);
+
+impl CloseOnDrop {
+    /// Leave the session as it is
+    fn disarm(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.take() {
+            session.shared.set_state(WebRtcConnectionState::Closed);
+            let runtime = session.runtime.clone();
+            runtime.spawn(async move { session.close().await });
+        }
+    }
+}
+
 /// Wait until the peer connection has failed or is closed
 async fn wait_for_end(mut state: watch::Receiver<WebRtcConnectionState>) -> WebRtcConnectionState {
     let ended = |state: &WebRtcConnectionState| {
@@ -208,8 +231,12 @@ async fn wait_for_end(mut state: watch::Receiver<WebRtcConnectionState>) -> WebR
         .map_or(WebRtcConnectionState::Closed, |state| *state)
 }
 
-/// Decode the server's events until the channel closes or the connection ends
+/// Decode the server's events until the channel closes or the connection ends.
+///
+/// The server closes the channel when it hangs up. WebRTC itself would notice only once ICE
+/// times out, so this closes the connection.
 async fn read_events(
+    peer_connection: Arc<dyn PeerConnection>,
     channel: Arc<dyn DataChannel>,
     shared: Arc<Shared>,
     events: mpsc::UnboundedSender<Result<RealtimeServerEvent>>,
@@ -240,6 +267,11 @@ async fn read_events(
         }
     }
     shared.channel_open.send_replace(false);
+    drop(events);
+    if !shared.ended() {
+        shared.set_state(WebRtcConnectionState::Closed);
+        let _ = peer_connection.close().await;
+    }
 }
 
 /// Passes WebRTC callbacks on to the session
