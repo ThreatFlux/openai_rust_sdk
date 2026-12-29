@@ -4,6 +4,7 @@ use super::{
     BTreeMap, CreateResponseRequest, Instructions, Map, ResponseInput, ResponseItem,
     ResponseObject, ResponseStatus, Value,
 };
+use crate::models::functions::FunctionCall;
 
 /// Convert a legacy `ResponseRequest` (chat completions style) into a modern request
 pub fn from_legacy_request(
@@ -55,7 +56,6 @@ pub fn from_legacy_request(
 
 /// Convert a modern `ResponseObject` into the legacy `ResponseResult` structure
 pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses::ResponseResult {
-    use crate::models::functions::FunctionCall;
     use crate::models::responses::{
         ResponseChoice as LegacyResponseChoice, ResponseOutput as LegacyResponseOutput,
         ResponseResult as LegacyResponseResult, ToolCall as LegacyToolCall, Usage as LegacyUsage,
@@ -72,6 +72,7 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
 
     let legacy_output = LegacyResponseOutput {
         content: text,
+        refusal: collect_refusal(response),
         tool_calls: legacy_tool_calls,
         function_calls: legacy_function_calls,
         structured_data: None,
@@ -147,12 +148,7 @@ fn is_gpt5_model(model: &str) -> bool {
 fn collect_legacy_text(response: &ResponseObject) -> Option<String> {
     let mut text = response.output_text();
     if text.trim().is_empty() {
-        let fallback = response
-            .output
-            .iter()
-            .flat_map(|item| item.content.iter())
-            .filter_map(|part| part.text.clone())
-            .collect::<String>();
+        let fallback = response.message_texts().collect::<String>();
         if !fallback.trim().is_empty() {
             text = fallback;
         }
@@ -163,6 +159,22 @@ fn collect_legacy_text(response: &ResponseObject) -> Option<String> {
     } else {
         Some(text)
     }
+}
+
+/// The refusal in a response, which replaces the text
+fn collect_refusal(response: &ResponseObject) -> Option<String> {
+    let parts = response.output.iter().flat_map(|item| &item.content);
+    let refusal: String = parts
+        .filter(|part| part.part_type == "refusal")
+        .filter_map(|part| part.extra.get("refusal")?.as_str())
+        .collect();
+    (!refusal.is_empty()).then_some(refusal)
+}
+
+/// The call that an output item asks for, if it is one.
+pub fn function_call_of(item: &ResponseItem) -> Option<FunctionCall> {
+    extract_call_from_item(item, 0)
+        .map(|call| FunctionCall::new(call.id, call.name, call.arguments_text))
 }
 
 /// Normalized representation of a tool or function call extracted from a response.

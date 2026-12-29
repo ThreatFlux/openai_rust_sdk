@@ -107,7 +107,7 @@ pub struct FunctionConfig {
     pub parallel_function_calls: Option<bool>,
     /// Strict mode for functions that don't set `strict` themselves. Off if absent.
     pub strict_mode: Option<bool>,
-    /// Maximum number of function calls per response
+    /// Not sent, since the API can't limit function calls. Limit the rounds in your own loop.
     pub max_function_calls: Option<u32>,
 }
 
@@ -146,7 +146,7 @@ impl FunctionConfig {
         self
     }
 
-    /// Set maximum function calls per response
+    /// Set [`max_function_calls`](Self::max_function_calls), which has no effect on requests
     #[must_use]
     pub const fn with_max_calls(mut self, max: u32) -> Self {
         self.max_function_calls = Some(max);

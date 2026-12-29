@@ -22,7 +22,7 @@
 //! let api = StreamingApi::new("your-api-key")?;
 //!
 //! // Create a simple text stream
-//! let mut stream = api.create_text_stream("gpt-4", "Tell me a story").await?;
+//! let mut stream = api.create_text_stream("gpt-6-luna", "Tell me a story").await?;
 //!
 //! // Process stream chunks
 //! while let Some(chunk) = stream.next().await {

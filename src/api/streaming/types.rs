@@ -59,7 +59,7 @@ pub enum FunctionStreamEvent {
         /// Incremental arguments data for the function call
         arguments_delta: String,
     },
-    /// Function call completed
+    /// Function call completed. A call that was cut off is only in the final response.
     FunctionCallCompleted {
         /// The completed function call
         call: FunctionCall,
@@ -69,7 +69,7 @@ pub enum FunctionStreamEvent {
         /// The final response result
         response: ResponseResult,
     },
-    /// Error occurred
+    /// Error occurred. The streams of this crate end with an `Err` item instead.
     Error {
         /// Error message describing what went wrong
         message: String,

@@ -1,9 +1,7 @@
 //! Utility functions for streaming operations
 
-use crate::error::{OpenAIError, Result};
-use crate::models::responses::{
-    ResponseChoice, ResponseOutput, ResponseResult, StreamChunk, Usage,
-};
+use crate::error::{ApiErrorResponse, OpenAIError, Result};
+use crate::models::responses::{ResponseChoice, ResponseOutput, ResponseResult, StreamChunk};
 use serde::Serialize;
 
 use super::types::{ResponseStream, StreamEventType};
@@ -63,12 +61,15 @@ pub fn process_stream_event(
                 return None; // End of stream
             }
 
-            match serde_json::from_str::<StreamChunk>(&event.data) {
-                Ok(chunk) => Some(Ok(chunk)),
-                Err(e) => Some(Err(OpenAIError::streaming(format!(
-                    "Failed to parse chunk: {e}"
-                )))),
-            }
+            Some(serde_json::from_str(&event.data).map_err(|error| {
+                // An answer that fails on the way ends with an error object.
+                OpenAIError::streaming(
+                    serde_json::from_str::<ApiErrorResponse>(&event.data).map_or_else(
+                        |_| format!("Failed to parse chunk: {error}"),
+                        |reply| reply.error.message,
+                    ),
+                )
+            }))
         }
         Err(e) => Some(Err(OpenAIError::streaming(format!("Stream error: {e}")))),
     }
@@ -97,6 +98,7 @@ pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
                         index: choice.index,
                         message: ResponseOutput {
                             content: Some(String::new()), // Would need to accumulate
+                            refusal: None,
                             tool_calls: None,
                             function_calls: None,
                             structured_data: None,
@@ -104,13 +106,7 @@ pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
                         },
                         finish_reason: choice.finish_reason.clone(),
                     }],
-                    usage: Some(Usage {
-                        prompt_tokens: 0, // Would need actual values
-                        completion_tokens: 0,
-                        total_tokens: 0,
-                        prompt_tokens_details: None,
-                        completion_tokens_details: None,
-                    }),
+                    usage: None, // The stream doesn't report it unless asked to
                 },
             });
         }

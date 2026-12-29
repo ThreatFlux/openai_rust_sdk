@@ -1,11 +1,16 @@
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
+use crate::api::functions::extraction::parse_tool_calls;
+use crate::api::functions::tools::{chat_tool, chat_tool_choice};
+use crate::api::legacy_responses::{reject_streaming, supported_effort};
 use crate::api::shared_utilities::EnumConverter;
 use crate::error::{OpenAIError, Result};
 use crate::models::gpt5::is_reasoning_model;
 use crate::models::responses::{
     Message, MessageRole, ResponseInput, ResponseRequest, ResponseResult,
 };
+use crate::models::responses_v2::decimal;
+use serde::Deserialize;
 
 /// `OpenAI` Responses API client
 #[derive(Clone)]
@@ -29,14 +34,29 @@ impl ResponsesApi {
     }
 
     /// Create a response using the /v1/chat/completions endpoint
+    ///
+    /// GPT-5.4 and later, and GPT-6, take tools only without reasoning here, or not at all.
+    /// `OpenAIClient::create_response` sends them to `/v1/responses`.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, `stream: true` and the settings that
+    /// [`to_openai_format`](Self::to_openai_format) refuses are errors.
     pub async fn create_response(&self, request: &ResponseRequest) -> Result<ResponseResult> {
-        // Convert our request format to OpenAI's chat completions format
+        reject_streaming(request, "StreamingApi::create_response_stream")?;
         let openai_request = self.to_openai_format(request)?;
 
-        let mut result: ResponseResult = self
+        let reply: serde_json::Value = self
             .http_client
             .post("/v1/chat/completions", &openai_request)
             .await?;
+        let mut result = ResponseResult::deserialize(&reply)?;
+        for (index, choice) in result.choices.iter_mut().enumerate() {
+            let calls = reply["choices"][index]["message"]["tool_calls"].as_array();
+            if let Some(calls) = calls.filter(|calls| !calls.is_empty()) {
+                choice.message.function_calls = Some(parse_tool_calls(calls)?);
+            }
+        }
 
         // Post-process response for structured outputs
         if let Some(response_format) = &request.response_format {
@@ -47,11 +67,19 @@ impl ResponsesApi {
     }
 
     /// Convert our internal request format to `OpenAI`'s chat completions format
+    ///
+    /// # Errors
+    ///
+    /// Settings that only the Responses API has, such as `previous_response_id` and
+    /// `enhanced_tools`, are errors, since the answer would silently ignore them.
     pub fn to_openai_format(&self, request: &ResponseRequest) -> Result<serde_json::Value> {
         use serde_json::json;
 
-        let messages =
-            self.convert_input_to_messages(&request.input, request.instructions.as_ref());
+        reject_responses_settings(request)?;
+        let mut messages = self.convert_input_to_messages(&request.input);
+        if let Some(instructions) = &request.instructions {
+            messages.insert(0, json!({"role": "system", "content": instructions}));
+        }
 
         let mut openai_request = json!({
             "model": request.model,
@@ -60,38 +88,41 @@ impl ResponsesApi {
 
         self.add_optional_parameters(&mut openai_request, request);
         self.add_response_format(&mut openai_request, request.response_format.as_ref());
+        self.add_tools(&mut openai_request, request)?;
 
         Ok(openai_request)
     }
 
     /// Convert input to messages format
-    fn convert_input_to_messages(
-        &self,
-        input: &ResponseInput,
-        instructions: Option<&String>,
-    ) -> Vec<serde_json::Value> {
+    fn convert_input_to_messages(&self, input: &ResponseInput) -> Vec<serde_json::Value> {
         match input {
-            ResponseInput::Text(text) => self.convert_text_to_messages(text, instructions),
+            ResponseInput::Text(text) => {
+                vec![serde_json::json!({"role": "user", "content": text})]
+            }
             ResponseInput::Messages(msgs) => self.convert_messages_to_openai_format(msgs),
         }
     }
 
-    /// Convert text to messages format
-    fn convert_text_to_messages(
+    /// Add tools and tool choice to request
+    fn add_tools(
         &self,
-        text: &str,
-        instructions: Option<&String>,
-    ) -> Vec<serde_json::Value> {
+        openai_request: &mut serde_json::Value,
+        request: &ResponseRequest,
+    ) -> Result<()> {
         use serde_json::json;
 
-        if let Some(instructions) = instructions {
-            vec![
-                json!({"role": "system", "content": instructions}),
-                json!({"role": "user", "content": text}),
-            ]
-        } else {
-            vec![json!({"role": "user", "content": text})]
+        let tools = request.tools.as_deref().unwrap_or_default();
+        if !tools.is_empty() {
+            let tools = tools.iter().map(chat_tool).collect::<Result<Vec<_>>>()?;
+            openai_request["tools"] = json!(tools);
         }
+        if let Some(choice) = &request.tool_choice {
+            openai_request["tool_choice"] = chat_tool_choice(choice, tools);
+        }
+        if let Some(parallel) = request.parallel_tool_calls {
+            openai_request["parallel_tool_calls"] = json!(parallel);
+        }
+        Ok(())
     }
 
     /// Convert messages to OpenAI format
@@ -190,7 +221,7 @@ impl ResponsesApi {
         use serde_json::json;
 
         if let Some(temp) = request.temperature {
-            openai_request["temperature"] = json!(temp);
+            openai_request["temperature"] = decimal(temp);
         }
         if let Some(max_tokens) = request.max_tokens {
             // Reasoning models reject the deprecated `max_tokens`.
@@ -202,16 +233,27 @@ impl ResponsesApi {
             openai_request[field] = json!(max_tokens);
         }
         if let Some(top_p) = request.top_p {
-            openai_request["top_p"] = json!(top_p);
+            openai_request["top_p"] = decimal(top_p);
         }
         if let Some(freq_penalty) = request.frequency_penalty {
-            openai_request["frequency_penalty"] = json!(freq_penalty);
+            openai_request["frequency_penalty"] = decimal(freq_penalty);
         }
         if let Some(pres_penalty) = request.presence_penalty {
-            openai_request["presence_penalty"] = json!(pres_penalty);
+            openai_request["presence_penalty"] = decimal(pres_penalty);
         }
         if request.stream == Some(true) {
             openai_request["stream"] = json!(true);
+        }
+        if is_reasoning_model(&request.model)
+            && let Some(effort) = request.reasoning.as_ref().and_then(|config| config.effort)
+        {
+            openai_request["reasoning_effort"] = json!(supported_effort(&request.model, effort));
+        }
+        if let Some(verbosity) = request.text.as_ref().and_then(|text| text.verbosity) {
+            openai_request["verbosity"] = json!(verbosity);
+        }
+        if let Some(key) = &request.prompt_cache_key {
+            openai_request["prompt_cache_key"] = json!(key);
         }
     }
 
@@ -235,15 +277,16 @@ impl ResponsesApi {
                     json_schema,
                     strict,
                 } => {
-                    openai_request["response_format"] = json!({
-                        "type": "json_schema",
-                        "json_schema": {
-                            "name": json_schema.name,
-                            "description": json_schema.description,
-                            "schema": json_schema.schema,
-                            "strict": json_schema.strict || *strict
-                        }
+                    let mut format = json!({
+                        "name": json_schema.name,
+                        "schema": json_schema.schema,
+                        "strict": json_schema.strict || *strict
                     });
+                    if let Some(description) = &json_schema.description {
+                        format["description"] = json!(description);
+                    }
+                    openai_request["response_format"] =
+                        json!({"type": "json_schema", "json_schema": format});
                 }
             }
         }
@@ -436,6 +479,13 @@ impl ResponsesApi {
     {
         let result = self.create_response(request).await?;
 
+        if result.structured_data().is_some() && !result.has_valid_structured_data() {
+            return Err(OpenAIError::invalid_request(format!(
+                "Schema validation failed: {}",
+                result.schema_validation_errors().join(", ")
+            )));
+        }
+
         if let Some(structured_data) = result.structured_data() {
             serde_json::from_value(structured_data.clone()).map_err(|e| {
                 OpenAIError::invalid_request(format!("Failed to parse structured response: {e}"))
@@ -516,6 +566,37 @@ impl ResponsesApi {
             )))
         }
     }
+}
+
+/// Refuse settings that Chat Completions doesn't have
+#[allow(deprecated)] // Stored prompts are refused until the field is removed.
+fn reject_responses_settings(request: &ResponseRequest) -> Result<()> {
+    let tools = request.enhanced_tools.as_ref();
+    let format = request.text.as_ref().and_then(|text| text.format.as_ref());
+    let settings = [
+        (
+            request.previous_response_id.is_some(),
+            "previous_response_id",
+        ),
+        (
+            tools.is_some_and(|tools| !tools.is_empty()),
+            "enhanced_tools",
+        ),
+        (
+            request.enhanced_tool_choice.is_some(),
+            "enhanced_tool_choice",
+        ),
+        (request.prompt.is_some(), "prompt"),
+        (format.is_some(), "text.format"),
+    ];
+    for (is_set, name) in settings {
+        if is_set {
+            return Err(OpenAIError::invalid_request(format!(
+                "Chat Completions has no {name}; use OpenAIClient::create_response or ResponsesApiV2"
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

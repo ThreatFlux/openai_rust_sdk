@@ -2,7 +2,11 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
+use crate::api::functions::FunctionConfig;
+use crate::api::functions::parsing::{needs_responses, tools as with_strict_mode};
+use crate::api::legacy_responses::to_modern_request;
 use crate::api::responses::ResponsesApi;
+use crate::api::responses_v2::ResponsesApiV2;
 use crate::constants::endpoints;
 use crate::error::{ApiErrorResponse, OpenAIError, Result};
 use crate::models::functions::{Tool, ToolChoice};
@@ -59,6 +63,9 @@ impl StreamingApi {
         let stream = response
             .bytes_stream()
             .eventsource()
+            .take_while(|event| {
+                std::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
+            })
             .filter_map(|event_result| async move { process_stream_event(event_result) });
 
         Ok(Box::pin(stream))
@@ -121,22 +128,32 @@ impl StreamingApi {
         Ok(UnboundedReceiverStream::new(rx))
     }
 
-    /// Create a streaming response with function calling support
+    /// Create a streaming response with function calling support.
+    ///
+    /// As in [`FunctionsApi`](crate::api::functions::FunctionsApi), the GPT-6 family, and
+    /// GPT-5.4 and later, call functions through `/v1/responses`, and other models through Chat
+    /// Completions. To answer the calls of a stored response, send its ID, which `Completed`
+    /// holds, as `previous_response_id` with
+    /// [`ResponsesApiV2`].
     pub async fn create_function_stream(
         &self,
         request: &ResponseRequest,
         tools: Vec<Tool>,
         tool_choice: Option<ToolChoice>,
     ) -> Result<FunctionStream> {
-        let mut streaming_request = request.clone();
-        streaming_request.stream = Some(true);
-        streaming_request.tools = Some(tools);
-        if let Some(choice) = tool_choice {
-            streaming_request.tool_choice = Some(choice);
+        let mut request = request.clone();
+        request.tools = Some(tools);
+        request.tool_choice = tool_choice.or(request.tool_choice);
+        if !needs_responses(&request.model) {
+            let stream = self.create_response_stream(&request).await?;
+            return Ok(FunctionStreamProcessor::into_function_stream(stream));
         }
 
-        let stream = self.create_response_stream(&streaming_request).await?;
-        Ok(FunctionStreamProcessor::into_function_stream(stream))
+        let mut modern = to_modern_request(&request);
+        modern.tools = with_strict_mode(&request, &FunctionConfig::default(), Some(false));
+        let api = ResponsesApiV2::from_http_client(self.responses_api.http_client().clone());
+        let events = api.stream_response(&modern).await?;
+        Ok(FunctionStreamProcessor::from_responses_events(events))
     }
 
     /// Create a simple function call stream

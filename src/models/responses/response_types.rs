@@ -13,6 +13,9 @@ pub struct ResponseOutput {
     /// The generated text content
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// Why the model refused to answer
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
     /// Tool calls made by the model
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<ToolCall>>,

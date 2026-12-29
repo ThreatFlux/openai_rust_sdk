@@ -61,7 +61,7 @@ impl BetaResponsesApi {
         options: &ResponseCreateOptions,
     ) -> Result<ResponseObject> {
         let body = options.to_payload(request)?;
-        self.endpoints.post(&[], &body).await
+        self.endpoints.create(&body).await
     }
 
     /// Create a response and stream its events

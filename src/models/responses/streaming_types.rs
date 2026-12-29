@@ -111,6 +111,9 @@ pub struct StreamDelta {
     /// Incremental text content
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// Incremental text of a refusal
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
     /// Role of the message (if starting a new message)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<MessageRole>,

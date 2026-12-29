@@ -18,17 +18,25 @@ pub fn reject_streaming(request: &ResponseRequest, instead: &str) -> Result<()> 
     Ok(())
 }
 
-/// Convert a request for the Responses API.
+/// The reasoning effort to send to a model.
 ///
-/// The GPT-6 family does not accept `minimal` reasoning effort. OpenAI's migration guide
-/// replaces it with `low`, and so does this function.
+/// The GPT-6 family does not accept `minimal`. OpenAI's migration guide replaces it with `low`,
+/// and so does this function.
+pub fn supported_effort(model: &str, effort: ReasoningEffort) -> ReasoningEffort {
+    if effort == ReasoningEffort::Minimal && is_gpt6_model(model) {
+        ReasoningEffort::Low
+    } else {
+        effort
+    }
+}
+
+/// Convert a request for the Responses API, with an effort that the model accepts.
 pub fn to_modern_request(request: &ResponseRequest) -> CreateResponseRequest {
     let mut modern = from_legacy_request(request);
-    if is_gpt6_model(&modern.model)
-        && let Some(reasoning) = modern.reasoning.as_mut()
-        && reasoning.effort == Some(ReasoningEffort::Minimal)
-    {
-        reasoning.effort = Some(ReasoningEffort::Low);
+    if let Some(reasoning) = modern.reasoning.as_mut() {
+        reasoning.effort = reasoning
+            .effort
+            .map(|effort| supported_effort(&modern.model, effort));
     }
     modern
 }

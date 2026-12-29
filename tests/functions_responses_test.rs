@@ -718,3 +718,48 @@ async fn a_function_conversation_keeps_its_messages_in_chat_completions() {
         mock.assert_async().await;
     }
 }
+
+#[tokio::test]
+async fn custom_tools_keep_their_input_in_chat_completions() {
+    let server = MockServer::start_async().await;
+    let custom = json!({"id": "call_sql", "type": "custom",
+        "custom": {"name": "run_sql", "input": "SELECT 1"}});
+    let tools = json!([{"type": "custom", "custom": {"name": "run_sql", "description": "SQL"}}]);
+    let question = json!({"role": "user", "content": "How many?"});
+    let asked = json!({"role": "assistant", "content": null, "tool_calls": [custom]});
+    let first = expect(
+        &server,
+        CHAT,
+        json!({"model": "gpt-5.2", "messages": [question], "tools": tools}),
+        completion(asked.clone()),
+    )
+    .await;
+    let second = expect(
+        &server,
+        CHAT,
+        json!({"model": "gpt-5.2", "tools": tools, "messages": [question, asked,
+            {"role": "tool", "tool_call_id": "call_sql", "content": "1"}]}),
+        completion(json!({"role": "assistant", "content": "One"})),
+    )
+    .await;
+    let request = ResponseRequest::new_text("gpt-5.2", "How many?");
+    let config = FunctionConfig::new().with_tools(vec![sql()]);
+    let mut api = functions(&server);
+    let result = api
+        .create_function_response(&request, &config)
+        .await
+        .unwrap();
+    assert_eq!(result.function_calls[0].name, "run_sql");
+    assert_eq!(result.function_calls[0].arguments, "SELECT 1");
+    let result = api
+        .submit_function_results(
+            vec![FunctionCallOutput::new("call_sql", "1")],
+            &request,
+            &config,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.content.as_deref(), Some("One"));
+    first.assert_async().await;
+    second.assert_async().await;
+}

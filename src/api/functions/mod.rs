@@ -63,10 +63,8 @@ mod tests {
     }
 
     #[test]
-    fn test_serialize_tools() {
-        let api = FunctionsApi::new("test-key").unwrap();
-
-        let tools = vec![Tool::function(FunctionTool::new(
+    fn test_chat_tool() {
+        let tool = Tool::function(FunctionTool::new(
             "get_weather",
             "Get weather information",
             json!({
@@ -76,12 +74,11 @@ mod tests {
                 },
                 "required": ["location"]
             }),
-        ))];
+        ));
 
-        let serialized = api.serialize_tools(&tools).unwrap();
-        assert_eq!(serialized.len(), 1);
-        assert_eq!(serialized[0]["type"], "function");
-        assert_eq!(serialized[0]["function"]["name"], "get_weather");
+        let serialized = tools::chat_tool(&tool).unwrap();
+        assert_eq!(serialized["type"], "function");
+        assert_eq!(serialized["function"]["name"], "get_weather");
     }
 
     #[test]

@@ -77,6 +77,16 @@ impl Endpoints {
         Ok(request.send().await?.data)
     }
 
+    /// Create a response and wait for it
+    pub(super) async fn create(&self, body: &Value) -> Result<ResponseObject> {
+        if body["stream"] == true {
+            return Err(OpenAIError::invalid_request(
+                "create_response returns the whole response and can't stream; use stream_response",
+            ));
+        }
+        self.post(&[], body).await
+    }
+
     /// Create a response and stream its events
     pub(super) async fn create_stream(&self, body: &Value) -> Result<ResponsesEnvelopeStream> {
         stream(self.request(Method::POST, &[])?.json(body)?).await

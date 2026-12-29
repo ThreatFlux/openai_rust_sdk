@@ -9,6 +9,9 @@ pub struct FunctionResponseResult {
     /// Text content from the response
     pub content: Option<String>,
     /// Calls of functions and custom tools. The arguments of a custom tool are its raw input text.
+    ///
+    /// If the answer was cut off, the last call may be, too: `response` then has the
+    /// `finish_reason` `length`, or the `status` `incomplete`.
     pub function_calls: Vec<FunctionCall>,
     /// The raw reply: a chat completion, or a response object for models that call functions
     /// through `/v1/responses`

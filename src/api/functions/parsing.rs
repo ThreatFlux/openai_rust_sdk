@@ -3,9 +3,9 @@ use crate::api::legacy_responses::{ensure_answered, reject_streaming, to_modern_
 use crate::api::responses::ResponsesApi;
 use crate::constants::endpoints;
 use crate::error::{OpenAIError, Result};
-use crate::models::functions::{FunctionCallOutput, Tool, ToolChoice};
-use crate::models::gpt5::{is_gpt6_model, is_reasoning_model};
-use crate::models::responses::{ResponseInput, ResponseRequest};
+use crate::models::functions::{FunctionCallOutput, Tool};
+use crate::models::gpt5::is_gpt6_model;
+use crate::models::responses::ResponseRequest;
 use crate::models::responses_v2::{ResponseInput as ItemInput, ResponseObject, to_legacy_response};
 use serde_json::{Value, json};
 
@@ -18,27 +18,13 @@ use super::turns::{Turn, chat_outputs, response_outputs};
 ///
 /// Chat Completions refuses functions for GPT-6 Astra, GPT-6.1 Sol and GPT-6.1 Terra. For GPT-6
 /// Sol and Luna, and for GPT-5.4 and later, it takes them only without reasoning.
-fn needs_responses(model: &str) -> bool {
+pub(crate) fn needs_responses(model: &str) -> bool {
     let minor = model
         .trim_start()
         .strip_prefix("gpt-5.")
         .and_then(|rest| rest.split('-').next())
         .and_then(|minor| minor.parse::<u32>().ok());
     is_gpt6_model(model) || minor.is_some_and(|minor| minor >= 4)
-}
-
-/// The Chat Completions form of a tool choice, where custom tools are sent as functions
-fn chat_tool_choice(choice: &ToolChoice) -> Value {
-    let function = |name: &str| json!({"type": "function", "function": {"name": name}});
-    match choice {
-        ToolChoice::Function(selection) => function(&selection.name),
-        ToolChoice::AllowedTools(selection) => {
-            let names = selection.allowed_tools.iter();
-            let tools: Vec<_> = names.map(|name| function(name)).collect();
-            json!({"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": tools}})
-        }
-        simple => json!(simple),
-    }
 }
 
 impl FunctionsApi {
@@ -113,9 +99,14 @@ impl FunctionsApi {
         messages: Vec<Value>,
     ) -> Result<(FunctionResponseResult, Turn)> {
         reject_streaming(request, "StreamingApi::create_function_stream")?;
-        let mut payload = self.chat_payload(request)?;
+        let mut request = request.clone();
+        request.tools = tools(&request, config, None);
+        request.tool_choice = config.tool_choice.clone().or(request.tool_choice);
+        request.parallel_tool_calls = config
+            .parallel_function_calls
+            .or(request.parallel_tool_calls);
+        let mut payload = self.chat_payload(&request)?;
         payload["messages"] = json!(messages);
-        self.add_function_config(&mut payload, request, config)?;
         let raw = self
             .http_client
             .post(endpoints::CHAT_COMPLETIONS, &payload)
@@ -125,51 +116,17 @@ impl FunctionsApi {
         Ok((result, turn))
     }
 
-    /// The request without tools, in the Chat Completions format
+    /// The request in the Chat Completions format
     fn chat_payload(&self, request: &ResponseRequest) -> Result<Value> {
         ResponsesApi::from_http_client(self.http_client.clone()).to_openai_format(request)
     }
 
     /// The conversation that a request sends to Chat Completions, starting with its instructions
     pub(crate) fn chat_messages(&self, request: &ResponseRequest) -> Result<Vec<Value>> {
-        let mut messages = match self.chat_payload(request)?["messages"].take() {
+        Ok(match self.chat_payload(request)?["messages"].take() {
             Value::Array(messages) => messages,
             _ => Vec::new(),
-        };
-        // `to_openai_format` adds instructions to text input only.
-        if let (ResponseInput::Messages(_), Some(instructions)) =
-            (&request.input, &request.instructions)
-        {
-            messages.insert(0, json!({"role": "system", "content": instructions}));
-        }
-        Ok(messages)
-    }
-
-    /// Add tools and the options for reasoning models to a Chat Completions request
-    fn add_function_config(
-        &self,
-        payload: &mut Value,
-        request: &ResponseRequest,
-        config: &FunctionConfig,
-    ) -> Result<()> {
-        if let Some(tools) = tools(request, config, None) {
-            payload["tools"] = json!(self.serialize_tools(&tools)?);
-        }
-        if let Some(choice) = config.tool_choice.as_ref().or(request.tool_choice.as_ref()) {
-            payload["tool_choice"] = chat_tool_choice(choice);
-        }
-        if let Some(parallel) = config
-            .parallel_function_calls
-            .or(request.parallel_tool_calls)
-        {
-            payload["parallel_tool_calls"] = json!(parallel);
-        }
-        if is_reasoning_model(&request.model)
-            && let Some(effort) = request.reasoning.as_ref().and_then(|config| config.effort)
-        {
-            payload["reasoning_effort"] = json!(effort);
-        }
-        Ok(())
+        })
     }
 
     /// Parse the function response from the API
@@ -211,7 +168,7 @@ impl FunctionsApi {
 }
 
 /// The tools of a call, from the configuration or else the request, with strict mode filled in
-fn tools(
+pub(crate) fn tools(
     request: &ResponseRequest,
     config: &FunctionConfig,
     default_strict: Option<bool>,

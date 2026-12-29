@@ -32,6 +32,7 @@ pub use endpoint_requests::{
     CompactResponseRequest, CompactedResponse, CompactionTokenDetails, CompactionUsage,
     RetrieveResponseOptions,
 };
+pub(crate) use legacy::function_call_of;
 pub use legacy::{from_legacy_request, to_legacy_response};
 pub use multi_agent::{
     AgentMessage, MultiAgentAction, MultiAgentCall, MultiAgentCallOutput, MultiAgentConfig,
@@ -232,26 +233,34 @@ pub struct ResponseObject {
 }
 
 impl ResponseObject {
-    /// Collect all text fragments contained in output items into a single string
+    /// Collect the text of the assistant's messages into a single string.
+    ///
+    /// A refusal is not part of it, and neither is the model's reasoning.
     #[must_use]
     pub fn output_text(&self) -> String {
         if let Some(text) = &self.output_text {
             return text.clone();
         }
 
+        self.message_texts().collect()
+    }
+
+    /// Text fragments of the assistant's messages. Other items hold text too, such as the
+    /// model's reasoning, or the user's messages in compacted context.
+    fn message_texts(&self) -> impl Iterator<Item = String> + '_ {
         self.output
             .iter()
+            .filter(|item| {
+                item.item_type == "message"
+                    && matches!(item.role, None | Some(MessageRole::Assistant))
+            })
             .flat_map(ResponseItem::text_fragments)
-            .collect::<String>()
     }
 
     /// Convenience accessor for the first assistant text output in the response
     #[must_use]
     pub fn first_text(&self) -> Option<String> {
-        self.output
-            .iter()
-            .find(|item| item.item_type == "message")
-            .and_then(|item| item.text_fragments().into_iter().next())
+        self.message_texts().next()
     }
 
     /// Whether the response completed successfully
@@ -963,11 +972,11 @@ impl CreateResponseRequest {
     /// Add generation parameters to the payload (temperature, penalties, etc.)
     fn add_generation_params_to_payload(&self, payload: &mut Map<String, Value>) {
         if let Some(temp) = self.temperature {
-            payload.insert("temperature".into(), json!(temp));
+            payload.insert("temperature".into(), decimal(temp));
         }
 
         if let Some(top_p) = self.top_p {
-            payload.insert("top_p".into(), json!(top_p));
+            payload.insert("top_p".into(), decimal(top_p));
         }
 
         if let Some(top_logprobs) = self.top_logprobs {
@@ -975,11 +984,11 @@ impl CreateResponseRequest {
         }
 
         if let Some(freq_penalty) = self.frequency_penalty {
-            payload.insert("frequency_penalty".into(), json!(freq_penalty));
+            payload.insert("frequency_penalty".into(), decimal(freq_penalty));
         }
 
         if let Some(pres_penalty) = self.presence_penalty {
-            payload.insert("presence_penalty".into(), json!(pres_penalty));
+            payload.insert("presence_penalty".into(), decimal(pres_penalty));
         }
 
         if let Some(max_tokens) = self.max_output_tokens {
@@ -1057,6 +1066,17 @@ impl CreateResponseRequest {
         insert_optional(payload, "user", self.user.as_ref())?;
         Ok(())
     }
+}
+
+/// Encode an `f32` with the digits it was written with, which widening to `f64` changes
+/// from 0.7 to 0.699999988079071.
+pub(crate) fn decimal(value: f32) -> Value {
+    json!(
+        value
+            .to_string()
+            .parse::<f64>()
+            .unwrap_or_else(|_| f64::from(value))
+    )
 }
 
 /// Insert an optional request field without serializing unrelated input payloads.

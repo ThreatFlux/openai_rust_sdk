@@ -56,9 +56,19 @@ impl<'a> ToolCallExtractor<'a> {
     }
 }
 
-/// Parse a single tool call from the API response using structured extraction
+/// Parse a single tool call from the API response using structured extraction.
+///
+/// The arguments of a custom tool's call are its raw input text.
 pub(crate) fn parse_single_tool_call(call: &Value) -> Result<FunctionCall> {
     let extractor = ToolCallExtractor::new(call);
+    if let Some(custom) = call.get("custom") {
+        let input = custom
+            .get("input")
+            .and_then(Value::as_str)
+            .ok_or_else(|| OpenAIError::parsing("Custom tool call missing input"))?;
+        let name = extractor.extract_name(custom)?;
+        return Ok(FunctionCall::new(extractor.extract_id()?, name, input));
+    }
     let (id, name, arguments) = extractor.extract_all()?;
     Ok(FunctionCall::new(id, name, arguments))
 }

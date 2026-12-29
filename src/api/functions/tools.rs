@@ -1,5 +1,5 @@
 use crate::error::{OpenAIError, Result};
-use crate::models::functions::{FunctionCall, FunctionCallOutput, Tool};
+use crate::models::functions::{FunctionCall, FunctionCallOutput, Grammar, Tool, ToolChoice};
 use serde_json::{Value, json};
 
 use super::client::FunctionsApi;
@@ -86,44 +86,62 @@ impl FunctionsApi {
             ))),
         }
     }
+}
 
-    /// Convert tools to API format
-    #[allow(clippy::unused_self)]
-    #[allow(clippy::unnecessary_wraps)]
-    pub(crate) fn serialize_tools(&self, tools: &[Tool]) -> Result<Vec<Value>> {
-        let mut serialized = Vec::new();
-
-        for tool in tools {
-            match tool {
-                Tool::Function { function } => {
-                    serialized.push(json!({
-                        "type": "function",
-                        "function": {
-                            "name": function.name,
-                            "description": function.description,
-                            "parameters": function.parameters,
-                            "strict": function.strict
-                        }
-                    }));
+/// The Chat Completions form of a tool
+pub(crate) fn chat_tool(tool: &Tool) -> Result<Value> {
+    Ok(match tool {
+        Tool::Function { function } => json!({"type": "function", "function": {
+            "name": function.name,
+            "description": function.description,
+            "parameters": function.parameters,
+            "strict": function.strict,
+        }}),
+        Tool::Custom { custom_tool } => {
+            let mut custom =
+                json!({"name": custom_tool.name, "description": custom_tool.description});
+            match &custom_tool.grammar {
+                None => {}
+                Some(Grammar::Lark { definition }) => {
+                    custom["format"] = chat_grammar("lark", definition);
                 }
-                Tool::Custom { custom_tool } => {
-                    // Convert custom tool to function format
-                    serialized.push(json!({
-                        "type": "function",
-                        "function": {
-                            "name": custom_tool.name,
-                            "description": custom_tool.description,
-                            "parameters": {
-                                "type": "object",
-                                "properties": {},
-                                "required": []
-                            }
-                        }
-                    }));
+                Some(Grammar::Regex { pattern, flags }) => {
+                    if flags.as_ref().is_some_and(|flags| !flags.is_empty()) {
+                        return Err(OpenAIError::invalid_request(
+                            "the API takes no separate regex flags; put them in the pattern",
+                        ));
+                    }
+                    custom["format"] = chat_grammar("regex", pattern);
                 }
             }
+            json!({"type": "custom", "custom": custom})
         }
+    })
+}
 
-        Ok(serialized)
+/// The Chat Completions form of a custom tool's grammar
+fn chat_grammar(syntax: &str, definition: &str) -> Value {
+    json!({"type": "grammar", "grammar": {"syntax": syntax, "definition": definition}})
+}
+
+/// The Chat Completions form of a tool choice, which names the kind of each tool
+pub(crate) fn chat_tool_choice(choice: &ToolChoice, tools: &[Tool]) -> Value {
+    let reference = |name: &str| {
+        let is_custom =
+            |tool: &Tool| matches!(tool, Tool::Custom { custom_tool } if custom_tool.name == name);
+        if tools.iter().any(is_custom) {
+            json!({"type": "custom", "custom": {"name": name}})
+        } else {
+            json!({"type": "function", "function": {"name": name}})
+        }
+    };
+    match choice {
+        ToolChoice::Function(selection) => reference(&selection.name),
+        ToolChoice::AllowedTools(selection) => {
+            let names = selection.allowed_tools.iter();
+            let tools: Vec<_> = names.map(|name| reference(name)).collect();
+            json!({"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": tools}})
+        }
+        simple => json!(simple),
     }
 }

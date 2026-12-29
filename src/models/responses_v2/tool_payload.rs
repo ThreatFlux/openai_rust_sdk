@@ -13,7 +13,9 @@ pub(super) fn convert_tool_choice(
         ToolChoice::Auto => Ok(json!("auto")),
         ToolChoice::Required => Ok(json!("required")),
         ToolChoice::None => Ok(json!("none")),
-        ToolChoice::Function(selection) => serde_json::to_value(selection),
+        // The API wants a custom tool named as one.
+        ToolChoice::Function(selection) => select_declared_tool(&selection.name, tools)
+            .or_else(|_| serde_json::to_value(selection)),
         ToolChoice::AllowedTools(selection) => {
             let selected: serde_json::Result<Vec<_>> = selection
                 .allowed_tools

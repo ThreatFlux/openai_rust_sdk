@@ -46,7 +46,7 @@ impl ApiClientConstructors for ResponsesApiV2 {
 impl ResponsesApiV2 {
     /// Create a new response
     pub async fn create_response(&self, request: &CreateResponseRequest) -> Result<ResponseObject> {
-        self.endpoints.post(&[], &request.to_payload()?).await
+        self.endpoints.create(&request.to_payload()?).await
     }
 
     /// Create a response with current options without changing the legacy request layout.
@@ -56,7 +56,7 @@ impl ResponsesApiV2 {
         options: &ResponseCreateOptions,
     ) -> Result<ResponseObject> {
         let body = options.to_payload(request)?;
-        self.endpoints.post(&[], &body).await
+        self.endpoints.create(&body).await
     }
 
     /// Create a streaming response using SSE
