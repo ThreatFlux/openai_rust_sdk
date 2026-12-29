@@ -105,6 +105,12 @@ impl Rest {
         Ok(self.request(Method::POST, segments)?.send().await?.data)
     }
 
+    /// `POST` without a body that starts something new, so it's never repeated
+    pub async fn trigger_once<T: DeserializeOwned>(&self, segments: &[&str]) -> Result<T> {
+        let request = self.request(Method::POST, segments)?;
+        Ok(request.without_retries().send().await?.data)
+    }
+
     /// `DELETE`
     pub async fn delete<T: DeserializeOwned>(&self, segments: &[&str]) -> Result<T> {
         Ok(self.request(Method::DELETE, segments)?.send().await?.data)
@@ -121,7 +127,8 @@ impl Rest {
 
 /// Declares client methods that map one to one to an endpoint.
 ///
-/// `get`, `trigger` (`POST` without a body) and `delete` take the path IDs only.
+/// `get`, `trigger` (`POST` without a body), `trigger_once` (the same, never retried) and
+/// `delete` take the path IDs only.
 /// `list` also takes pagination settings, and `post` a request body.
 macro_rules! endpoints {
     ($api:ident { $(

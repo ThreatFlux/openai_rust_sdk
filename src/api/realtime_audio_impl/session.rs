@@ -81,7 +81,7 @@ impl Shared {
     }
 
     /// Whether the connection has ended for good
-    fn ended(&self) -> bool {
+    pub(super) fn ended(&self) -> bool {
         matches!(
             *self.state.borrow(),
             WebRtcConnectionState::Failed | WebRtcConnectionState::Closed
@@ -106,7 +106,8 @@ impl Shared {
         lock(&self.stats).0.clone()
     }
 
-    /// Record the state of the peer connection
+    /// Record the state of the peer connection. A closed one stays closed, whatever WebRTC
+    /// reports while it shuts down.
     pub(super) fn set_state(&self, state: WebRtcConnectionState) {
         if state == WebRtcConnectionState::Connected {
             lock(&self.stats)
@@ -114,7 +115,13 @@ impl Shared {
                 .connected_at
                 .get_or_insert_with(Timestamp::now);
         }
-        self.state.send_replace(state);
+        self.state.send_if_modified(|current| {
+            let open = *current != WebRtcConnectionState::Closed;
+            if open {
+                *current = state;
+            }
+            open
+        });
         if self.ended() {
             self.end_audio();
         }
@@ -203,7 +210,10 @@ impl Outgoing {
 /// A Realtime session over WebRTC.
 ///
 /// [`RealtimeAudioApi::connect`](super::client::RealtimeAudioApi::connect) opens one.
-/// Dropping the last reference closes the connection.
+/// End it with [`close`](Self::close) or
+/// [`RealtimeAudioApi::close_session`](super::client::RealtimeAudioApi::close_session).
+/// Dropping the last reference closes the connection too, but the client that opened the
+/// session keeps one.
 pub struct RealtimeSession {
     /// Local ID of the session. [`call_id`](Self::call_id) is the one the API knows.
     pub id: String,

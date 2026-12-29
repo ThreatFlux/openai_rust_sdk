@@ -102,10 +102,11 @@ impl CursorListParams {
     }
 }
 
-/// Set the `Idempotency-Key` header, if there is one
+/// Set the `Idempotency-Key` header. Without a key the request is sent once, because the
+/// API would carry out a repeated one again.
 fn idempotency_key<'a>(request: ApiRequest<'a>, key: Option<&str>) -> Result<ApiRequest<'a>> {
     let Some(key) = key else {
-        return Ok(request);
+        return Ok(request.without_retries());
     };
     let value = HeaderValue::from_str(key)
         .map_err(crate::invalid_request_err!("Invalid idempotency key: {}"))?;

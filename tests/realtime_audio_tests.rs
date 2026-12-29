@@ -106,6 +106,11 @@ fn test_audio_buffer_operations() {
     assert_eq!(stereo_to_mono[0], 0); // (100 + (-100)) / 2
     assert_eq!(stereo_to_mono[1], 0); // (200 + (-200)) / 2
     assert_eq!(stereo_to_mono[2], 0); // (300 + (-300)) / 2
+
+    // No channels at all count as one.
+    let no_channels = AudioBuffer::new(vec![1, 2], 24_000, 0);
+    assert_eq!(no_channels.to_mono(), [1, 2]);
+    assert_eq!(no_channels.frame_count(), 2);
 }
 
 #[test]

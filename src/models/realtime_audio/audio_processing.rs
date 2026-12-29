@@ -182,17 +182,17 @@ impl AudioBuffer {
     /// Get the number of frames in the buffer
     #[must_use]
     pub fn frame_count(&self) -> usize {
-        self.samples.len() / self.channels as usize
+        self.samples.len() / usize::from(self.channels).max(1)
     }
 
-    /// Convert to mono if stereo
+    /// Convert to mono if stereo. Without a channel count the samples count as mono.
     #[must_use]
     pub fn to_mono(&self) -> Vec<i16> {
         if self.channels == 1 {
             self.samples.clone()
         } else {
             self.samples
-                .chunks(self.channels as usize)
+                .chunks(usize::from(self.channels).max(1))
                 .map(|frame| {
                     let sum: i32 = frame.iter().map(|&s| i32::from(s)).sum();
                     (sum / frame.len() as i32) as i16
