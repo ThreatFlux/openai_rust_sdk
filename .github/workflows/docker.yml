@@ -412,8 +412,9 @@ jobs:
         with:
           images: ${{ steps.names.outputs.images }}
           flavor: latest=false
+          # Only commit tags here. The promote job adds the version tag after
+          # every platform has passed the scan and the index is signed.
           tags: |
-            type=semver,pattern={{version}}
             type=sha,prefix=
             type=sha,format=long,prefix=
       # One index per registry, built from the platform digests pushed to that
@@ -539,9 +540,9 @@ jobs:
           version: v0.76.2
           cache: true
 
-      # The signature and the promoted tags cover the whole multi-platform index,
-      # so every platform must pass. Reports are written before the result, and
-      # the uploads below run even when this step fails.
+      # The signature and the promoted tags, the exact version included, cover the
+      # whole multi-platform index, so every platform must pass. Reports are written
+      # before the result, and the uploads below run even when this step fails.
       - name: Scan every platform
         env:
           IMAGE: ${{ steps.image.outputs.ref }}

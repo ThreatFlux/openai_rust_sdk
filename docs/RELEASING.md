@@ -11,7 +11,9 @@ GitHub Container Registry (GHCR) is the primary registry and is always published
 
 - Image: `ghcr.io/threatflux/openai_rust_sdk`, for `linux/amd64` and `linux/arm64`.
 - Tags: the branch name, the short commit SHA, `latest` on `main`, and `X.Y.Z`, `X.Y` and `X`
-  for `vX.Y.Z` tags.
+  for `vX.Y.Z` tags. The build pushes only the commit SHA tags. The others are added after the
+  image has passed every check below and is signed, so a version tag never points to an image that
+  failed its scan.
 - Signature: runs on `main` and on `v*` tags sign the multi-arch index with keyless cosign once
   the Trivy scan and the startup tests on both platforms have succeeded.
 - SBOM: the image carries a CycloneDX SBOM at `/usr/share/doc/openai-rust-sdk/sbom.cdx.json`, and
