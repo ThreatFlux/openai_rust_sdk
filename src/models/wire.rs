@@ -1,5 +1,5 @@
-//! Macros for wire types: open string enums, replies that keep unknown fields,
-//! and requests with a constructor and `with_*` setters
+//! Macros for wire types: open string enums, replies that keep unknown fields, and
+//! requests and settings with a constructor and `with_*` setters
 
 /// A string enum that keeps values it doesn't know in `Other`
 macro_rules! open_enum {
@@ -131,6 +131,201 @@ macro_rules! request {
     };
 }
 
+/// Defines a settings object whose fields can all be left out.
+///
+/// The same type is sent and received. Fields are `Option`, or `Change` in the
+/// `@nullable` block, where `null` has a meaning of its own. Each one gets a `with_*`
+/// method, and a nullable one also a method that sends `null`.
+macro_rules! settings {
+    (
+        $(#[$meta:meta])*
+        $name:ident {
+            $( $(#[$fmeta:meta])* $field:ident: $ty:ty => $with:ident, )*
+            $( @nullable { $( $(#[$nmeta:meta])* $nfield:ident: $nty:ty => $nwith:ident, $clear:ident, )+ } )?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Default, PartialEq, $crate::Ser, $crate::De)]
+        #[non_exhaustive]
+        pub struct $name {
+            $(
+                $(#[$fmeta])*
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub $field: Option<$ty>,
+            )*
+            $($(
+                $(#[$nmeta])*
+                #[serde(default, skip_serializing_if = "Change::is_keep")]
+                pub $nfield: Change<$nty>,
+            )+)?
+            /// Fields this SDK doesn't model
+            #[serde(flatten)]
+            pub extra: Map<String, Value>,
+        }
+
+        impl $name {
+            /// Start with every setting left at the API's default
+            #[must_use]
+            pub fn new() -> Self {
+                Self::default()
+            }
+
+            $(
+                $(#[$fmeta])*
+                #[must_use]
+                pub fn $with(mut self, value: impl Into<$ty>) -> Self {
+                    self.$field = Some(value.into());
+                    self
+                }
+            )*
+            $($(
+                $(#[$nmeta])*
+                #[must_use]
+                pub fn $nwith(mut self, value: impl Into<$nty>) -> Self {
+                    self.$nfield = Change::Set(value.into());
+                    self
+                }
+
+                #[doc = concat!("Send `null` for `", stringify!($nfield), "`, which turns it off")]
+                #[must_use]
+                pub fn $clear(mut self) -> Self {
+                    self.$nfield = Change::Clear;
+                    self
+                }
+            )+)?
+        }
+    };
+}
+
+/// Defines an object of the server. Fields in the `@optional` block may be missing or `null`.
+macro_rules! object {
+    (
+        $(#[$meta:meta])*
+        $name:ident {
+            $( $(#[$rmeta:meta])* $rfield:ident: $rty:ty, )*
+            $( @optional { $( $(#[$ometa:meta])* $ofield:ident: $oty:ty, )+ } )?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, $crate::Ser, $crate::De)]
+        #[non_exhaustive]
+        pub struct $name {
+            $( $(#[$rmeta])* pub $rfield: $rty, )*
+            $($(
+                $(#[$ometa])*
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub $ofield: Option<$oty>,
+            )+)?
+            /// Fields this SDK doesn't model
+            #[serde(flatten)]
+            pub extra: Map<String, Value>,
+        }
+    };
+}
+
+/// Tool settings: `new` takes the `required` fields, and a `with_*` method sets each other
+/// one. `text` fields take anything that converts to their type.
+macro_rules! tool_config {
+    (
+        $(#[$meta:meta])* $name:ident {
+            $(required { $($(#[$rmeta:meta])* $rfield:ident: $rty:ty,)+ })?
+            $(text { $($(#[$tmeta:meta])* $tfield:ident: $tty:ty => $twith:ident,)+ })?
+            $(value { $($(#[$ometa:meta])* $ofield:ident: $oty:ty => $owith:ident,)+ })?
+        }
+    ) => {
+        #[derive(Debug, Clone, $crate::Ser, $crate::De)]
+        $(#[$meta])*
+        #[non_exhaustive]
+        pub struct $name {
+            $($($(#[$rmeta])* pub $rfield: $rty,)+)?
+            $($(
+                $(#[$tmeta])*
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub $tfield: Option<$tty>,
+            )+)?
+            $($(
+                $(#[$ometa])*
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub $ofield: Option<$oty>,
+            )+)?
+        }
+
+        #[allow(clippy::new_without_default)]
+        impl $name {
+            /// Create it from its required fields
+            #[must_use]
+            pub fn new($($($rfield: impl Into<$rty>,)+)?) -> Self {
+                Self {
+                    $($($rfield: $rfield.into(),)+)?
+                    $($($tfield: None,)+)?
+                    $($($ofield: None,)+)?
+                }
+            }
+
+            $($(
+                #[doc = concat!("Set `", stringify!($tfield), "`")]
+                #[must_use]
+                pub fn $twith(mut self, value: impl Into<$tty>) -> Self {
+                    self.$tfield = Some(value.into());
+                    self
+                }
+            )+)?
+
+            $($(
+                #[doc = concat!("Set `", stringify!($ofield), "`")]
+                #[must_use]
+                pub fn $owith(mut self, value: $oty) -> Self {
+                    self.$ofield = Some(value);
+                    self
+                }
+            )+)?
+        }
+    };
+}
+
+/// A builder whose methods set one field each and whose `build` makes an `EnhancedTool`
+macro_rules! tool_builder {
+    (
+        $(#[$meta:meta])* $name:ident: $config:ident => $variant:ident {
+            $(text { $($tfield:ident: $tty:ty,)+ })?
+            $(value { $($ofield:ident: $oty:ty,)+ })?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone)]
+        pub struct $name {
+            /// The settings being built
+            config: $config,
+        }
+
+        impl $name {
+            $($(
+                #[doc = concat!("Set `", stringify!($tfield), "`")]
+                #[must_use]
+                pub fn $tfield(mut self, value: impl Into<$tty>) -> Self {
+                    self.config.$tfield = Some(value.into());
+                    self
+                }
+            )+)?
+
+            $($(
+                #[doc = concat!("Set `", stringify!($ofield), "`")]
+                #[must_use]
+                pub fn $ofield(mut self, value: $oty) -> Self {
+                    self.config.$ofield = Some(value);
+                    self
+                }
+            )+)?
+
+            /// Finish the tool
+            #[must_use]
+            pub fn build(self) -> $crate::models::tools::EnhancedTool {
+                $crate::models::tools::EnhancedTool::$variant(self.config)
+            }
+        }
+    };
+}
+
 /// Read `null` as the default value, for collections the API may send as `null`
 pub fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
@@ -140,4 +335,4 @@ where
     Ok(<Option<T> as serde::Deserialize>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-pub(crate) use {open_enum, reply, request};
+pub(crate) use {object, open_enum, reply, request, settings, tool_builder, tool_config};

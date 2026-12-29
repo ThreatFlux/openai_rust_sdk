@@ -1,8 +1,8 @@
 //! Web search tool settings
 
-use super::macros::tool_config;
 pub use crate::models::agents::WebSearchContextSize;
 use crate::models::shapes::string_enum;
+use crate::models::wire::tool_config;
 
 string_enum! {
     /// Kinds of content that a web search returns

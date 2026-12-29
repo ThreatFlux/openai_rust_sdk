@@ -1,7 +1,7 @@
 //! Items of a Realtime conversation
 
-use super::macros::object;
 use crate::models::shapes::string_enum;
+use crate::models::wire::object;
 use crate::{De, Ser};
 use base64::Engine as _;
 use serde_json::{Map, Value};

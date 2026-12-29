@@ -10,8 +10,6 @@
 //! - Computer: Agentic computer interface control
 //! - Clock, video reading, shell, apply patch, tool search, custom tools and namespaces
 
-mod macros;
-
 // Builder modules
 pub mod code_interpreter_builder;
 pub mod file_search_builder;

@@ -1,8 +1,8 @@
 //! Environments of the shell tool
 
 use super::core_types::to_json;
-use super::macros::tool_config;
 use crate::models::containers::{ContainerMemoryLimit, ContainerNetworkPolicy, ContainerSkill};
+use crate::models::wire::tool_config;
 use crate::{De, Ser};
 use serde_json::Value;
 

@@ -1,10 +1,10 @@
 //! Builder for the web search tool
 
-use super::macros::tool_builder;
 use super::{
     SearchContentType, SearchFilters, UserLocation, WebSearchConfig, WebSearchContextSize,
     WebSearchImageSettings,
 };
+use crate::models::wire::tool_builder;
 
 tool_builder! {
     /// Builder for the web search tool

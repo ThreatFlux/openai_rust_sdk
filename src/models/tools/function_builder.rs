@@ -1,7 +1,7 @@
 //! Builder for function tools
 
-use super::macros::tool_builder;
 use super::{AllowedToolCaller, FunctionTool};
+use crate::models::wire::tool_builder;
 use serde_json::Value;
 
 tool_builder! {

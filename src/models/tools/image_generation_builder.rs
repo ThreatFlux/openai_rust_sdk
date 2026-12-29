@@ -1,10 +1,10 @@
 //! Builder for the image generation tool
 
-use super::macros::tool_builder;
 use super::{ImageGenerationAction, ImageGenerationConfig, InputImageMask, SvgAuthor};
 use crate::models::images::{
     ImageBackground, ImageComplexity, ImageModeration, ImageOutputFormat, InputFidelity,
 };
+use crate::models::wire::tool_builder;
 
 tool_builder! {
     /// Builder for the image generation tool

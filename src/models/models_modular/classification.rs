@@ -52,6 +52,19 @@ pub(super) fn base_model(model_id: &str) -> &str {
         .map_or(model_id, |rest| rest.split(':').next().unwrap_or(rest))
 }
 
+/// What the models of a family do if they do only one thing
+const fn single_purpose(family: ModelFamily) -> Option<CompletionType> {
+    match family {
+        ModelFamily::DALLE | ModelFamily::GPTImage => Some(CompletionType::Image),
+        ModelFamily::Sora => Some(CompletionType::Video),
+        ModelFamily::Whisper | ModelFamily::TTS | ModelFamily::Transcribe | ModelFamily::Live => {
+            Some(CompletionType::Audio)
+        }
+        ModelFamily::Moderation => Some(CompletionType::Moderation),
+        _ => None,
+    }
+}
+
 impl ModelCapabilities {
     /// Create model capabilities from a model ID
     ///
@@ -63,38 +76,28 @@ impl ModelCapabilities {
         let tier = Self::classify_tier(model_id);
         let model_id = base_model(model_id);
 
-        let single = |completion_type| {
-            Self::single_purpose_capabilities(family, tier.clone(), completion_type)
-        };
+        if let Some(completion_type) = single_purpose(family) {
+            return Self::single_purpose_capabilities(family, tier, completion_type);
+        }
         match family {
-            ModelFamily::GPT6 | ModelFamily::GPT5 | ModelFamily::OSeries => {
-                Self::current_capabilities(model_id, family, tier)
-            }
             ModelFamily::GPT4o => Self::gpt4o_capabilities(family, tier),
             ModelFamily::GPT4Turbo => Self::gpt4_turbo_capabilities(model_id, family, tier),
             // GPT-4.1 and GPT-4.5 share the family but not the limits of GPT-4
-            ModelFamily::GPT4 if model_id.starts_with("gpt-4.") => {
-                Self::current_capabilities(model_id, family, tier)
+            ModelFamily::GPT4 if !model_id.starts_with("gpt-4.") => {
+                Self::gpt4_capabilities(model_id, family, tier)
             }
-            ModelFamily::GPT4 => Self::gpt4_capabilities(model_id, family, tier),
             ModelFamily::GPT35 => Self::gpt35_capabilities(model_id, family, tier),
-            ModelFamily::DALLE | ModelFamily::GPTImage => single(CompletionType::Image),
-            ModelFamily::Sora => single(CompletionType::Video),
-            ModelFamily::Whisper
-            | ModelFamily::TTS
-            | ModelFamily::Transcribe
-            | ModelFamily::Live => single(CompletionType::Audio),
             ModelFamily::Realtime => Self::voice_capabilities(family, tier),
             ModelFamily::Audio => Self {
                 completion_types: vec![CompletionType::Chat, CompletionType::Audio],
                 ..Self::voice_capabilities(family, tier)
             },
             ModelFamily::Embeddings => Self::embedding_capabilities(family, tier),
-            ModelFamily::Moderation => single(CompletionType::Moderation),
             ModelFamily::Unknown if tier == ModelTier::Legacy => {
                 Self::legacy_capabilities(family, tier)
             }
             ModelFamily::Unknown => Self::unknown_capabilities(tier),
+            _ => Self::current_capabilities(model_id, family, tier),
         }
     }
 

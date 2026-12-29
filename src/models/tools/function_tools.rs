@@ -1,7 +1,7 @@
 //! Function tool settings
 
 use super::AllowedToolCaller;
-use super::macros::tool_config;
+use crate::models::wire::tool_config;
 use serde_json::Value;
 
 tool_config! {

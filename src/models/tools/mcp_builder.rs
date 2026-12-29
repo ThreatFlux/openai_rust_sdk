@@ -1,8 +1,8 @@
 //! Builder for the tools of an MCP server
 
-use super::macros::tool_builder;
 use super::{AllowedToolCaller, McpAllowedTools, McpApproval, McpConnector, McpTool};
 use crate::models::shapes::Secret;
+use crate::models::wire::tool_builder;
 
 tool_builder! {
     /// Builder for the tools of an MCP server

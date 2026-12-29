@@ -1,7 +1,7 @@
 //! Tools of Realtime sessions
 
-use super::macros::settings;
 use crate::models::shapes::{Change, Secret, string_enum};
+use crate::models::wire::settings;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;

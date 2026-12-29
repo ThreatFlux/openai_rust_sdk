@@ -1,13 +1,13 @@
 //! Client secrets, calls and the older session endpoints
 
 use super::audio::{RealtimeTranscription, RealtimeTurnDetection, RealtimeVoice};
-use super::macros::{object, settings};
 use super::session::{
     RealtimeMaxOutputTokens, RealtimeSessionInfo, RealtimeSessionParams, RealtimeTracing,
     RealtimeTruncation,
 };
 use super::tools::{RealtimeModality, RealtimeTool};
 use crate::models::shapes::Change;
+use crate::models::wire::{object, settings};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;

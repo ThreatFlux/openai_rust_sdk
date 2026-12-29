@@ -226,23 +226,10 @@ impl WebSocketConnection {
         headers: HeaderMap,
     ) -> Result<Self> {
         let key = base64::engine::general_purpose::STANDARD.encode(rand::random::<[u8; 16]>());
-        let mut all = http.build_auth_headers()?;
-        for (name, value) in &headers {
-            all.insert(name, value.clone());
-        }
-        all.insert(CONNECTION, HeaderValue::from_static("Upgrade"));
-        all.insert(UPGRADE, HeaderValue::from_static("websocket"));
-        all.insert(SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13"));
-        all.insert(
-            SEC_WEBSOCKET_KEY,
-            HeaderValue::from_str(&key)
-                .map_err(crate::invalid_request_err!("Invalid WebSocket key: {}"))?,
-        );
-
         let request = upgrade_client(http)?
             .get(http.build_url(path, query))
             .version(Version::HTTP_11)
-            .headers(all);
+            .headers(handshake_headers(http, &headers, &key)?);
         let response = http.send_streaming(request).await?;
         let status = response.status();
         if response.version() == Version::HTTP_2 {
@@ -491,6 +478,21 @@ fn upgrade_client(http: &HttpClient) -> Result<reqwest::Client> {
         return Ok(http.client().clone());
     }
     Ok(reqwest::Client::builder().http1_only().build()?)
+}
+
+/// Headers that ask for an upgrade to the WebSocket protocol
+fn handshake_headers(http: &HttpClient, extra: &HeaderMap, key: &str) -> Result<HeaderMap> {
+    let mut headers = http.build_auth_headers()?;
+    for (name, value) in extra {
+        headers.insert(name, value.clone());
+    }
+    headers.insert(CONNECTION, HeaderValue::from_static("Upgrade"));
+    headers.insert(UPGRADE, HeaderValue::from_static("websocket"));
+    headers.insert(SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13"));
+    let key = HeaderValue::from_str(key)
+        .map_err(crate::invalid_request_err!("Invalid WebSocket key: {}"))?;
+    headers.insert(SEC_WEBSOCKET_KEY, key);
+    Ok(headers)
 }
 
 /// Check that the reply completes this handshake and not another one

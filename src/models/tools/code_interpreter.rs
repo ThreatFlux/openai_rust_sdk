@@ -1,8 +1,8 @@
 //! Code interpreter tool settings
 
 use super::AllowedToolCaller;
-use super::macros::tool_config;
 use crate::models::containers::{ContainerMemoryLimit, ContainerNetworkPolicy};
+use crate::models::wire::tool_config;
 use crate::{De, Ser};
 
 /// The code interpreter tool, which runs Python in a container

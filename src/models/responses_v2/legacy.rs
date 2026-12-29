@@ -2,7 +2,7 @@
 
 use super::{
     BTreeMap, CreateResponseRequest, Instructions, Map, ResponseInput, ResponseItem,
-    ResponseObject, ResponseStatus, Value,
+    ResponseObject, ResponseStatus, ResponseUsage, Value, json,
 };
 use crate::models::functions::FunctionCall;
 
@@ -54,11 +54,36 @@ pub fn from_legacy_request(
     modern
 }
 
+/// Convert token usage to the names of Chat Completions
+fn legacy_usage(usage: &ResponseUsage) -> crate::models::responses::Usage {
+    use crate::models::responses::Usage as LegacyUsage;
+
+    LegacyUsage {
+        prompt_tokens: usage.input_tokens,
+        completion_tokens: usage.output_tokens,
+        total_tokens: usage.total_tokens,
+        prompt_tokens_details: usage.input_tokens_details.as_ref().map(|details| {
+            crate::models::responses::usage_types::PromptTokenDetails {
+                cached_tokens: details.cached_tokens,
+                audio_tokens: details.audio_tokens,
+            }
+        }),
+        completion_tokens_details: usage.output_tokens_details.as_ref().map(|details| {
+            crate::models::responses::usage_types::CompletionTokenDetails {
+                reasoning_tokens: details.reasoning_tokens,
+                accepted_prediction_tokens: details.accepted_prediction_tokens,
+                rejected_prediction_tokens: details.rejected_prediction_tokens,
+                audio_tokens: details.audio_tokens,
+            }
+        }),
+    }
+}
+
 /// Convert a modern `ResponseObject` into the legacy `ResponseResult` structure
 pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses::ResponseResult {
     use crate::models::responses::{
         ResponseChoice as LegacyResponseChoice, ResponseOutput as LegacyResponseOutput,
-        ResponseResult as LegacyResponseResult, ToolCall as LegacyToolCall, Usage as LegacyUsage,
+        ResponseResult as LegacyResponseResult, ToolCall as LegacyToolCall,
     };
 
     let text = collect_legacy_text(response);
@@ -85,33 +110,13 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
         finish_reason,
     };
 
-    let usage = response.usage.as_ref().map(|usage| LegacyUsage {
-        prompt_tokens: usage.input_tokens,
-        completion_tokens: usage.output_tokens,
-        total_tokens: usage.total_tokens,
-        prompt_tokens_details: usage.input_tokens_details.as_ref().map(|details| {
-            crate::models::responses::usage_types::PromptTokenDetails {
-                cached_tokens: details.cached_tokens,
-                audio_tokens: details.audio_tokens,
-            }
-        }),
-        completion_tokens_details: usage.output_tokens_details.as_ref().map(|details| {
-            crate::models::responses::usage_types::CompletionTokenDetails {
-                reasoning_tokens: details.reasoning_tokens,
-                accepted_prediction_tokens: details.accepted_prediction_tokens,
-                rejected_prediction_tokens: details.rejected_prediction_tokens,
-                audio_tokens: details.audio_tokens,
-            }
-        }),
-    });
-
     LegacyResponseResult {
         id: Some(response.id.clone()),
         object: response.object.clone(),
         created: response.created_at,
         model: response.model.clone().unwrap_or_default(),
         choices: vec![choice],
-        usage,
+        usage: response.usage.as_ref().map(legacy_usage),
     }
 }
 
@@ -251,61 +256,43 @@ fn extract_call_from_item(item: &ResponseItem, index: usize) -> Option<ParsedCal
         return None;
     }
 
-    // The input of a custom tool is text, even where it happens to be valid JSON.
     if item.item_type == CUSTOM_TOOL_CALL {
-        let input = item.extra.get("input")?.as_str()?.to_string();
-        return Some(ParsedCall {
-            id: select_identifier(item, &Map::new(), None, index),
-            name: item.extra.get("name")?.as_str()?.to_string(),
-            arguments_value: Value::String(input.clone()),
-            arguments_text: input,
+        return custom_call(item, index);
+    }
+
+    // Older and proxied replies nest the call under one of these keys.
+    let nested = ["tool_call", "function_call", "call"]
+        .into_iter()
+        .filter_map(|key| {
+            item.extra
+                .get(key)
+                .filter(|value| value.is_object())
+                .cloned()
         });
-    }
+    let function = item
+        .extra
+        .get("function")
+        .filter(|value| value.is_object())
+        .map(|function| json!({"function": function}));
+    let flat = (!item.extra.is_empty()).then(|| {
+        let fields = item.extra.iter().map(|(k, v)| (k.clone(), v.clone()));
+        Value::Object(fields.collect())
+    });
+    nested
+        .chain(function)
+        .chain(flat)
+        .find_map(|payload| parse_call_payload(item, &payload, index))
+}
 
-    let mut payloads: Vec<Value> = Vec::new();
-
-    if let Some(value) = item.extra.get("tool_call")
-        && value.is_object()
-    {
-        payloads.push(value.clone());
-    }
-
-    if let Some(value) = item.extra.get("function_call")
-        && value.is_object()
-    {
-        payloads.push(value.clone());
-    }
-
-    if let Some(value) = item.extra.get("call")
-        && value.is_object()
-    {
-        payloads.push(value.clone());
-    }
-
-    if let Some(value) = item.extra.get("function")
-        && value.is_object()
-    {
-        let mut map = Map::new();
-        map.insert("function".to_string(), value.clone());
-        payloads.push(Value::Object(map));
-    }
-
-    if !item.extra.is_empty() {
-        let map: Map<String, Value> = item
-            .extra
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        payloads.push(Value::Object(map));
-    }
-
-    for payload in payloads {
-        if let Some(parsed) = parse_call_payload(item, &payload, index) {
-            return Some(parsed);
-        }
-    }
-
-    None
+/// Reads a call of a custom tool. Its input is text, even where it happens to be valid JSON.
+fn custom_call(item: &ResponseItem, index: usize) -> Option<ParsedCall> {
+    let input = item.extra.get("input")?.as_str()?.to_string();
+    Some(ParsedCall {
+        id: select_identifier(item, &Map::new(), None, index),
+        name: item.extra.get("name")?.as_str()?.to_string(),
+        arguments_value: Value::String(input.clone()),
+        arguments_text: input,
+    })
 }
 
 /// Parses the payload map for a tool/function call, returning a structured representation.

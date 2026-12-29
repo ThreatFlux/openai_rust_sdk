@@ -10,9 +10,9 @@ fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(value: &Value) 
     decoded
 }
 
-#[test]
-fn session_config_matches_the_published_shape() {
-    let config = RealtimeSessionConfig::new()
+/// A session config that sets most fields
+fn full_session_config() -> RealtimeSessionConfig {
+    RealtimeSessionConfig::new()
         .with_model("gpt-realtime-2.1")
         .with_output_modalities([RealtimeModality::Audio])
         .with_audio_formats(RealtimeAudioFormat::pcm(), RealtimeAudioFormat::Pcmu)
@@ -32,7 +32,11 @@ fn session_config_matches_the_published_shape() {
         .with_max_output_tokens(500)
         .with_truncation(RealtimeTruncation::RetentionRatio(
             RealtimeRetentionRatio::new(0.8).with_post_instructions_limit(5000),
-        ));
+        ))
+}
+
+#[test]
+fn session_config_matches_the_published_shape() {
     let expected = json!({
         "type": "realtime",
         "model": "gpt-realtime-2.1",
@@ -64,7 +68,7 @@ fn session_config_matches_the_published_shape() {
             "token_limits": {"post_instructions": 5000}
         }
     });
-    let params = RealtimeSessionParams::from(config);
+    let params = RealtimeSessionParams::from(full_session_config());
     assert_eq!(serde_json::to_value(&params).unwrap(), expected);
     assert_eq!(round_trip::<RealtimeSessionParams>(&expected), params);
 }
@@ -160,9 +164,16 @@ fn items_of_every_type_round_trip() {
     );
 }
 
+/// Check how client events are written
+fn assert_written<const N: usize>(cases: [(RealtimeClientEvent, Value); N]) {
+    for (event, expected) in cases {
+        assert_eq!(serde_json::to_value(event).unwrap(), expected);
+    }
+}
+
 #[test]
-fn client_events_match_the_published_shape() {
-    let cases = [
+fn session_and_item_events_match_the_published_shape() {
+    assert_written([
         (
             RealtimeClientEvent::update_session(
                 RealtimeSessionConfig::new().with_instructions("x"),
@@ -211,6 +222,12 @@ fn client_events_match_the_published_shape() {
             },
             json!({"type": "conversation.item.delete", "item_id": "i"}),
         ),
+    ]);
+}
+
+#[test]
+fn response_events_match_the_published_shape() {
+    assert_written([
         (
             RealtimeClientEvent::create_response(),
             json!({"type": "response.create"}),
@@ -233,203 +250,13 @@ fn client_events_match_the_published_shape() {
             RealtimeClientEvent::Other(json!({"type": "future.event"})),
             json!({"type": "future.event"}),
         ),
-    ];
-    for (event, expected) in cases {
-        assert_eq!(serde_json::to_value(event).unwrap(), expected);
-    }
+    ]);
 }
 
 /// A sample of every GA server event, with the required fields of the published schema
 fn server_events() -> Vec<Value> {
-    let item = json!({"type": "message", "role": "assistant", "content": []});
-    let response = json!({"id": "resp_1", "object": "realtime.response", "status": "completed",
-        "output": [], "usage": {"total_tokens": 3, "input_token_details": {"cached_tokens": 0}}});
-    let session = json!({"type": "realtime", "id": "sess_1", "object": "realtime.session"});
-    let at =
-        json!({"response_id": "resp_1", "item_id": "i", "output_index": 0, "content_index": 0});
-    let with = |mut base: Value, kind: &str, fields: Value| {
-        for (key, value) in fields.as_object().unwrap() {
-            base[key] = value.clone();
-        }
-        base["type"] = kind.into();
-        base["event_id"] = "event_1".into();
-        base
-    };
-    let empty = || json!({});
-    let mut events = vec![
-        with(
-            empty(),
-            "error",
-            json!({"error": {"type": "invalid_request_error", "code": null,
-            "message": "bad", "param": null, "event_id": "mine"}}),
-        ),
-        with(
-            empty(),
-            "conversation.created",
-            json!({"conversation": {"id": "conv_1"}}),
-        ),
-        with(
-            empty(),
-            "conversation.item.truncated",
-            json!({"item_id": "i", "content_index": 0, "audio_end_ms": 1500}),
-        ),
-        with(
-            empty(),
-            "conversation.item.input_audio_transcription.delta",
-            json!({"item_id": "i", "content_index": 0, "delta": "x", "logprobs": null}),
-        ),
-        with(
-            empty(),
-            "conversation.item.input_audio_transcription.segment",
-            json!({"item_id": "i", "content_index": 0, "text": "x", "id": "s", "speaker": "A",
-                "start": 0, "end": 1.5}),
-        ),
-        with(
-            empty(),
-            "conversation.item.input_audio_transcription.completed",
-            json!({"item_id": "i", "content_index": 0, "transcript": "x",
-                "usage": {"type": "duration", "seconds": 2},
-                "logprobs": [{"token": "x", "logprob": -0.1, "bytes": [120]}]}),
-        ),
-        with(
-            empty(),
-            "conversation.item.input_audio_transcription.failed",
-            json!({"item_id": "i", "content_index": 0, "error": {"message": "bad"}}),
-        ),
-        with(empty(), "input_audio_buffer.cleared", empty()),
-        json!({"type": "input_audio_buffer.dtmf_event_received", "event": "9",
-            "received_at": 1_763_605_109}),
-        with(
-            empty(),
-            "input_audio_buffer.speech_started",
-            json!({"audio_start_ms": 1, "item_id": "i"}),
-        ),
-        with(
-            empty(),
-            "input_audio_buffer.speech_stopped",
-            json!({"audio_end_ms": 2, "item_id": "i"}),
-        ),
-        with(
-            empty(),
-            "input_audio_buffer.timeout_triggered",
-            json!({"audio_start_ms": 1, "audio_end_ms": 2, "item_id": "i"}),
-        ),
-        with(
-            at.clone(),
-            "response.output_text.done",
-            json!({"text": "x"}),
-        ),
-        with(
-            at.clone(),
-            "response.output_audio_transcript.done",
-            json!({"transcript": "x"}),
-        ),
-        with(at.clone(), "response.output_audio.done", empty()),
-        with(
-            at.clone(),
-            "response.function_call_arguments.delta",
-            json!({"call_id": "c", "delta": "{"}),
-        ),
-        with(
-            at.clone(),
-            "response.function_call_arguments.done",
-            json!({"call_id": "c", "name": "f", "arguments": "{}"}),
-        ),
-        with(
-            at.clone(),
-            "response.mcp_call_arguments.delta",
-            json!({"delta": "{", "obfuscation": null}),
-        ),
-        with(
-            at.clone(),
-            "response.mcp_call_arguments.done",
-            json!({"arguments": "{}"}),
-        ),
-        with(
-            empty(),
-            "rate_limits.updated",
-            json!({"rate_limits": [
-            {"name": "requests", "limit": 1000, "remaining": 999, "reset_seconds": 0.06}]}),
-        ),
-    ];
-    let shared = [
-        (
-            json!({"session": session}),
-            empty(),
-            &["session.created", "session.updated"][..],
-        ),
-        (
-            json!({"item": item}),
-            json!({"previous_item_id": null}),
-            &[
-                "conversation.item.created",
-                "conversation.item.added",
-                "conversation.item.done",
-                "conversation.item.retrieved",
-            ][..],
-        ),
-        (
-            json!({"item_id": "i"}),
-            empty(),
-            &[
-                "conversation.item.deleted",
-                "input_audio_buffer.committed",
-                "mcp_list_tools.in_progress",
-                "mcp_list_tools.completed",
-                "mcp_list_tools.failed",
-            ][..],
-        ),
-        (
-            json!({"response_id": "resp_1"}),
-            empty(),
-            &[
-                "output_audio_buffer.started",
-                "output_audio_buffer.stopped",
-                "output_audio_buffer.cleared",
-            ][..],
-        ),
-        (
-            json!({"response": response}),
-            empty(),
-            &["response.created", "response.done"][..],
-        ),
-        (
-            json!({"response_id": "resp_1", "output_index": 0, "item": item}),
-            empty(),
-            &["response.output_item.added", "response.output_item.done"][..],
-        ),
-        (
-            at.clone(),
-            json!({"part": {"type": "audio", "transcript": "x"}}),
-            &["response.content_part.added", "response.content_part.done"][..],
-        ),
-        (
-            at,
-            json!({"delta": "AAE="}),
-            &[
-                "response.output_text.delta",
-                "response.output_audio_transcript.delta",
-                "response.output_audio.delta",
-            ][..],
-        ),
-        (
-            json!({"item_id": "i", "output_index": 0}),
-            empty(),
-            &[
-                "response.mcp_call.in_progress",
-                "response.mcp_call.completed",
-                "response.mcp_call.failed",
-            ][..],
-        ),
-    ];
-    for (base, fields, kinds) in shared {
-        events.extend(
-            kinds
-                .iter()
-                .map(|kind| with(base.clone(), kind, fields.clone())),
-        );
-    }
-    events
+    let samples = include_str!("../../../test_data/realtime_server_events.json");
+    serde_json::from_str(samples).unwrap()
 }
 
 #[test]
@@ -546,6 +373,6 @@ fn client_secrets_stay_out_of_debug_output() {
     let session: RealtimeSessionResponse = round_trip(&older);
     let transcription: RealtimeTranscriptionSessionResponse = round_trip(&older);
     let debug = format!("{secret:?} {session:?} {transcription:?}");
-    assert!(!debug.contains("hidden"), "{debug}");
-    assert!(debug.contains("expires_at: 1"), "{debug}");
+    assert!(!debug.contains("hidden"));
+    assert!(debug.contains("expires_at: 1"));
 }

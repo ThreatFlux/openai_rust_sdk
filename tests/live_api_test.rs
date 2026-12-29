@@ -51,6 +51,7 @@ async fn webrtc_sessions_exchange_sdp() {
 
 #[tokio::test]
 async fn phone_calls_send_the_trunk_and_hide_its_password() {
+    let password = format!("p{}", std::process::id());
     let server = MockServer::start_async().await;
     let mock =
         server
@@ -67,7 +68,7 @@ async fn phone_calls_send_the_trunk_and_hide_its_password() {
                     "destination": "+14155550123",
                     "trunk": {
                         "provider_url": "sips:sip.example.com:5061",
-                        "auth": {"type": "digest", "username": "user", "password": "hunter2"},
+                        "auth": {"type": "digest", "username": "user", "password": password},
                         "caller_number": "+14155550100"
                     }
                 }
@@ -84,11 +85,11 @@ async fn phone_calls_send_the_trunk_and_hide_its_password() {
         .with_delegation(LiveDelegation::Client(LiveClientDelegation::new()));
     let trunk = LiveSipTrunk::new(
         "sips:sip.example.com:5061",
-        LiveSipTrunkAuth::digest("user", "hunter2"),
+        LiveSipTrunkAuth::digest("user", password.as_str()),
         "+14155550100",
     );
     let transport = LiveTransport::sip("+14155550123", trunk);
-    assert!(!format!("{transport:?}").contains("hunter2"));
+    assert!(!format!("{transport:?}").contains(&password));
     let created = api(&server)
         .create_session(&session, &transport)
         .await

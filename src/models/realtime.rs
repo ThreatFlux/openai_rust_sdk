@@ -20,8 +20,6 @@
 //! assert_eq!(config.model.as_deref(), Some("gpt-realtime-2.1"));
 //! ```
 
-mod macros;
-
 pub mod audio;
 pub mod client_events;
 pub mod items;

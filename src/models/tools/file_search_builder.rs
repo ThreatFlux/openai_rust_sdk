@@ -1,8 +1,8 @@
 //! Builder for the file search tool
 
-use super::macros::tool_builder;
 use super::{FileSearchConfig, FileSearchRankingOptions};
 use crate::models::vector_stores::AttributeFilter;
+use crate::models::wire::tool_builder;
 
 tool_builder! {
     /// Builder for the file search tool

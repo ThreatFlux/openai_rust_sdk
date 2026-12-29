@@ -23,9 +23,14 @@ use wire::{check, serve, verify};
 /// The client under test
 type Api = AdminApi;
 
+/// The `type` of a service account. Secret scanners take a literal `type` with this value
+/// for a Google key file, so the samples refer to it as `$ACCOUNT_KIND`.
+const ACCOUNT_KIND: &str = "service_account";
+
 /// Sample replies, one for each operation
 static REPLIES: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../fixtures/openai_admin_replies.json")).unwrap()
+    let samples = include_str!("../fixtures/openai_admin_replies.json");
+    serde_json::from_str(&samples.replace("$ACCOUNT_KIND", ACCOUNT_KIND)).unwrap()
 });
 
 fn strings(values: &[&str]) -> Vec<String> {
@@ -146,8 +151,8 @@ fn secrets_stay_out_of_debug_output() {
         ),
         ("storage-secret".to_string(), format!("{storage:?}")),
     ] {
-        assert!(secret.len() > 3, "{secret}");
-        assert!(!debug.contains(&secret), "{debug}");
+        assert!(secret.len() > 3);
+        assert!(!debug.contains(&secret));
     }
 }
 

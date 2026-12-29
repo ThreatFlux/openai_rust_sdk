@@ -2,10 +2,10 @@
 
 use super::audio::RealtimeAudio;
 use super::items::RealtimeItem;
-use super::macros::{object, settings};
 use super::session::{RealtimeMaxOutputTokens, RealtimePrompt, RealtimeReasoning};
 use super::tools::{RealtimeModality, RealtimeTool, RealtimeToolChoice};
 use crate::models::shapes::{Change, string_enum};
+use crate::models::wire::{object, settings};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 

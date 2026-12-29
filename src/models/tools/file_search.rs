@@ -1,7 +1,7 @@
 //! File search tool settings
 
-use super::macros::tool_config;
 use crate::models::vector_stores::{AttributeFilter, SearchRanker};
+use crate::models::wire::tool_config;
 use crate::{De, Ser};
 
 tool_config! {

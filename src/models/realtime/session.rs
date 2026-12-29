@@ -3,9 +3,9 @@
 use super::audio::{
     RealtimeAudio, RealtimeAudioFormat, RealtimeTranscription, RealtimeTurnDetection, RealtimeVoice,
 };
-use super::macros::{object, settings};
 use super::tools::{RealtimeModality, RealtimeReasoningEffort, RealtimeTool, RealtimeToolChoice};
 use crate::models::shapes::Change;
+use crate::models::wire::{object, settings};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;

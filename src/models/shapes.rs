@@ -125,7 +125,7 @@ impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Change<T> {
     }
 }
 
-/// Defines string enums that keep values they don't know
+/// Defines several enums with [`open_enum`](crate::models::wire::open_enum)
 macro_rules! string_enum {
     ($(
         $(#[$meta:meta])*
@@ -133,25 +133,9 @@ macro_rules! string_enum {
             $( $(#[$variant_meta:meta])* $variant:ident = $value:literal, )+
         }
     )+) => { $(
-        $(#[$meta])*
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, $crate::Ser, $crate::De)]
-        #[non_exhaustive]
-        pub enum $name {
-            $( $(#[$variant_meta])* #[serde(rename = $value)] $variant, )+
-            /// A value this SDK doesn't model, as received
-            #[serde(untagged)]
-            Other(String),
-        }
-
-        impl $name {
-            /// The value as the API spells it
-            #[must_use]
-            pub fn as_str(&self) -> &str {
-                match self {
-                    $( Self::$variant => $value, )+
-                    Self::Other(value) => value,
-                }
-            }
+        $crate::models::wire::open_enum! {
+            $(#[$meta])*
+            $name { $( $(#[$variant_meta])* $variant => $value, )+ }
         }
     )+ };
 }

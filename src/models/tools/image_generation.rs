@@ -1,11 +1,11 @@
 //! Image generation tool settings
 
-use super::macros::tool_config;
 use crate::models::gpt5::ReasoningEffort;
 use crate::models::images::{
     ImageBackground, ImageComplexity, ImageModeration, ImageOutputFormat, InputFidelity,
 };
 use crate::models::shapes::string_enum;
+use crate::models::wire::tool_config;
 use crate::{De, Ser};
 
 string_enum! {

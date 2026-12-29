@@ -1,7 +1,7 @@
 //! Settings of the retired computer use preview tool
 
-use super::macros::tool_config;
 use crate::models::shapes::string_enum;
+use crate::models::wire::tool_config;
 
 string_enum! {
     /// The kind of computer that the preview tool controls

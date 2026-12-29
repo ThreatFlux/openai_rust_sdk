@@ -1,8 +1,8 @@
 //! MCP (Model Context Protocol) tool settings
 
 use super::AllowedToolCaller;
-use super::macros::tool_config;
 use crate::models::shapes::{Secret, string_enum};
+use crate::models::wire::tool_config;
 use crate::{De, Ser};
 use std::collections::HashMap;
 

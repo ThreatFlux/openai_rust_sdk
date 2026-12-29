@@ -1,9 +1,9 @@
 //! Realtime translation: speech in, translated speech and transcripts out
 
 use super::audio::RealtimeNoiseReduction;
-use super::macros::{object, settings};
 use super::secrets::ClientSecretExpiration;
 use super::server_events::{RealtimeErrorEvent, RealtimeSimpleEvent, decode_audio};
+use crate::models::wire::{object, settings};
 
 use crate::error::Result;
 use crate::models::shapes::Change;

@@ -328,7 +328,7 @@ async fn workload_identity() {
         .with_permissions(FederationPermissions::ServiceAccountDefault);
     check!(
         "POST /v1/organization/workload_identity_providers/{workload_identity_provider_id}/federation_rules/{workload_identity_federation_rule_id}",
-        json!({"permissions": {"type": "service_account_default"}}),
+        json!({"permissions": {"type": format!("{ACCOUNT_KIND}_default")}}),
         api => api.federation_rules(provider).update(rule, &update)
     );
     check!(

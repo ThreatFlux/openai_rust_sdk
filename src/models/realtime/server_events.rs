@@ -1,11 +1,11 @@
 //! Events received from a Realtime session
 
 use super::items::RealtimeItem;
-use super::macros::object;
 use super::responses::RealtimeResponse;
 use super::session::{RealtimeConversation, RealtimeSessionInfo};
 use crate::error::{OpenAIError, Result};
 use crate::models::typed_events::typed_events;
+use crate::models::wire::object;
 use base64::Engine as _;
 use serde_json::{Map, Value};
 use std::fmt;
