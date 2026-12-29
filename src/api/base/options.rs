@@ -289,12 +289,19 @@ pub(crate) struct Delivery {
     pub(crate) streaming: bool,
     /// Follow the client's retry policy
     pub(crate) retry: bool,
-    /// Ask the token provider for a new token before a retry
+    /// Ask the token provider for a new token before a retry. Only for requests whose
+    /// `Authorization` header came from this client.
     pub(crate) refresh_token: bool,
 }
 
 impl Delivery {
-    /// How to send a request with headers of the caller's own.
+    /// How to send a request that carries this client's own credentials
+    fn managed() -> Self {
+        Self::with_headers(&HeaderMap::new())
+    }
+
+    /// How to send a request with this client's credentials and headers of the
+    /// caller's own.
     /// An `Authorization` header among them isn't replaced before a retry.
     pub(crate) fn with_headers(headers: &HeaderMap) -> Self {
         Self {
@@ -309,7 +316,7 @@ impl Default for Delivery {
         Self {
             streaming: false,
             retry: true,
-            refresh_token: true,
+            refresh_token: false,
         }
     }
 }
@@ -317,8 +324,9 @@ impl Default for Delivery {
 impl HttpClient {
     /// Send a request with this client's timeout and retry policy.
     ///
-    /// The response is returned whatever its status is. With a token provider, a retry
-    /// carries a new `Authorization` header; use [`request`](Self::request) to keep your own.
+    /// The response is returned whatever its status is. A retry repeats the request as you
+    /// built it, with or without an `Authorization` header. Use [`request`](Self::request)
+    /// for requests that a token provider signs anew before each attempt.
     ///
     /// # Errors
     ///
@@ -328,14 +336,23 @@ impl HttpClient {
         self.send_with(request, Delivery::default()).await
     }
 
-    /// Send a request once, whatever the retry policy is, because repeating it does harm
+    /// Send a request that carries this client's own credentials
+    pub(crate) async fn send_managed(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        self.send_with(request, Delivery::managed()).await
+    }
+
+    /// Like [`Self::send_managed`], but once, whatever the retry policy is, because
+    /// repeating the request does harm
     pub(crate) async fn send_once(
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
         let delivery = Delivery {
             retry: false,
-            ..Delivery::default()
+            ..Delivery::managed()
         };
         self.send_with(request, delivery).await
     }
@@ -345,14 +362,14 @@ impl HttpClient {
         self.options().custom_transport
     }
 
-    /// Send a request whose reply is read as a stream
+    /// Like [`Self::send_managed`], for a reply that is read as a stream
     pub(crate) async fn send_streaming(
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
         let delivery = Delivery {
             streaming: true,
-            ..Delivery::default()
+            ..Delivery::managed()
         };
         self.send_with(request, delivery).await
     }

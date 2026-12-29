@@ -252,6 +252,31 @@ async fn a_retry_keeps_a_token_that_the_request_set() {
 }
 
 #[tokio::test]
+async fn a_retry_repeats_a_request_that_the_caller_built() {
+    for own in [Some("Bearer own"), None] {
+        let server = MockServer::start().await;
+        flaky(&server, ResponseTemplate::new(429), 1).await;
+        let http = builder(&server)
+            .retry(fast_retries(1))
+            .token_provider(|| Ok("provider".to_string()))
+            .build()
+            .unwrap();
+        let mut request = http.client().post(http.build_simple_url("/v1/thing"));
+        if let Some(own) = own {
+            request = request.header(AUTHORIZATION, own);
+        }
+        assert!(http.send(request).await.unwrap().status().is_success());
+        let requests = server.received_requests().await.unwrap();
+        let sent: Vec<_> = requests
+            .iter()
+            .map(|request| request.headers.get("authorization"))
+            .map(|value| value.map(|value| value.to_str().unwrap()))
+            .collect();
+        assert_eq!(sent, [own, own]);
+    }
+}
+
+#[tokio::test]
 async fn exposes_status_headers_and_request_id() {
     let server = MockServer::start().await;
     Mock::given(method("PATCH"))

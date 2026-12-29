@@ -259,7 +259,7 @@ impl RealtimeApi {
         let response = if action == "refer" {
             self.http_client.send_once(request).await?
         } else {
-            self.http_client.send(request).await?
+            self.http_client.send_managed(request).await?
         };
         let status = response.status();
         if status.is_success() {
@@ -283,7 +283,7 @@ impl RealtimeApi {
             .post(self.http_client.build_simple_url(path))
             .headers(self.request_headers()?)
             .json(body);
-        let response = self.http_client.send(request).await?;
+        let response = self.http_client.send_managed(request).await?;
         self.http_client.handle_response(response).await
     }
 

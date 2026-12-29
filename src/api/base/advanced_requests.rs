@@ -59,7 +59,7 @@ impl HttpClient {
         let headers = self.build_auth_headers()?; // Don't set Content-Type for multipart
 
         let response = self
-            .send(self.client().post(&url).headers(headers).multipart(form))
+            .send_managed(self.client().post(&url).headers(headers).multipart(form))
             .await?;
 
         self.handle_response(response).await

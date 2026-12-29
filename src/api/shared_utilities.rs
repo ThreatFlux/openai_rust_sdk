@@ -271,7 +271,7 @@ impl MultipartRequestExecutor {
         let headers = http_client.build_auth_headers()?;
 
         let request = http_client.client().post(&url).headers(headers);
-        let response = http_client.send(request.multipart(form)).await?;
+        let response = http_client.send_managed(request.multipart(form)).await?;
 
         let status = response.status();
         if !status.is_success() {

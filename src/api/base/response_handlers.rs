@@ -129,7 +129,9 @@ impl HttpClient {
         let url = self.build_simple_url(path);
         let headers = self.build_headers()?;
 
-        let response = self.send(self.client().get(&url).headers(headers)).await?;
+        let response = self
+            .send_managed(self.client().get(&url).headers(headers))
+            .await?;
         let status = response.status();
 
         self.extract_raw_content(
@@ -146,7 +148,9 @@ impl HttpClient {
         let url = self.build_simple_url(path);
         let headers = self.build_headers()?;
 
-        let response = self.send(self.client().get(&url).headers(headers)).await?;
+        let response = self
+            .send_managed(self.client().get(&url).headers(headers))
+            .await?;
         let status = response.status();
 
         self.extract_raw_content(
@@ -171,7 +175,7 @@ impl HttpClient {
         let headers = self.build_headers()?;
 
         let response = self
-            .send(self.client().post(&url).headers(headers).json(body))
+            .send_managed(self.client().post(&url).headers(headers).json(body))
             .await?;
 
         let status = response.status();
