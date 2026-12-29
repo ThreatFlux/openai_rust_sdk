@@ -62,9 +62,10 @@ def aliases(ref: str, source: str, main: str, tags: list[dict]) -> dict:
         for _, tag in stable
     )
     current_main = source == main and (ref == "refs/heads/main" or matched_tag)
-    # "+" cannot appear in an image tag, so build metadata is joined with "-".
+    # "+" cannot appear in an image tag. "_" cannot appear in a version, so using it
+    # keeps v1.0.0+build.5 and v1.0.0-build.5 on separate tags.
     runtime = [
-        tag["name"].removeprefix("v").replace("+", "-")
+        tag["name"].removeprefix("v").replace("+", "_")
         for tag in tags
         if ref == "refs/tags/" + tag["name"] and tag["commit"]["sha"] == source
     ]

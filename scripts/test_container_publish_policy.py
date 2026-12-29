@@ -60,7 +60,16 @@ class PublicationPolicyTests(unittest.TestCase):
     def test_build_metadata_becomes_a_valid_image_tag(self):
         tags = TAGS + [tag("v1.0.0-rc.1+build.5", CURRENT)]
         policy = aliases("refs/tags/v1.0.0-rc.1+build.5", CURRENT, CURRENT, tags)
-        self.assertEqual(policy["runtime"], ["1.0.0-rc.1-build.5"])
+        self.assertEqual(policy["runtime"], ["1.0.0-rc.1_build.5"])
+
+    def test_build_metadata_and_prerelease_get_different_tags(self):
+        names = ["v1.0.0+build.5", "v1.0.0-build.5"]
+        tags = TAGS + [tag(name, CURRENT) for name in names]
+        runtime = [
+            aliases(f"refs/tags/{name}", CURRENT, CURRENT, tags)["runtime"]
+            for name in names
+        ]
+        self.assertEqual(runtime, [["1.0.0_build.5"], ["1.0.0-build.5"]])
 
     def test_build_does_not_push_a_version_tag_before_the_scan(self):
         root = pathlib.Path(__file__).resolve().parents[1]
