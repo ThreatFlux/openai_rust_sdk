@@ -44,6 +44,8 @@ pub mod functions;
 pub mod gpt5;
 /// Images API for image generation and editing
 pub mod images;
+/// Checks shared by clients that send legacy requests to the Responses API
+pub(crate) mod legacy_responses;
 /// Models API for listing and retrieving model information
 pub mod models;
 /// Moderations API for content policy classification

@@ -1,6 +1,9 @@
 //! Conversions between the Chat Completions shaped types and the Responses API
 
-use super::*;
+use super::{
+    BTreeMap, CreateResponseRequest, Instructions, Map, ResponseInput, ResponseItem,
+    ResponseObject, ResponseStatus, Value,
+};
 
 /// Convert a legacy `ResponseRequest` (chat completions style) into a modern request
 pub fn from_legacy_request(
@@ -60,11 +63,7 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
 
     let text = collect_legacy_text(response);
     let (tool_calls, function_calls) = extract_tool_and_function_calls(response);
-    let finish_reason = if !tool_calls.is_empty() || !function_calls.is_empty() {
-        Some("tool_calls".to_string())
-    } else {
-        None
-    };
+    let finish_reason = legacy_finish_reason(response, !function_calls.is_empty());
 
     let legacy_tool_calls: Option<Vec<LegacyToolCall>> =
         (!tool_calls.is_empty()).then_some(tool_calls);
@@ -115,6 +114,30 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
     }
 }
 
+/// The Chat Completions `finish_reason` that says the same as the response's status.
+///
+/// A reason without a counterpart there, such as `steered`, is passed on as it is. An
+/// incomplete response keeps its reason even when it holds tool calls, since the last one may
+/// be cut off.
+fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> Option<String> {
+    let reason = match response.status {
+        ResponseStatus::Incomplete => match response
+            .extra
+            .get("incomplete_details")
+            .and_then(|details| details.get("reason"))
+            .and_then(Value::as_str)
+        {
+            Some("max_output_tokens") => "length",
+            Some(other) => other,
+            None => "incomplete",
+        },
+        _ if has_calls => "tool_calls",
+        ResponseStatus::Completed => "stop",
+        _ => return None,
+    };
+    Some(reason.to_string())
+}
+
 /// Detects whether the request targets any GPT-5 family model.
 fn is_gpt5_model(model: &str) -> bool {
     model.trim_start().starts_with("gpt-5")
@@ -155,90 +178,76 @@ struct ParsedCall {
     arguments_text: String,
 }
 
-/// Collects legacy tool and function calls from a modern response payload.
+/// Item type of a custom tool call, whose `input` is plain text.
+const CUSTOM_TOOL_CALL: &str = "custom_tool_call";
+
+/// Whether an output item asks the caller to run a function or custom tool.
+fn is_call_item(item: &ResponseItem) -> bool {
+    matches!(
+        item.item_type.as_str(),
+        "tool_call" | "function_call" | CUSTOM_TOOL_CALL
+    )
+}
+
+/// Collects legacy tool and function calls from a modern response payload, in output order.
 fn extract_tool_and_function_calls(
     response: &ResponseObject,
 ) -> (
     Vec<crate::models::responses::ToolCall>,
     Vec<crate::models::functions::FunctionCall>,
 ) {
-    /// Accumulator for merging partial tool/function call fragments.
-    #[derive(Default)]
-    struct CallParts {
-        /// Normalized tool or function name.
-        name: String,
-        /// Parsed JSON arguments returned across fragments.
-        arguments_value: Option<Value>,
-        /// Raw textual arguments captured from fragments.
-        arguments_text: Option<String>,
-    }
-
-    let mut calls: BTreeMap<String, CallParts> = BTreeMap::new();
+    let mut calls: Vec<ParsedCall> = Vec::new();
+    let mut positions: BTreeMap<String, usize> = BTreeMap::new();
 
     for (index, item) in response.output.iter().enumerate() {
-        if item.item_type != "tool_call" && item.item_type != "function_call" {
+        let Some(parsed) = extract_call_from_item(item, index) else {
             continue;
-        }
-
-        if let Some(parsed) = extract_call_from_item(item, index) {
-            let entry = calls.entry(parsed.id.clone()).or_insert_with(|| CallParts {
-                name: parsed.name.clone(),
-                arguments_value: None,
-                arguments_text: None,
-            });
-
-            entry.name = parsed.name;
-            if entry.arguments_value.is_none() {
-                entry.arguments_value = Some(parsed.arguments_value);
+        };
+        if let Some(&position) = positions.get(&parsed.id) {
+            let call = &mut calls[position];
+            call.name = parsed.name;
+            if call.arguments_text.is_empty() {
+                call.arguments_text = parsed.arguments_text;
             }
-
-            if entry.arguments_text.is_none() && !parsed.arguments_text.is_empty() {
-                entry.arguments_text = Some(parsed.arguments_text);
-            }
+        } else {
+            positions.insert(parsed.id.clone(), calls.len());
+            calls.push(parsed);
         }
     }
 
-    let mut tool_calls = Vec::new();
-    let mut function_calls = Vec::new();
-
-    for (id, parts) in calls {
-        let CallParts {
-            name,
-            arguments_value,
-            arguments_text,
-        } = parts;
-
-        let arguments_value = arguments_value.unwrap_or_else(|| {
-            arguments_text
-                .as_deref()
-                .map_or(Value::Null, parse_arguments_string)
-        });
-
-        let normalized_value = normalize_arguments_value(arguments_value);
-        let arguments_text = arguments_text.unwrap_or_else(|| {
-            serde_json::to_string(&normalized_value).unwrap_or_else(|_| "null".to_string())
-        });
-
-        tool_calls.push(crate::models::responses::ToolCall {
-            id: id.clone(),
-            name: name.clone(),
-            arguments: normalized_value.clone(),
-        });
-
-        function_calls.push(crate::models::functions::FunctionCall {
-            call_id: id,
-            name,
-            arguments: arguments_text,
-        });
-    }
-
-    (tool_calls, function_calls)
+    calls
+        .into_iter()
+        .map(|call| {
+            let tool_call = crate::models::responses::ToolCall {
+                id: call.id.clone(),
+                name: call.name.clone(),
+                arguments: call.arguments_value,
+            };
+            let function_call = crate::models::functions::FunctionCall {
+                call_id: call.id,
+                name: call.name,
+                arguments: call.arguments_text,
+            };
+            (tool_call, function_call)
+        })
+        .unzip()
 }
 
 /// Extracts a parsed call from a single response item, normalizing identifiers and arguments.
 fn extract_call_from_item(item: &ResponseItem, index: usize) -> Option<ParsedCall> {
-    if item.item_type != "tool_call" && item.item_type != "function_call" {
+    if !is_call_item(item) {
         return None;
+    }
+
+    // The input of a custom tool is text, even where it happens to be valid JSON.
+    if item.item_type == CUSTOM_TOOL_CALL {
+        let input = item.extra.get("input")?.as_str()?.to_string();
+        return Some(ParsedCall {
+            id: select_identifier(item, &Map::new(), None, index),
+            name: item.extra.get("name")?.as_str()?.to_string(),
+            arguments_value: Value::String(input.clone()),
+            arguments_text: input,
+        });
     }
 
     let mut payloads: Vec<Value> = Vec::new();
@@ -344,21 +353,6 @@ fn normalize_arguments(raw: Option<&Value>) -> (Value, String) {
     }
 }
 
-/// Ensures argument values are valid JSON by attempting to parse string payloads.
-fn normalize_arguments_value(value: Value) -> Value {
-    match value {
-        Value::String(ref s) => {
-            serde_json::from_str::<Value>(s).unwrap_or_else(|_| Value::String(s.clone()))
-        }
-        other => other,
-    }
-}
-
-/// Parses argument string payloads into JSON, preserving the original text on failure.
-fn parse_arguments_string(text: &str) -> Value {
-    serde_json::from_str::<Value>(text).unwrap_or_else(|_| Value::String(text.to_string()))
-}
-
 /// Determines the most appropriate identifier for a tool/function call, falling back to order.
 fn select_identifier(
     item: &ResponseItem,
@@ -396,6 +390,7 @@ fn select_identifier(
 
 #[cfg(test)]
 mod tests {
+    use super::super::{HashMap, json};
     use super::*;
 
     #[test]

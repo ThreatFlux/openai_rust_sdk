@@ -6,13 +6,18 @@
 #![allow(clippy::missing_docs_in_private_items)]
 
 use crate::{
-    api::{base::HttpClient, common::ApiClientConstructors, responses_v2::ResponsesApiV2},
+    api::{
+        base::HttpClient,
+        common::ApiClientConstructors,
+        legacy_responses::{ensure_answered, reject_streaming, to_modern_request},
+        responses_v2::ResponsesApiV2,
+    },
     error::{OpenAIError, Result},
     models::{
         functions::{Tool, ToolChoice},
-        gpt5::{ReasoningConfig, ReasoningEffort, TextConfig, Verbosity, is_gpt6_model, models},
+        gpt5::{ReasoningConfig, ReasoningEffort, TextConfig, Verbosity, models},
         responses::{ResponseInput, ResponseRequest, ResponseResult},
-        responses_v2::{from_legacy_request, to_legacy_response},
+        responses_v2::to_legacy_response,
     },
 };
 
@@ -49,15 +54,23 @@ impl GPT5Api {
     ///
     /// The GPT-6 family does not accept `minimal` reasoning effort. OpenAI's
     /// migration guide replaces it with `low`, and so does this method.
+    ///
+    /// The choice's `finish_reason` is `stop`, `tool_calls`, `length` when the answer was cut
+    /// off at the token limit, or `content_filter`. Other reasons of an incomplete response
+    /// are passed on as the API names them. Calls of custom tools are listed with the function
+    /// calls, with the raw input text as their arguments.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, a response that failed or was cancelled is an error with the
+    /// API's message. `stream: true` is refused: use [`ResponsesApiV2::stream_response`].
     pub async fn create_response(&self, request: &ResponseRequest) -> Result<ResponseResult> {
-        let mut modern = from_legacy_request(request);
-        if is_gpt6_model(&modern.model)
-            && let Some(reasoning) = modern.reasoning.as_mut()
-            && reasoning.effort == Some(ReasoningEffort::Minimal)
-        {
-            reasoning.effort = Some(ReasoningEffort::Low);
-        }
-        let response = self.responses_api.create_response(&modern).await?;
+        reject_streaming(request, "ResponsesApiV2::stream_response")?;
+        let response = self
+            .responses_api
+            .create_response(&to_modern_request(request))
+            .await?;
+        ensure_answered(&response)?;
         Ok(to_legacy_response(&response))
     }
 
