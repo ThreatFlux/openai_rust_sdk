@@ -232,10 +232,8 @@ impl WebSocketConnection {
             .get(http.build_url(path, query))
             .version(Version::HTTP_11)
             .headers(handshake_headers(http, &headers, &key)?);
-        let delivery = Delivery {
-            streaming: true,
-            ..Delivery::with_headers(&headers)
-        };
+        let mut delivery = Delivery::with_headers(&headers);
+        delivery.streaming = true;
         let response = http.send_with(request, delivery).await?;
         let status = response.status();
         if response.version() == Version::HTTP_2 {
