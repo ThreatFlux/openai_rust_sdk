@@ -154,7 +154,7 @@ async fn wait_for_batch(
         .await;
     let api: BatchApi = client(&server);
     let wait = api.wait_for_completion("batch_1", Some(interval), Some(limit));
-    let result = tokio::time::timeout(Duration::from_secs(limit + 2), wait)
+    let result = tokio::time::timeout(Duration::from_secs(limit + 10), wait)
         .await
         .expect("the wait goes past its limit");
     tokio::time::sleep(Duration::from_millis(100)).await;

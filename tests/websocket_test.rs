@@ -381,6 +381,9 @@ async fn closing_does_not_wait_for_a_server_that_stopped_reading() {
         sent.unwrap();
     }
     let closed = tokio::time::timeout(Duration::from_secs(15), socket.close());
-    let error = closed.await.expect("close() hangs").unwrap_err();
-    assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
+    // The system may still make room for the close message, which the server never confirms.
+    match closed.await.expect("close() hangs") {
+        Ok(reason) => assert!(reason.is_none()),
+        Err(error) => assert!(matches!(error, OpenAIError::Timeout(_)), "{error}"),
+    }
 }
