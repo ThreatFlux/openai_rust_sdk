@@ -172,7 +172,7 @@ fn assert_written<const N: usize>(cases: [(RealtimeClientEvent, Value); N]) {
 }
 
 #[test]
-fn session_and_item_events_match_the_published_shape() {
+fn session_and_audio_events_match_the_published_shape() {
     assert_written([
         (
             RealtimeClientEvent::update_session(
@@ -196,6 +196,12 @@ fn session_and_item_events_match_the_published_shape() {
             RealtimeClientEvent::OutputAudioBufferClear,
             json!({"type": "output_audio_buffer.clear"}),
         ),
+    ]);
+}
+
+#[test]
+fn item_events_match_the_published_shape() {
+    assert_written([
         (
             RealtimeClientEvent::create_item(RealtimeItem::user_text("hi")),
             json!({"type": "conversation.item.create", "item": {"type": "message", "role": "user",
