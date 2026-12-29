@@ -115,7 +115,7 @@ async fn demo_coding_task(api: &GPT5Api) -> Result<(), Box<dyn std::error::Error
 }
 
 async fn demo_cost_optimized(api: &GPT5Api) -> Result<(), Box<dyn std::error::Error>> {
-    println!("5. Cost-Optimized Response (GPT-5-mini)");
+    println!("5. Cost-Optimized Response (GPT-6.1 Terra)");
     println!("----------------------------------------");
     let response = api
         .create_cost_optimized_response("Explain photosynthesis in simple terms.")
@@ -125,7 +125,7 @@ async fn demo_cost_optimized(api: &GPT5Api) -> Result<(), Box<dyn std::error::Er
 }
 
 async fn demo_high_throughput(api: &GPT5Api) -> Result<(), Box<dyn std::error::Error>> {
-    println!("6. High-Throughput Response (GPT-5-nano)");
+    println!("6. High-Throughput Response (GPT-6 Luna)");
     println!("-----------------------------------------");
     let response = api
         .create_high_throughput_response("Classify this sentiment: 'I love this product!'")

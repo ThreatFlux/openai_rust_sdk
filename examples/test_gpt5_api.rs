@@ -122,11 +122,7 @@ async fn demo_reasoning_levels(gpt5_api: &GPT5Api) {
                 if let Some(choice) = response.choices.first()
                     && let Some(content) = &choice.message.content
                 {
-                    let preview = if content.len() > 100 {
-                        format!("{}...", &content[..100])
-                    } else {
-                        content.clone()
-                    };
+                    let preview = create_content_preview(content, 100);
                     println!("      Response preview: {preview}");
                 }
             }
@@ -167,11 +163,7 @@ async fn demo_complex_reasoning(gpt5_api: &GPT5Api) {
             if let Some(choice) = response.choices.first()
                 && let Some(content) = &choice.message.content
             {
-                let preview = if content.len() > 200 {
-                    format!("{}...", &content[..200])
-                } else {
-                    content.clone()
-                };
+                let preview = create_content_preview(content, 200);
                 println!("   Response preview:\n   {preview}");
             }
         }
@@ -232,11 +224,7 @@ async fn demo_frontend_development(gpt5_api: &GPT5Api) {
             if let Some(choice) = response.choices.first()
                 && let Some(content) = &choice.message.content
             {
-                let preview = if content.len() > 300 {
-                    format!("{}...", &content[..300])
-                } else {
-                    content.clone()
-                };
+                let preview = create_content_preview(content, 300);
                 println!("   Generated component preview:\n{preview}");
             }
         }
@@ -343,16 +331,16 @@ fn print_followup_response_success(response: &openai_rust_sdk::models::responses
     if let Some(choice) = response.choices.first()
         && let Some(content) = &choice.message.content
     {
-        let preview = create_content_preview(content);
+        let preview = create_content_preview(content, 200);
         println!("   Followup response: {preview}");
     }
 }
 
-fn create_content_preview(content: &str) -> String {
-    if content.len() > 200 {
-        format!("{}...", &content[..200])
-    } else {
-        content.to_string()
+/// The first characters of a text
+fn create_content_preview(content: &str, limit: usize) -> String {
+    match content.char_indices().nth(limit) {
+        Some((end, _)) => format!("{}...", &content[..end]),
+        None => content.to_string(),
     }
 }
 

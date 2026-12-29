@@ -17,9 +17,7 @@
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, responses::ResponsesApi},
     models::responses::{Message, ResponseRequest},
-    prompt_engineering::{
-        Example, PromptBuilder, PromptPatterns, PromptTemplateBuilder, XmlContentBuilder,
-    },
+    prompt_engineering::{Example, PromptBuilder, PromptPatterns, XmlContentBuilder},
 };
 
 mod common;
@@ -102,33 +100,39 @@ async fn demo_message_roles(api: &ResponsesApi) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
-#[allow(deprecated)] // Stored prompts ended on 2026-11-30.
 async fn demo_prompt_templates(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
     println!("📋 Example 2: Reusable Prompt Templates");
     println!("────────────────────────────────────────");
 
-    // Create a prompt template with variables
-    let template = PromptTemplateBuilder::new("pmpt_customer_support")
-        .with_version("1.0")
-        .with_string_variable("customer_name", "Alice Johnson")
-        .with_string_variable("product", "CloudSync Pro")
-        .with_string_variable("issue", "Unable to sync files across devices")
-        .build();
-
-    let template_request = ResponseRequest::new_text(
+    // Stored prompt templates ended on 2026-11-30, so the template is a function in your code.
+    let template = support_prompt(
+        "Alice Johnson",
+        "CloudSync Pro",
+        "Unable to sync files across devices",
+    );
+    let template_request = ResponseRequest::new_messages(
         "gpt-6-luna",
-        "Draft a professional support response for the customer issue.",
+        vec![
+            template,
+            Message::user("Draft a professional support response for the customer issue."),
+        ],
     )
-    .with_prompt(template)
     .with_max_tokens(200);
 
     println!("📧 Customer support response with template:");
-    println!("Template ID: pmpt_customer_support v1.0");
-    println!("Variables: customer_name, product, issue\n");
     let response = api.create_response(&template_request).await?;
     println!("Response: {}\n", response.output_text());
 
     Ok(())
+}
+
+fn support_prompt(customer: &str, product: &str, issue: &str) -> Message {
+    PromptBuilder::new()
+        .with_identity("You are a customer support agent.")
+        .with_context(format!(
+            "Customer: {customer}\nProduct: {product}\nIssue: {issue}"
+        ))
+        .build_developer_message()
 }
 
 async fn demo_structured_prompts(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {

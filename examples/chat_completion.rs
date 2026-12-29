@@ -6,11 +6,7 @@
 //! and prompt template usage.
 
 use futures::StreamExt;
-use openai_rust_sdk::{
-    ChatBuilder, OpenAIClient, PromptTemplate, PromptVariable, ResponseInput, ResponseRequest,
-    from_env,
-};
-use std::collections::HashMap;
+use openai_rust_sdk::{ChatBuilder, OpenAIClient, ResponseInput, ResponseRequest, from_env};
 
 /// Initialize OpenAI client with fallback to demo mode
 fn initialize_client() -> Result<OpenAIClient, Box<dyn std::error::Error>> {
@@ -214,44 +210,21 @@ async fn custom_parameters(client: &OpenAIClient) -> Result<(), Box<dyn std::err
     Ok(())
 }
 
-/// Example 6: Prompt template usage
-#[allow(deprecated)] // Stored prompts ended on 2026-11-30.
+/// Example 6: A reusable prompt.
+///
+/// Stored prompt templates ended on 2026-11-30, so prompts live in your code.
 async fn prompt_template_usage(client: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("📝 Example 6: Prompt Template Usage");
     println!("----------------------------------");
 
-    // Create a prompt template with variables
-    let mut variables = HashMap::new();
-    variables.insert(
-        "language".to_string(),
-        PromptVariable::String("Rust".to_string()),
-    );
-    variables.insert(
-        "concept".to_string(),
-        PromptVariable::String("ownership".to_string()),
-    );
-    variables.insert(
-        "difficulty".to_string(),
-        PromptVariable::String("beginner".to_string()),
-    );
-
-    let _template = PromptTemplate {
-        id: "programming_tutor".to_string(),
-        version: Some("1.0".to_string()),
-        variables: Some(variables),
-    };
-
     let request = ResponseRequest::new_text(
         "gpt-6-luna",
-        "Explain the concept of {{concept}} in {{language}} programming language for a {{difficulty}} level student."
+        explain_prompt("ownership", "Rust", "beginner"),
     )
-    .with_prompt_template("programming_tutor", "1.0")
     .with_instructions("Provide clear explanations with simple examples");
 
     match client.create_response(&request).await {
         Ok(response) => {
-            println!("Template: Explain {{concept}} in {{language}} for {{difficulty}} level");
-            println!("Variables: language=Rust, concept=ownership, difficulty=beginner");
             if let Some(choice) = response.choices.first() {
                 println!(
                     "Response: {}",
@@ -266,6 +239,11 @@ async fn prompt_template_usage(client: &OpenAIClient) -> Result<(), Box<dyn std:
 
     println!();
     Ok(())
+}
+
+/// Fill in the prompt
+fn explain_prompt(concept: &str, language: &str, level: &str) -> String {
+    format!("Explain the concept of {concept} in {language} for a {level} level student.")
 }
 
 /// Example 7: Streaming conversation

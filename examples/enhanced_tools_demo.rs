@@ -16,7 +16,7 @@
 //! ```
 
 use openai_rust_sdk::{
-    api::{common::ApiClientConstructors, responses::ResponsesApi},
+    client::OpenAIClient,
     models::{
         responses::ResponseRequest,
         tools::{McpApproval, ToolBuilder, WebSearchContextSize},
@@ -37,7 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-async fn run_all_demos(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn run_all_demos(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     // Use macro to reduce cyclomatic complexity by eliminating branching
     macro_rules! run_demos {
         ($($demo_fn:ident),*) => {
@@ -63,15 +63,15 @@ async fn run_all_demos(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-fn setup_api() -> Result<ResponsesApi, Box<dyn std::error::Error>> {
+fn setup_api() -> Result<OpenAIClient, Box<dyn std::error::Error>> {
     let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
         "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
     })?;
 
-    ResponsesApi::new(api_key).map_err(Into::into)
+    OpenAIClient::new(api_key).map_err(Into::into)
 }
 
-async fn demo_basic_web_search(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_basic_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n📡 Example 1: Web Search Tool");
     println!("─────────────────────────────");
 
@@ -90,7 +90,7 @@ async fn demo_basic_web_search(api: &ResponsesApi) -> Result<(), Box<dyn std::er
     Ok(())
 }
 
-async fn demo_advanced_web_search(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_advanced_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n🌐 Example 2: Advanced Web Search with Filters");
     println!("───────────────────────────────────────────────");
 
@@ -114,7 +114,7 @@ async fn demo_advanced_web_search(api: &ResponsesApi) -> Result<(), Box<dyn std:
     Ok(())
 }
 
-async fn demo_file_search(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_file_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n📂 Example 3: File Search with Vector Stores");
     println!("─────────────────────────────────────────────");
 
@@ -144,7 +144,7 @@ async fn demo_file_search(api: &ResponsesApi) -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
-async fn demo_mcp_server(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_mcp_server(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n🔗 Example 4: Remote MCP Server Integration");
     println!("────────────────────────────────────────────");
 
@@ -173,7 +173,7 @@ async fn demo_mcp_server(api: &ResponsesApi) -> Result<(), Box<dyn std::error::E
     Ok(())
 }
 
-async fn demo_multiple_tools(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_multiple_tools(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n🎯 Example 5: Multiple Tools Combined");
     println!("──────────────────────────────────────");
 
@@ -194,7 +194,7 @@ async fn demo_multiple_tools(api: &ResponsesApi) -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
-async fn demo_function_calling(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n⚡ Example 6: Function Calling with Enhanced Tools");
     println!("───────────────────────────────────────────────────");
 
@@ -228,7 +228,7 @@ async fn demo_function_calling(api: &ResponsesApi) -> Result<(), Box<dyn std::er
     Ok(())
 }
 
-async fn demo_image_generation(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_image_generation(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n🎨 Example 7: Image Generation Tool");
     println!("────────────────────────────────────");
 
@@ -258,7 +258,7 @@ async fn demo_image_generation(api: &ResponsesApi) -> Result<(), Box<dyn std::er
     Ok(())
 }
 
-async fn demo_code_interpreter(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_code_interpreter(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n💻 Example 8: Code Interpreter Tool");
     println!("────────────────────────────────────");
 
@@ -285,7 +285,7 @@ async fn demo_code_interpreter(api: &ResponsesApi) -> Result<(), Box<dyn std::er
     Ok(())
 }
 
-async fn demo_tool_choice_control(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_tool_choice_control(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n🎛️ Example 9: Tool Choice Control");
     println!("──────────────────────────────────");
 

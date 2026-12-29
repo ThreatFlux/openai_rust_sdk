@@ -14,7 +14,7 @@ use openai_rust_sdk::{
     api::functions::FunctionConfig,
     api::streaming::FunctionStreamEvent,
     builders::FunctionBuilder,
-    models::functions::{CustomTool, FunctionCallOutput, Tool, ToolChoice},
+    models::functions::{CustomTool, FunctionCall, FunctionCallOutput, Tool, ToolChoice},
 };
 use serde_json::json;
 
@@ -46,6 +46,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     weather_assistant_example(&client).await?;
 
     Ok(())
+}
+
+/// Runs a function that the model called. Replace this with your own functions.
+fn run_function(call: &FunctionCall) -> FunctionCallOutput {
+    let result = match call.name.as_str() {
+        "get_weather" | "get_current_weather" => json!({"temperature": 22, "unit": "celsius"}),
+        "get_weather_forecast" => json!([{"day": 1, "temperature": 21, "rain": false}]),
+        "get_weather_alerts" => json!([]),
+        "get_time" => json!({"time": "2026-12-29T09:00:00-05:00"}),
+        "search_events" => json!([{"name": "Jazz in the park", "time": "18:00"}]),
+        // Tell the model what went wrong, so that it can go on without the function.
+        name => json!({"error": format!("unknown function {name}")}),
+    };
+    FunctionCallOutput::new(&call.call_id, result.to_string())
 }
 
 /// Example 1: Basic function calling with get_weather
@@ -80,7 +94,7 @@ async fn basic_function_calling(client: &OpenAIClient) -> Result<(), Box<dyn std
         println!("  Arguments: {}", call.arguments);
 
         // Execute the function call
-        let result = client.execute_function_with_result(call).await?;
+        let result = run_function(call);
         println!("  Result: {}", result.output);
     }
 
@@ -161,8 +175,7 @@ async fn execute_parallel_function_flow(
     let mut results = Vec::new();
     for call in &response.function_calls {
         println!("Executing: {} with args: {}", call.name, call.arguments);
-        let result = client.execute_function_with_result(call).await?;
-        results.push(result);
+        results.push(run_function(call));
     }
 
     // Submit results and get final response
@@ -206,10 +219,8 @@ async fn custom_tools_example(_client: &OpenAIClient) -> Result<(), Box<dyn std:
 
     // Create a regex-based tool
     let email_extractor = CustomTool::new("extract_emails", "Extract email addresses from text")
-        .with_regex_grammar(
-            r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
-            Some(vec!["global".to_string(), "case_insensitive".to_string()]),
-        );
+        // The API takes no separate regex flags.
+        .with_regex_grammar(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", None);
 
     println!("Created custom tools:");
     println!("- Parser tool: {}", parser_tool.name);
@@ -262,7 +273,7 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
                 println!("\n✅ Function call completed: {}", call.name);
                 println!("   Final arguments: {}", call.arguments);
                 // Execute the function
-                let result = client.execute_function_with_result(&call).await?;
+                let result = run_function(&call);
                 println!("   Result: {}", result.output);
             }
             FunctionStreamEvent::Completed { .. } => {
@@ -296,35 +307,24 @@ async fn complete_conversation_flow(
     Ok(())
 }
 
+/// `function_conversation` runs only the built-in demo functions `get_weather` and `get_time`.
 fn create_conversation_tools() -> Result<Vec<Tool>, Box<dyn std::error::Error>> {
     let weather_function =
         FunctionBuilder::weather_function("get_weather", "Get weather information").build()?;
 
-    let calendar_function = FunctionBuilder::new()
-        .name("check_calendar")
-        .description("Check calendar for availability")
-        .required_string("date", "Date to check (YYYY-MM-DD)")
-        .optional_string("time", "Specific time to check")
-        .build()?;
-
-    let booking_function = FunctionBuilder::new()
-        .name("book_meeting")
-        .description("Book a meeting")
-        .required_string("date", "Meeting date")
-        .required_string("time", "Meeting time")
-        .required_string("duration", "Meeting duration")
-        .required_string("title", "Meeting title")
+    let time_function = FunctionBuilder::new()
+        .name("get_time")
+        .description("Get the current time in UTC")
         .build()?;
 
     Ok(vec![
         Tool::function(weather_function),
-        Tool::function(calendar_function),
-        Tool::function(booking_function),
+        Tool::function(time_function),
     ])
 }
 
 fn create_initial_conversation() -> Vec<Message> {
-    let message = "Hi! I need to schedule an outdoor meeting for tomorrow. Can you help me check the weather and find a good time?";
+    let message = "Compare the weather in Oslo and Rome, and tell me what time it is now.";
     println!("User: {message}");
     vec![Message::user(message)]
 }
@@ -430,7 +430,6 @@ fn create_weather_function_config(tools: Vec<Tool>) -> FunctionConfig {
     FunctionConfig::new()
         .with_tools(tools)
         .with_tool_choice(ToolChoice::auto())
-        .with_strict_mode(true)
         .with_parallel_calls(true)
 }
 
@@ -469,7 +468,7 @@ async fn handle_weather_response(
         println!("Assistant: {content}");
     }
 
-    let all_results = execute_weather_function_calls(client, &response.function_calls).await;
+    let all_results = execute_weather_function_calls(&response.function_calls);
 
     if !all_results.is_empty() {
         submit_weather_function_results(client, all_results, request, config).await;
@@ -478,25 +477,12 @@ async fn handle_weather_response(
     Ok(())
 }
 
-async fn execute_weather_function_calls(
-    client: &OpenAIClient,
-    function_calls: &[openai_rust_sdk::models::functions::FunctionCall],
-) -> Vec<FunctionCallOutput> {
+fn execute_weather_function_calls(function_calls: &[FunctionCall]) -> Vec<FunctionCallOutput> {
     let mut all_results = Vec::new();
     for call in function_calls {
-        match client.execute_function_with_result(call).await {
-            Ok(result) => {
-                println!("✅ {}: {}", call.name, result.output);
-                all_results.push(result);
-            }
-            Err(e) => {
-                println!("❌ Error executing {}: {}", call.name, e);
-                all_results.push(FunctionCallOutput::new(
-                    &call.call_id,
-                    format!("Error: {e}"),
-                ));
-            }
-        }
+        let result = run_function(call);
+        println!("✅ {}: {}", call.name, result.output);
+        all_results.push(result);
     }
     all_results
 }

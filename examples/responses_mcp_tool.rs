@@ -55,7 +55,7 @@ async fn main() -> anyhow::Result<()> {
         "Run `cargo run --example responses_mcp_tool` to stream tool call events.".to_string(),
     );
     plan_steps.push(
-        "Watch for `tool_call` items to verify the MCP server handled the documentation lookup."
+        "Watch for `mcp_call` items to verify the MCP server handled the documentation lookup."
             .to_string(),
     );
     plan_steps.push("Review the assistant summary for the final response.".to_string());
@@ -66,7 +66,10 @@ async fn main() -> anyhow::Result<()> {
     }
     println!();
 
-    let mut builder = ToolBuilder::mcp(&mcp_label, &mcp_url).require_approval(McpApproval::Always);
+    // With `Always`, the response ends at an `mcp_approval_request` item, and the call runs only
+    // after a further request with an `mcp_approval_response`. Trust the server before you use
+    // `Never`.
+    let mut builder = ToolBuilder::mcp(&mcp_label, &mcp_url).require_approval(McpApproval::Never);
 
     if let Some(token) = mcp_token {
         builder = builder.header("Authorization", format!("Bearer {token}"));
@@ -103,10 +106,11 @@ async fn main() -> anyhow::Result<()> {
         match event? {
             ResponseStreamEvent::OutputItemAdded { item, .. } => {
                 println!("→ Output item: {}", item.item_type);
-                if item.item_type == "tool_call" {
-                    let payload = to_string_pretty(&item)?;
-                    println!("  MCP call payload:\n{payload}");
-                }
+            }
+            // The arguments and the output are complete only now.
+            ResponseStreamEvent::OutputItemDone { item, .. } if item.item_type == "mcp_call" => {
+                let payload = to_string_pretty(&item)?;
+                println!("  MCP call payload:\n{payload}");
             }
             ResponseStreamEvent::OutputTextDelta { delta, .. } => {
                 print!("{delta}");

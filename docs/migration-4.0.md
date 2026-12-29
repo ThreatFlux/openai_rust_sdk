@@ -48,6 +48,10 @@ transcript of what was said.
 | `GPT5Api` used Chat Completions | It calls `/v1/responses`. Failed or cancelled responses and `stream: true` are errors. Truncated replies have the finish reason `length`, completed text `stop`. |
 | `OpenAIClient::create_response` returned a failed response as an empty answer | It returns an error, and refuses `stream: true` |
 | `FunctionsApi` always used Chat Completions | GPT-5.4 and later, and GPT-6, go through `/v1/responses`. The result type is the same, but its raw `response` is a response object. Those follow-ups need stored responses. |
+| `ResponsesApi` and `StreamingApi` ignored tools, reasoning, verbosity, and instructions next to messages | They send them, and `ResponseChoice` holds the calls |
+| `ResponsesApi` and `StreamingApi` ignored `previous_response_id`, `enhanced_tools`, `enhanced_tool_choice`, `prompt` and `text.format` | These settings are errors, because Chat Completions has none of them. Use `OpenAIClient::create_response`. |
+| Function streams never sent the tools, and ended without a word on an error | The tools are sent. The stream ends with `Completed` or an `Err` item. |
+| `stream: true` in `create_response` failed to parse the reply | Every `create_response` refuses it before sending |
 | `submit_function_results` accepted any call | It answers calls that this client received. Use `submit_function_results_to` for others. |
 | Transcription and translation errors were `ApiError` with raw JSON | They are `Api { status_code, message }` |
 
@@ -92,6 +96,8 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `ResponseUsage`, the token details, `ResponseCreateOptions`,
   `CompactResponseRequest`, `PromptCacheOptions` and `ReasoningConfig` have new
   fields.
+- `ResponseOutput` and `StreamDelta` have a `refusal`.
+- `ResponseObject::output_text` holds only the assistant's messages, not reasoning.
 - Stored prompt templates ended on November 30, 2026. Keep prompts in your code.
 
 ## Conversations, containers and skills

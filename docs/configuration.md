@@ -231,7 +231,8 @@ Two similarly named paths target different APIs:
 - `OpenAIClient::stream_response_v2` uses `/v1/responses` and returns typed
   Responses SSE events. Prefer this for new integrations.
 - `OpenAIClient::create_response_stream` and `StreamingApi` use
-  `/v1/chat/completions` compatibility types.
+  `/v1/chat/completions` compatibility types. Function streams of GPT-5.4 and
+  later, and GPT-6, go through `/v1/responses`.
 
 Responses streaming has a type for every documented event and maps an unrecognized
 type to `ResponseStreamEvent::Unknown`; the unknown event payload is not

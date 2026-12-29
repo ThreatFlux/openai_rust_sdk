@@ -21,7 +21,11 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - Skills are uploaded as files or a zip bundle, and their content is returned as
   zip bytes.
 - Failed and cancelled responses are errors in `GPT5Api` and
-  `OpenAIClient::create_response`, which also refuse `stream: true`.
+  `OpenAIClient::create_response`, and in the methods that return only text. Every
+  `create_response` refuses `stream: true`.
+- `ResponsesApi` and `StreamingApi` refuse settings that Chat Completions doesn't
+  have, such as `previous_response_id` and `enhanced_tools`, instead of ignoring them.
+- `ResponseOutput` and `StreamDelta` have a new field, `refusal`.
 
 ### Added
 
@@ -81,6 +85,20 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   bodies that the API refuses.
 - `GPT5Api` dropped reasoning, verbosity, tools, tool choice and
   `previous_response_id`, and hid truncated replies and custom tool calls.
+- `OpenAIClient::function_conversation` answered the calls of the first reply only,
+  and then asked the original question again.
+- `ResponsesApi` and `StreamingApi` dropped tools, tool choice, reasoning effort,
+  verbosity, the prompt cache key, and instructions next to messages. Chat
+  completions with tool calls decode.
+- Function streams never sent the tools, hid errors, shuffled calls, and reported
+  calls that were cut off as complete. They work with GPT-5.4 and later, and GPT-6.
+- Custom tools keep their grammar and input in Chat Completions.
+- `ResponseObject::output_text` no longer includes reasoning.
+- `create_structured_response` checks the answer against the schema.
+- Sampling settings keep their digits: 0.7 was sent as 0.699999988079071.
+- Compaction leaves out prompt cache options that only response creation has.
+- Voice and consent IDs are escaped in paths, and speech without a content type has
+  the requested one.
 - `FunctionsApi` sent function results as user messages and tool choices as `null`.
 - Send GPT image models only the parameters they accept: no `response_format`, and
   `standard`/`hd` quality as `medium`/`high`.

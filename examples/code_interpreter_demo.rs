@@ -11,7 +11,8 @@
 //! ```
 
 use openai_rust_sdk::{
-    api::{common::ApiClientConstructors, containers::ContainersApi, responses::ResponsesApi},
+    api::{common::ApiClientConstructors, containers::ContainersApi},
+    client::OpenAIClient,
     models::{
         containers::{ContainerConfig, ContainerMemoryLimit},
         responses::ResponseRequest,
@@ -21,7 +22,7 @@ use openai_rust_sdk::{
 use std::{env, path::Path};
 use tokio::fs;
 
-async fn demo_auto_mode(responses_api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_auto_mode(client: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n🤖 Example 1: Auto Mode (Model manages containers)");
     println!("──────────────────────────────────────────────────");
 
@@ -38,19 +39,10 @@ async fn demo_auto_mode(responses_api: &ResponsesApi) -> Result<(), Box<dyn std:
     .with_max_tokens(500);
 
     println!("📊 Running data analysis with auto-managed container...");
-    match responses_api.create_response(&auto_request).await {
+    match client.create_response(&auto_request).await {
         Ok(response) => {
             println!("✅ Auto Mode Response:");
             println!("{}", response.output_text());
-
-            if let Some(first_choice) = response.choices.first()
-                && let Some(tool_calls) = &first_choice.message.tool_calls
-            {
-                println!("\n📁 Files created during execution:");
-                for call in tool_calls {
-                    println!("  - {}: {}", call.name, call.id);
-                }
-            }
         }
         Err(e) => {
             println!("⚠️ Auto mode execution failed: {e}");
@@ -62,7 +54,7 @@ async fn demo_auto_mode(responses_api: &ResponsesApi) -> Result<(), Box<dyn std:
 
 async fn demo_explicit_mode(
     containers_api: &ContainersApi,
-    responses_api: &ResponsesApi,
+    client: &OpenAIClient,
 ) -> Result<openai_rust_sdk::models::containers::Container, Box<dyn std::error::Error>> {
     println!("\n🎯 Example 2: Explicit Mode (Manual container management)");
     println!("────────────────────────────────────────────────────────");
@@ -78,7 +70,7 @@ async fn demo_explicit_mode(
     println!("   Memory limit: {:?}", container.memory_limit);
 
     upload_sample_data(containers_api, &container.id).await?;
-    analyze_with_container(responses_api, &container.id).await?;
+    analyze_with_container(client, &container.id).await?;
 
     Ok(container)
 }
@@ -113,7 +105,7 @@ async fn upload_sample_data(
 }
 
 async fn analyze_with_container(
-    responses_api: &ResponsesApi,
+    client: &OpenAIClient,
     container_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let explicit_code_tool = ToolBuilder::code_interpreter()
@@ -130,7 +122,7 @@ async fn analyze_with_container(
     .with_max_tokens(500);
 
     println!("\n📈 Analyzing data in explicit container...");
-    match responses_api.create_response(&explicit_request).await {
+    match client.create_response(&explicit_request).await {
         Ok(response) => {
             println!("✅ Explicit Mode Response:");
             println!("{}", response.output_text());
@@ -193,7 +185,7 @@ async fn demo_container_lifecycle(
 }
 
 async fn demo_multi_step_analysis(
-    responses_api: &ResponsesApi,
+    client: &OpenAIClient,
     container_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n🔬 Example 5: Multi-Step Analysis with Citations");
@@ -216,20 +208,10 @@ async fn demo_multi_step_analysis(
     .with_max_tokens(800);
 
     println!("🔍 Running comprehensive analysis...");
-    match responses_api.create_response(&complex_request).await {
+    match client.create_response(&complex_request).await {
         Ok(response) => {
             println!("✅ Analysis Response:");
             println!("{}", response.output_text());
-
-            if let Some(first_choice) = response.choices.first()
-                && let Some(tool_calls) = &first_choice.message.tool_calls
-                && !tool_calls.is_empty()
-            {
-                println!("\n📚 Citations:");
-                for (i, call) in tool_calls.iter().enumerate() {
-                    println!("  [{}] {} - {}", i + 1, call.name, call.id);
-                }
-            }
         }
         Err(e) => {
             println!("⚠️ Complex analysis failed: {e}");
@@ -265,18 +247,17 @@ fn print_demo_summary() {
     println!("   • Auto mode creates and manages containers automatically");
     println!("   • Explicit mode gives you full control over container lifecycle");
     println!("   • Containers can persist files across multiple executions");
-    println!("   • Code execution includes citations for transparency");
     println!("   • Containers expire after 20 minutes of inactivity");
     println!("   • Files can be uploaded/downloaded for data exchange");
 }
 
 async fn run_all_demos(
     containers_api: &ContainersApi,
-    responses_api: &ResponsesApi,
+    client: &OpenAIClient,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    demo_auto_mode(responses_api).await?;
-    let container = demo_explicit_mode(containers_api, responses_api).await?;
-    run_container_demos(containers_api, responses_api, &container.id).await?;
+    demo_auto_mode(client).await?;
+    let container = demo_explicit_mode(containers_api, client).await?;
+    run_container_demos(containers_api, client, &container.id).await?;
     demo_cleanup(containers_api, &container.id).await?;
     print_demo_summary();
     Ok(())
@@ -284,21 +265,21 @@ async fn run_all_demos(
 
 async fn run_container_demos(
     containers_api: &ContainersApi,
-    responses_api: &ResponsesApi,
+    client: &OpenAIClient,
     container_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     demo_file_management(containers_api, container_id).await?;
     demo_container_lifecycle(containers_api, container_id).await?;
-    demo_multi_step_analysis(responses_api, container_id).await?;
+    demo_multi_step_analysis(client, container_id).await?;
     Ok(())
 }
 
 fn initialize_apis(
     api_key: String,
-) -> Result<(ContainersApi, ResponsesApi), Box<dyn std::error::Error>> {
+) -> Result<(ContainersApi, OpenAIClient), Box<dyn std::error::Error>> {
     let containers_api = ContainersApi::new(api_key.clone())?;
-    let responses_api = ResponsesApi::new(api_key)?;
-    Ok((containers_api, responses_api))
+    let client = OpenAIClient::new(api_key)?;
+    Ok((containers_api, client))
 }
 
 fn get_api_key() -> Result<String, Box<dyn std::error::Error>> {
@@ -316,7 +297,7 @@ fn print_header() {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api_key = get_api_key()?;
     print_header();
-    let (containers_api, responses_api) = initialize_apis(api_key)?;
-    run_all_demos(&containers_api, &responses_api).await?;
+    let (containers_api, client) = initialize_apis(api_key)?;
+    run_all_demos(&containers_api, &client).await?;
     Ok(())
 }

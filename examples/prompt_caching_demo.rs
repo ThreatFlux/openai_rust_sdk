@@ -26,7 +26,7 @@ use openai_rust_sdk::{
 use std::{env, time::Instant};
 use tokio::time::{Duration, sleep};
 
-// Static system prompt that will be cached (>1024 tokens)
+// Static part of the system prompt. `system_prompt` makes it long enough for the cache.
 const SYSTEM_PROMPT: &str = r"
 You are an advanced AI assistant specialized in data analysis, programming, and scientific research.
 Your capabilities include:
@@ -90,8 +90,7 @@ When writing code:
 - Consider edge cases and boundary conditions
 - Provide complexity analysis for algorithms
 
-This extensive system prompt ensures that we meet the 1024 token minimum for caching
-and provides consistent behavior across all requests. The static nature of this prompt
+This system prompt provides consistent behavior across all requests. The static nature of this prompt
 makes it ideal for caching, as it will be reused across multiple API calls.
 ";
 
@@ -109,6 +108,11 @@ Example 3: Research Question
 User: "Explain quantum entanglement"
 Assistant: "Quantum entanglement is a phenomenon where quantum particles become correlated in such a way that the quantum state of each particle cannot be described independently. Let me explain the key concepts, mathematical formulation, and practical applications."
 "#;
+
+/// The system prompt, repeated to pass the 1024 tokens that a prompt needs to be cached
+fn system_prompt() -> String {
+    SYSTEM_PROMPT.repeat(4)
+}
 
 /// Helper function to calculate cache statistics
 fn calculate_cache_stats(timings: &[Duration], total_cached_tokens: u32, total_prompt_tokens: u32) {
@@ -148,7 +152,7 @@ async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error
         let request = ResponseRequest::new_messages(
             "gpt-6-luna",
             vec![
-                Message::developer(SYSTEM_PROMPT),
+                Message::developer(system_prompt()),
                 Message::user("What are the key principles of effective data visualization?"),
             ],
         )
@@ -215,7 +219,7 @@ async fn demo_cache_key_routing(api: &ResponsesApi) -> Result<(), Box<dyn std::e
         let request = ResponseRequest::new_messages(
             "gpt-6-luna",
             vec![
-                Message::developer(SYSTEM_PROMPT),
+                Message::developer(system_prompt()),
                 Message::developer(EXAMPLES),
                 Message::user(question),
             ],
@@ -312,7 +316,7 @@ fn create_well_structured_request(query: &str) -> ResponseRequest {
     ResponseRequest::new_messages(
         "gpt-6-luna",
         vec![
-            Message::developer(SYSTEM_PROMPT),
+            Message::developer(system_prompt()),
             Message::developer(EXAMPLES),
             Message::user(format!("Current timestamp: 2024-03-20 14:23:45. {}", query)),
         ],
@@ -327,7 +331,7 @@ fn create_poorly_structured_request(timestamp: &str, query: &str) -> ResponseReq
         vec![
             Message::developer(&SYSTEM_PROMPT[..512]),
             Message::user(format!("Current timestamp: 2024-03-20 {}", timestamp)),
-            Message::developer(&SYSTEM_PROMPT[512..]),
+            Message::developer(system_prompt()),
             Message::user(query),
         ],
     )
@@ -343,7 +347,7 @@ async fn demo_cache_persistence(api: &ResponsesApi) -> Result<(), Box<dyn std::e
     let persistence_request = ResponseRequest::new_messages(
         "gpt-6-luna",
         vec![
-            Message::developer(SYSTEM_PROMPT),
+            Message::developer(system_prompt()),
             Message::user("Explain the concept of cache persistence"),
         ],
     )
@@ -394,7 +398,7 @@ async fn demo_conversation_caching(api: &ResponsesApi) -> Result<(), Box<dyn std
     println!("Demonstrating cache benefits in conversations...\n");
 
     let mut conversation = vec![
-        Message::developer(SYSTEM_PROMPT),
+        Message::developer(system_prompt()),
         Message::user("Let's discuss machine learning. What is supervised learning?"),
     ];
 
@@ -468,7 +472,6 @@ fn print_summary() {
     println!("   • Latency reduction: Up to 80%");
     println!("   • Cost reduction: Up to 75%");
     println!("   • No additional fees or code changes required");
-    println!("   • Works with gpt-4o and newer models");
 }
 
 #[tokio::main]
