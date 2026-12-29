@@ -3,7 +3,7 @@
 //!
 //! ```bash
 //! export OPENAI_API_KEY="your-api-key"
-//! cargo run --example realtime_speech -- "The library closes in ten minutes." speech.wav
+//! SPEECH_TEXT="The library closes in ten minutes." SPEECH_FILE=speech.wav cargo run --example realtime_speech
 //! ```
 
 use futures::StreamExt;
@@ -16,11 +16,9 @@ use std::io::Write as _;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut arguments = std::env::args().skip(1);
-    let text = arguments
-        .next()
-        .unwrap_or_else(|| "The library closes in ten minutes.".to_string());
-    let path = arguments.next().unwrap_or_else(|| "speech.wav".to_string());
+    let text = std::env::var("SPEECH_TEXT")
+        .unwrap_or_else(|_| "The library closes in ten minutes.".to_string());
+    let path = std::env::var("SPEECH_FILE").unwrap_or_else(|_| "speech.wav".to_string());
 
     let request = RealtimeSpeechRequest::new(&text)
         .with_voice(RealtimeVoice::Marin)

@@ -3,7 +3,7 @@
 //! Your server runs this. The browser sends its SDP offer, which this example reads
 //! from a file, and needs the printed SDP answer to connect.
 //!
-//! Usage: `OPENAI_API_KEY=... cargo run --example live_demo -- offer.sdp`
+//! Usage: `OPENAI_API_KEY=... SDP_OFFER_FILE=offer.sdp cargo run --example live_demo`
 
 use openai_rust_sdk::LiveApi;
 use openai_rust_sdk::api::common::ApiClientConstructors;
@@ -15,7 +15,7 @@ use openai_rust_sdk::models::live::{
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api_key = std::env::var("OPENAI_API_KEY")?;
-    let offer_file = std::env::args().nth(1).ok_or("pass the SDP offer file")?;
+    let offer_file = std::env::var("SDP_OFFER_FILE").map_err(|_| "set SDP_OFFER_FILE")?;
 
     // The Live model talks. Work that needs tools goes to a Responses model.
     let backend = LiveResponsesSettings::new("gpt-6.3-astra").with_tools(vec![LiveTool::WebSearch]);
