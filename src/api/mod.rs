@@ -56,6 +56,8 @@ pub mod multipart;
 pub mod realtime;
 /// Realtime over WebRTC, and local audio helpers
 pub mod realtime_audio;
+/// Text to speech through a Realtime model
+pub mod realtime_speech;
 /// Response API implementation
 pub mod responses;
 /// Helper functions for responses API
@@ -116,6 +118,7 @@ pub use models::ModelsApi;
 pub use moderations::ModerationsApi;
 pub use realtime::RealtimeApi;
 pub use realtime_audio::*;
+pub use realtime_speech::RealtimeSpeech;
 pub use responses::*;
 pub use responses_v2::{
     BetaResponsesApi, DeleteResponseAck, ListResponsesParams as ResponsesListParams,

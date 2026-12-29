@@ -157,8 +157,8 @@ pub use api::streaming::StreamingApi;
 pub use api::{
     AdminApi, AgentsApi, AssistantsApi, ChatKitApi, CompletionsApi, ConversationsApi,
     CustomToolsApi, DecisionsApi, EvalsApi, FineTuningApi, FunctionsApi, RealtimeApi,
-    RealtimeAudioApi, ResponsesApi, RunsApi, SkillsApi, StoredChatCompletionsApi, ThreadsApi,
-    UploadsApi, VaultsApi, VectorStoresApi, VideosApi,
+    RealtimeAudioApi, RealtimeSpeech, ResponsesApi, RunsApi, SkillsApi, StoredChatCompletionsApi,
+    ThreadsApi, UploadsApi, VaultsApi, VectorStoresApi, VideosApi,
 };
 pub use builders::{FunctionBuilder, ObjectSchemaBuilder};
 pub use client::{ChatBuilder, OpenAIClient, from_env, from_env_with_base_url};

@@ -4,7 +4,8 @@
 //!
 //! [`RealtimeApi`] opens sessions over a WebSocket, creates client secrets for client
 //! applications, and handles WebRTC and SIP calls. For WebRTC in this process see
-//! [`RealtimeAudioApi`](crate::api::realtime_audio::RealtimeAudioApi).
+//! [`RealtimeAudioApi`](crate::api::realtime_audio::RealtimeAudioApi), and to turn text
+//! into speech see [`RealtimeSpeech`](crate::api::realtime_speech::RealtimeSpeech).
 //!
 //! ```rust,no_run
 //! use openai_rust_sdk::api::common::ApiClientConstructors;
