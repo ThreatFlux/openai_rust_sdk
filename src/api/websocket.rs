@@ -14,7 +14,7 @@
 //!
 //! Keep reading from the receiver: that is also what answers the server's pings.
 
-use crate::api::base::HttpClient;
+use crate::api::base::{Delivery, HttpClient};
 use crate::error::{OpenAIError, Result};
 use base64::Engine as _;
 use futures::stream::{SplitSink, SplitStream};
@@ -230,7 +230,11 @@ impl WebSocketConnection {
             .get(http.build_url(path, query))
             .version(Version::HTTP_11)
             .headers(handshake_headers(http, &headers, &key)?);
-        let response = http.send_streaming(request).await?;
+        let delivery = Delivery {
+            streaming: true,
+            ..Delivery::with_headers(&headers)
+        };
+        let response = http.send_with(request, delivery).await?;
         let status = response.status();
         if response.version() == Version::HTTP_2 {
             return Err(OpenAIError::invalid_request(

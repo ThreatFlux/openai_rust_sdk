@@ -6,9 +6,9 @@ mod ws;
 
 use futures::{SinkExt, StreamExt};
 use openai_rust_sdk::OpenAIError;
-use openai_rust_sdk::api::base::HttpClient;
+use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
 use openai_rust_sdk::api::websocket::{WebSocketClose, WebSocketConnection};
-use reqwest::header::{HeaderMap, HeaderValue};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde_json::json;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -204,6 +204,32 @@ async fn a_refused_handshake_returns_the_apis_message() {
             if message == "Incorrect API key provided"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn a_retried_handshake_keeps_an_authorization_header_of_its_own() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429).insert_header("retry-after-ms", "1"))
+        .mount(&server)
+        .await;
+    let http = HttpClient::builder("test-key")
+        .base_url(server.uri())
+        .token_provider(|| Ok("provider".to_string()))
+        .retry(RetryPolicy::with_max_retries(1))
+        .build()
+        .unwrap();
+    let own = HeaderMap::from_iter([(AUTHORIZATION, HeaderValue::from_static("Bearer own"))]);
+    for (headers, expected) in [(own, "Bearer own"), (HeaderMap::new(), "Bearer provider")] {
+        let refused = WebSocketConnection::connect(&http, "/v1/realtime", &[], headers).await;
+        assert!(refused.is_err());
+        let requests = server.received_requests().await.unwrap();
+        let sent: Vec<_> = requests[requests.len() - 2..]
+            .iter()
+            .map(|request| request.headers["authorization"].to_str().unwrap())
+            .collect();
+        assert_eq!(sent, [expected; 2]);
+    }
 }
 
 #[tokio::test]

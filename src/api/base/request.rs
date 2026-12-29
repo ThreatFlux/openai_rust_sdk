@@ -4,7 +4,7 @@ use crate::api::base::client::HttpClient;
 use crate::api::base::options::Delivery;
 use crate::error::Result;
 use reqwest::Method;
-use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::de::DeserializeOwned;
 
 /// A decoded reply together with its status and headers
@@ -103,12 +103,12 @@ impl ApiRequest<'_> {
         self
     }
 
-    /// How to send this request. A token that the caller set isn't replaced on a retry.
+    /// How to send this request
     fn delivery(&self, streaming: bool) -> Delivery {
         Delivery {
             streaming,
             retry: self.retry,
-            refresh_token: !self.headers.contains_key(AUTHORIZATION),
+            ..Delivery::with_headers(&self.headers)
         }
     }
 

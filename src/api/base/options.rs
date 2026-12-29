@@ -281,13 +281,24 @@ fn is_transient(error: &reqwest::Error) -> bool {
 
 /// How one request is sent
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Delivery {
+pub(crate) struct Delivery {
     /// The reply is read as a stream, so the timeout ends with its headers
-    pub(super) streaming: bool,
+    pub(crate) streaming: bool,
     /// Follow the client's retry policy
-    pub(super) retry: bool,
+    pub(crate) retry: bool,
     /// Ask the token provider for a new token before a retry
-    pub(super) refresh_token: bool,
+    pub(crate) refresh_token: bool,
+}
+
+impl Delivery {
+    /// How to send a request with headers of the caller's own.
+    /// An `Authorization` header among them isn't replaced before a retry.
+    pub(crate) fn with_headers(headers: &HeaderMap) -> Self {
+        Self {
+            refresh_token: !headers.contains_key(AUTHORIZATION),
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for Delivery {
@@ -303,7 +314,8 @@ impl Default for Delivery {
 impl HttpClient {
     /// Send a request with this client's timeout and retry policy.
     ///
-    /// The response is returned whatever its status is.
+    /// The response is returned whatever its status is. With a token provider, a retry
+    /// carries a new `Authorization` header; use [`request`](Self::request) to keep your own.
     ///
     /// # Errors
     ///
@@ -343,7 +355,7 @@ impl HttpClient {
     }
 
     /// Send a request, retrying as the policy allows
-    pub(super) async fn send_with(
+    pub(crate) async fn send_with(
         &self,
         request: reqwest::RequestBuilder,
         delivery: Delivery,

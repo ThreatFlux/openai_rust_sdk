@@ -28,6 +28,7 @@ pub mod utilities; // Legacy module for backward compatibility
 pub use client::HttpClient;
 pub use config::{ClientConfig, DEFAULT_BASE_URL, Validate, validate_request};
 pub use error::{map_parse_error, map_request_error};
+pub(crate) use options::Delivery;
 pub use options::{HttpClientBuilder, RetryPolicy, TokenProvider};
 pub use request::{ApiRequest, ApiResponse};
 
