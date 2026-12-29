@@ -77,6 +77,81 @@ async fn ids_stay_one_path_segment() {
 }
 
 #[tokio::test]
+#[allow(deprecated)]
+async fn an_id_cannot_lead_to_another_endpoint() {
+    let server = MockServer::start().await;
+    let api = AdminApi::new_with_base_url("admin-key".to_string(), server.uri()).unwrap();
+    for id in ["", ".", ".."] {
+        // With `..` this was DELETE /v1/organization/users/user_1
+        assert!(api.delete_project_user(id, "user_1").await.is_err());
+        assert!(api.project(id).spend_limit().delete().await.is_err());
+        assert!(api.project(id).roles().list(None).await.is_err());
+        assert!(api.project("p").groups().delete(id).await.is_err());
+        assert!(api.group_users(id).list(None).await.is_err());
+        assert!(api.archive_project(id).await.is_err());
+        assert!(api.delete_group(id).await.is_err());
+        assert!(api.list_project_users(id, None).await.is_err());
+        assert!(api.get_usage(id, 1, None).await.is_err());
+    }
+    let requests = server.received_requests().await.unwrap();
+    assert!(requests.is_empty(), "{requests:?}");
+    let _ = api.get_usage("../admin_api_keys", 1, None).await;
+    let request = server.received_requests().await.unwrap().remove(0);
+    assert_eq!(
+        request.url.path(),
+        "/v1/organization/usage/..%2Fadmin_api_keys"
+    );
+}
+
+#[test]
+fn secrets_stay_out_of_debug_output() {
+    let shown = |op: &str| REPLIES[op].clone();
+    let key: AdminApiKey =
+        serde_json::from_value(shown("POST /v1/organization/admin_api_keys")).unwrap();
+    let endpoint: WebhookEndpoint =
+        serde_json::from_value(shown("POST /v1/organization/webhook_endpoints")).unwrap();
+    let account: ProjectServiceAccountCreateResponse = serde_json::from_value(shown(
+        "POST /v1/organization/projects/{project_id}/service_accounts",
+    ))
+    .unwrap();
+    let service_key: ServiceAccountApiKey = serde_json::from_value(shown(
+        "POST /v1/organization/projects/{project_id}/service_accounts/{service_account_id}/api_keys",
+    ))
+    .unwrap();
+    let storage: ExternalStorageProvider = serde_json::from_value(json!({
+        "type": "custom_endpoint", "endpoint_url": "https://example.com",
+        "signing_secret_hint": "h", "signing_secret": "storage-secret"}))
+    .unwrap();
+    for (secret, debug) in [
+        (
+            key.value.as_ref().unwrap().expose().to_string(),
+            format!("{key:?}"),
+        ),
+        (
+            endpoint
+                .signing_secret
+                .as_ref()
+                .unwrap()
+                .expose()
+                .to_string(),
+            format!("{endpoint:?}"),
+        ),
+        (
+            account.api_key["value"].as_str().unwrap().to_string(),
+            format!("{account:?}"),
+        ),
+        (
+            service_key.value.expose().to_string(),
+            format!("{service_key:?}"),
+        ),
+        ("storage-secret".to_string(), format!("{storage:?}")),
+    ] {
+        assert!(secret.len() > 3, "{secret}");
+        assert!(!debug.contains(&secret), "{debug}");
+    }
+}
+
+#[tokio::test]
 async fn api_errors_are_reported() {
     let server = MockServer::start().await;
     Mock::given(path("/v1/organization/webhook_endpoints/missing"))

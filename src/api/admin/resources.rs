@@ -1,6 +1,6 @@
 //! Typed handles, one for each kind of administration resource
 
-use super::{AdminApi, ProjectAdmin, list, path_segment};
+use super::{AdminApi, ProjectAdmin, checked, list, path_segment};
 use crate::api::base::HttpClient;
 use crate::error::Result;
 use crate::models::admin::{
@@ -35,31 +35,31 @@ macro_rules! operation {
     (create $noun:literal ($request:ty) => $reply:ty) => {
         #[doc = concat!("Create: ", $noun)]
         pub async fn create(&self, request: &$request) -> Result<$reply> {
-            self.http.post(&self.path, request).await
+            self.http.post(&self.root()?, request).await
         }
     };
     (get $noun:literal => $reply:ty) => {
         #[doc = concat!("Read by ID: ", $noun)]
         pub async fn get(&self, id: impl AsRef<str>) -> Result<$reply> {
-            self.http.get(&self.item(id.as_ref())).await
+            self.http.get(&self.item(id.as_ref())?).await
         }
     };
     (update $noun:literal ($request:ty) => $reply:ty) => {
         #[doc = concat!("Change by ID: ", $noun)]
         pub async fn update(&self, id: impl AsRef<str>, request: &$request) -> Result<$reply> {
-            self.http.post(&self.item(id.as_ref()), request).await
+            self.http.post(&self.item(id.as_ref())?, request).await
         }
     };
     (delete $noun:literal => $reply:ty) => {
         #[doc = concat!("Delete by ID: ", $noun)]
         pub async fn delete(&self, id: impl AsRef<str>) -> Result<$reply> {
-            self.http.delete(&self.item(id.as_ref())).await
+            self.http.delete(&self.item(id.as_ref())?).await
         }
     };
     (validate $noun:literal => $reply:ty) => {
         #[doc = concat!("Check that OpenAI can reach it, by ID: ", $noun)]
         pub async fn validate(&self, id: impl AsRef<str>) -> Result<$reply> {
-            let path = format!("{}/validate", self.item(id.as_ref()));
+            let path = format!("{}/validate", self.item(id.as_ref())?);
             let reply = self.http.request(Method::POST, path).send().await?;
             Ok(reply.data)
         }
@@ -67,19 +67,19 @@ macro_rules! operation {
     (read $noun:literal => $reply:ty) => {
         #[doc = concat!("Read the ", $noun)]
         pub async fn get(&self) -> Result<$reply> {
-            self.http.get(&self.path).await
+            self.http.get(&self.root()?).await
         }
     };
     (write $noun:literal ($request:ty) => $reply:ty) => {
         #[doc = concat!("Change the ", $noun)]
         pub async fn update(&self, request: &$request) -> Result<$reply> {
-            self.http.post(&self.path, request).await
+            self.http.post(&self.root()?, request).await
         }
     };
     (reset $noun:literal => $reply:ty) => {
         #[doc = concat!("Delete the ", $noun)]
         pub async fn delete(&self) -> Result<$reply> {
-            self.http.delete(&self.path).await
+            self.http.delete(&self.root()?).await
         }
     };
 }
@@ -107,9 +107,14 @@ macro_rules! handles {
                 Self { http, path }
             }
 
+            /// Path of the resource, refused if an ID in it is invalid
+            fn root(&self) -> Result<String> {
+                checked(self.path.clone())
+            }
+
             /// Path of one item
-            fn item(&self, id: &str) -> String {
-                format!("{}/{}", self.path, path_segment(id))
+            fn item(&self, id: &str) -> Result<String> {
+                checked(format!("{}/{}", self.path, path_segment(id)))
             }
 
             $(operation!($op $noun $(($request))? => $reply);)+
@@ -296,7 +301,7 @@ macro_rules! certificate_toggles {
                 request: &ToggleCertificatesRequest,
             ) -> Result<CertificateActivation> {
                 self.http
-                    .post(&format!("{}/activate", self.path), request)
+                    .post(&format!("{}/activate", self.root()?), request)
                     .await
             }
 
@@ -306,7 +311,7 @@ macro_rules! certificate_toggles {
                 request: &ToggleCertificatesRequest,
             ) -> Result<CertificateActivation> {
                 self.http
-                    .post(&format!("{}/deactivate", self.path), request)
+                    .post(&format!("{}/deactivate", self.root()?), request)
                     .await
             }
         }
@@ -320,7 +325,7 @@ impl Certificates<'_> {
     pub async fn get_with_content(&self, id: impl AsRef<str>) -> Result<AdminCertificate> {
         self.http
             .get_with_query(
-                &self.item(id.as_ref()),
+                &self.item(id.as_ref())?,
                 &[("include".to_string(), "content".to_string())],
             )
             .await
@@ -334,7 +339,7 @@ impl WebhookEndpoints<'_> {
         id: impl AsRef<str>,
         request: &RotateWebhookSecretRequest,
     ) -> Result<WebhookEndpoint> {
-        let path = format!("{}/rotate_secret", self.item(id.as_ref()));
+        let path = format!("{}/rotate_secret", self.item(id.as_ref())?);
         self.http.post(&path, request).await
     }
 
@@ -344,7 +349,7 @@ impl WebhookEndpoints<'_> {
         id: impl AsRef<str>,
         request: &TestWebhookEndpointRequest,
     ) -> Result<WebhookTestResult> {
-        let path = format!("{}/test", self.item(id.as_ref()));
+        let path = format!("{}/test", self.item(id.as_ref())?);
         self.http.post(&path, request).await
     }
 
@@ -363,7 +368,7 @@ impl HealthAlertRules<'_> {
         let query = [("expected_version".to_string(), expected_version.to_string())];
         let request = self
             .http
-            .request(Method::DELETE, self.item(id.as_ref()))
+            .request(Method::DELETE, self.item(id.as_ref())?)
             .query(query);
         Ok(request.send().await?.data)
     }

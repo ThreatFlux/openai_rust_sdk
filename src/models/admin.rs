@@ -7,6 +7,7 @@
 //! logs and usage. The submodules hold the other resources, and everything is
 //! re-exported here.
 
+use crate::models::shapes::Secret;
 use crate::models::wire::reply;
 use crate::{De, Ser};
 use serde_json::Value;
@@ -108,7 +109,7 @@ reply! {
         redacted_value: Option<String>,
         /// The secret. Only in the reply to the create call.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        value: Option<String>,
+        value: Option<Secret>,
         /// Unix time in seconds when the key was created
         #[serde(default)]
         created_at: Option<u64>,
@@ -544,7 +545,7 @@ impl CreateProjectServiceAccountRequest {
 }
 
 /// Response returned when a service account is created, including the API key.
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Clone, Ser, De)]
 pub struct ProjectServiceAccountCreateResponse {
     /// The object type, always `"organization.project.service_account"`.
     pub object: String,
@@ -560,6 +561,18 @@ pub struct ProjectServiceAccountCreateResponse {
     /// time), or `null` if the account was created without one.
     #[serde(default)]
     pub api_key: Value,
+}
+
+impl std::fmt::Debug for ProjectServiceAccountCreateResponse {
+    /// Leaves out the API key, so that it doesn't end up in logs
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProjectServiceAccountCreateResponse")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("role", &self.role)
+            .field("created_at", &self.created_at)
+            .finish_non_exhaustive()
+    }
 }
 
 // ─── Project API Keys ────────────────────────────────────────────────────────

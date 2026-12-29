@@ -2,6 +2,7 @@
 //!
 //! To check the signature of a delivery, see [`crate::webhooks`].
 
+use crate::models::shapes::Secret;
 use crate::models::wire::{reply, request};
 
 reply! {
@@ -26,7 +27,7 @@ reply! {
         updated_at: Option<u64>,
         /// The signing secret. Only in the reply to a create or rotate call.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        signing_secret: Option<String>,
+        signing_secret: Option<Secret>,
     }
 }
 

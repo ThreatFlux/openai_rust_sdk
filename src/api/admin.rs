@@ -23,7 +23,9 @@
 //!         vec!["health.alert.triggered".to_string()],
 //!     ))
 //!     .await?;
-//! println!("signing secret: {:?}", endpoint.signing_secret);
+//! // Shown only once, and left out of `Debug` output
+//! let secret = endpoint.signing_secret.as_ref().map(|secret| secret.expose());
+//! assert!(secret.is_some());
 //!
 //! let limit = UpdateSpendLimitRequest::new(MonthlySpend::usd_cents(50_000));
 //! admin.project("proj_123").spend_limit().update(&limit).await?;
@@ -33,7 +35,7 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::{ApiClientConstructors, build_list_query_params};
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use crate::models::admin::{
     AdminApiKey, AdminResourceList, ApiKeyExpiryPolicy, AuditLogList, BucketPage, CostResult,
     CreateAdminApiKeyRequest, CreateInviteRequest, CreateProjectRequest,
@@ -97,13 +99,30 @@ fn path_segment(id: &str) -> String {
         })
 }
 
+/// Refuse a path with an empty or dot segment. Only an ID can put one there, and
+/// the request would go to another endpoint: `projects/../users/u1` is
+/// `users/u1`.
+fn checked(path: String) -> Result<String> {
+    if path
+        .trim_start_matches('/')
+        .split('/')
+        .any(|segment| matches!(segment, "" | "." | ".."))
+    {
+        return Err(OpenAIError::invalid_request(format!(
+            "Invalid identifier in request path: {path}"
+        )));
+    }
+    Ok(path)
+}
+
 /// Read a list with optional parameters
 async fn list<T: DeserializeOwned>(
     http: &HttpClient,
     path: &str,
     params: Option<&ListAdminParams>,
 ) -> Result<T> {
-    http.get_with_query(path, &params.map(list_query).unwrap_or_default())
+    let path = checked(path.to_string())?;
+    http.get_with_query(&path, &params.map(list_query).unwrap_or_default())
         .await
 }
 
@@ -163,7 +182,7 @@ macro_rules! calls {
             $(request: &$body,)?
         ) -> Result<$reply> {
             $(let $id = path_segment($id.as_ref());)*
-            calls!(@$verb self, self.path(&format!($path)) $(, request, $body)?)
+            calls!(@$verb self, checked(self.path(&format!($path)))? $(, request, $body)?)
         }
     )+};
     (@get $self:ident, $path:expr) => { $self.http().get(&$path).await };
@@ -352,7 +371,7 @@ impl AdminApi {
     /// Archive a project
     pub async fn archive_project(&self, project_id: impl AsRef<str>) -> Result<Project> {
         let project_id = path_segment(project_id.as_ref());
-        let path = format!("/v1/organization/projects/{project_id}/archive");
+        let path = checked(format!("/v1/organization/projects/{project_id}/archive"))?;
         Ok(self.client.request(Method::POST, path).send().await?.data)
     }
 
@@ -420,7 +439,8 @@ impl AdminApi {
         start_time: u64,
         params: Option<&[(&str, &str)]>,
     ) -> Result<UsageResponse> {
-        self.query_usage(&format!("usage/{}", category.as_ref()), start_time, params)
+        let category = path_segment(category.as_ref());
+        self.query_usage(&format!("usage/{category}"), start_time, params)
             .await
     }
 
@@ -451,9 +471,8 @@ impl AdminApi {
     ) -> Result<T> {
         let mut query = pairs(params);
         query.insert(0, ("start_time".to_string(), start_time.to_string()));
-        self.client
-            .get_with_query(&format!("/v1/organization/{endpoint}"), &query)
-            .await
+        let path = checked(format!("/v1/organization/{endpoint}"))?;
+        self.client.get_with_query(&path, &query).await
     }
 }
 

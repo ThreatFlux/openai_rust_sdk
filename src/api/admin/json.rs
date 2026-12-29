@@ -1,7 +1,7 @@
 //! Administration calls that take and return plain JSON, kept for callers of
 //! earlier versions. The typed handles of [`AdminApi`] replace them.
 
-use super::{AdminApi, path_segment};
+use super::{AdminApi, checked, path_segment};
 use crate::error::Result;
 use crate::models::admin::{AdminResourceList, ListAdminParams};
 use serde_json::Value;
@@ -25,7 +25,7 @@ macro_rules! json_method {
         #[deprecated(since = "4.0.0", note = $note)]
         pub async fn $name(&self, $($id: impl AsRef<str>,)* body: &Value) -> Result<Value> {
             $(let $id = path_segment($id.as_ref());)*
-            self.client.post(&format!($path), body).await
+            self.client.post(&checked(format!($path))?, body).await
         }
     };
     ($verb:ident $note:literal $name:ident($($id:ident)*) $path:literal) => {
@@ -33,7 +33,7 @@ macro_rules! json_method {
         #[deprecated(since = "4.0.0", note = $note)]
         pub async fn $name(&self, $($id: impl AsRef<str>,)*) -> Result<Value> {
             $(let $id = path_segment($id.as_ref());)*
-            self.client.$verb(&format!($path)).await
+            self.client.$verb(&checked(format!($path))?).await
         }
     };
 }

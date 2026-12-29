@@ -215,7 +215,7 @@ async fn project_keys_and_service_accounts() {
             .project("project_id")
             .create_service_account_api_key("service_account_id", &request)
     );
-    assert!(!key.value.is_empty());
+    assert!(!key.value.expose().is_empty());
 }
 
 #[tokio::test]

@@ -1,5 +1,6 @@
 //! Encryption keys and storage that you manage in your own cloud account
 
+use crate::models::shapes::Secret;
 use crate::models::wire::{open_enum, reply, request};
 use crate::{De, Ser};
 use serde_json::Value;
@@ -259,7 +260,7 @@ pub enum ExternalStorageProvider {
         signing_secret_hint: String,
         /// The signing secret. Only in the reply to the create call.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        signing_secret: Option<String>,
+        signing_secret: Option<Secret>,
     },
     /// Storage this version of the crate doesn't know
     #[serde(untagged)]

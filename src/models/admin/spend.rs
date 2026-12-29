@@ -1,5 +1,6 @@
 //! Spend limits, spend alerts, and API keys that carry a spend limit
 
+use crate::models::shapes::Secret;
 use crate::models::wire::{reply, request};
 use crate::{De, Ser};
 
@@ -162,7 +163,7 @@ reply! {
         /// Name of the key
         name: String,
         /// The secret
-        value: String,
+        value: Secret,
         /// Unix time in seconds when the key was created
         created_at: u64,
         /// Unix time in seconds when the key expires
