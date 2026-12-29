@@ -12,12 +12,16 @@ pub mod shapes;
 
 /// Administration API models for managing users, invites, projects, and more
 pub mod admin;
+/// Agents API models: agents, sessions, environments, automations and stores
+pub mod agents;
 /// Assistants models for AI assistant creation and management
 pub mod assistants;
 /// Audio models for text-to-speech, transcription, and translation
 pub mod audio;
 /// Stored chat completions and token usage
 pub mod chat_completions;
+/// ChatKit models: sessions for chat frontends, and their threads
+pub mod chatkit;
 /// Models of the legacy Completions API
 pub mod completions;
 /// Container management models for Code Interpreter
@@ -69,6 +73,8 @@ pub mod tools;
 pub(crate) mod typed_events;
 /// Uploads models for multipart large file uploads
 pub mod uploads;
+/// Vault models: credentials for agent sessions
+pub mod vaults;
 /// Vector stores models for RAG and knowledge management
 pub mod vector_stores;
 /// Videos (Sora) models for AI video generation

@@ -1,6 +1,7 @@
 # Test Data
 
-This directory contains sample JSONL files for the optional YARA-X Batch API case study.
+This directory contains sample JSONL files for the optional YARA-X Batch API case study, and
+`wire_shapes.json` for the wire format tests.
 
 ## Files
 
@@ -14,6 +15,10 @@ A comprehensive batch request file containing 10 questions about yara-x:
 
 ### `simple_batch.jsonl`
 A minimal batch request file with 3 simple questions, useful for testing and demonstration.
+
+### `wire_shapes.json`
+Samples of request and response objects, derived from OpenAI's OpenAPI description 2.3.0 and
+read by `tests/wire_shapes_test.rs`. The values are made up.
 
 ## Usage
 

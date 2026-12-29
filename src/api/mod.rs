@@ -6,6 +6,8 @@ pub mod shared_utilities;
 /// Endpoint helpers of the newer API clients
 mod rest;
 
+/// Agents API client (public beta)
+pub mod agents;
 /// Assistants API client (closed by OpenAI on 2026-08-26)
 pub mod assistants;
 /// Audio API for text-to-speech, transcription, and translation
@@ -16,6 +18,8 @@ pub mod base;
 pub mod batch;
 /// Stored chat completions: list, read, update and delete
 pub mod chat_completions;
+/// ChatKit API client (beta)
+pub mod chatkit;
 /// Common API client trait and implementations
 pub mod client;
 /// Completions API client (legacy)
@@ -62,6 +66,8 @@ pub mod streaming;
 mod streaming_helpers;
 /// Threads API client (closed by OpenAI on 2026-08-26)
 pub mod threads;
+/// Vaults API client (public beta)
+pub mod vaults;
 /// Vector stores API for RAG and knowledge management
 pub mod vector_stores;
 
@@ -120,7 +126,9 @@ pub use vector_stores::*;
 // New API clients
 pub use admin::AdminApi;
 pub use content_provenance::ContentProvenanceApi;
+pub use agents::AgentsApi;
 pub use chat_completions::StoredChatCompletionsApi;
+pub use chatkit::ChatKitApi;
 pub use completions::CompletionsApi;
 pub use conversations::ConversationsApi;
 pub use decisions::DecisionsApi;
@@ -128,5 +136,6 @@ pub use decisions::DecisionsApi;
 pub use evals::EvalsApi;
 pub use skills::SkillsApi;
 pub use uploads::UploadsApi;
+pub use vaults::VaultsApi;
 #[allow(deprecated)]
 pub use videos::VideosApi;
