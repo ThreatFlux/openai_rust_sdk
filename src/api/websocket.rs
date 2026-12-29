@@ -486,10 +486,7 @@ fn upgrade_client(http: &HttpClient) -> Result<reqwest::Client> {
 
 /// Headers that ask for an upgrade to the WebSocket protocol
 fn handshake_headers(http: &HttpClient, extra: &HeaderMap, key: &str) -> Result<HeaderMap> {
-    let mut headers = http.build_auth_headers()?;
-    for (name, value) in extra {
-        headers.insert(name, value.clone());
-    }
+    let mut headers = http.headers_with(extra)?;
     headers.insert(CONNECTION, HeaderValue::from_static("Upgrade"));
     headers.insert(UPGRADE, HeaderValue::from_static("websocket"));
     headers.insert(SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13"));

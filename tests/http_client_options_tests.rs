@@ -232,12 +232,17 @@ async fn a_retry_changes_the_bearer_token_and_no_other_header() {
 }
 
 #[tokio::test]
-async fn a_retry_keeps_a_token_that_the_request_set() {
+async fn a_request_with_its_own_token_never_asks_the_provider() {
     let server = MockServer::start().await;
     flaky(&server, ResponseTemplate::new(429), 1).await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
     let http = builder(&server)
         .retry(fast_retries(1))
-        .token_provider(|| Ok("provider".to_string()))
+        .token_provider(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Err(OpenAIError::authentication("no token"))
+        })
         .build()
         .unwrap();
     http.request(Method::POST, "/v1/thing")
@@ -249,6 +254,7 @@ async fn a_retry_keeps_a_token_that_the_request_set() {
         sent_headers(&server, ["authorization"]).await,
         [["Bearer own"], ["Bearer own"]]
     );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -321,12 +327,9 @@ async fn accepts_an_empty_reply() {
 #[test]
 fn rejects_bad_settings_without_sending_anything() {
     assert!(HttpClient::builder(" ").build().is_err());
-    assert!(
-        HttpClient::builder("k")
-            .header("bad name", "v")
-            .build()
-            .is_err()
-    );
+    for name in ["bad name", "authorization"] {
+        assert!(HttpClient::builder("k").header(name, "v").build().is_err());
+    }
     assert!(
         HttpClient::builder("k")
             .organization("a\nb")

@@ -88,8 +88,19 @@ impl HttpClient {
 
     /// Build headers without Content-Type (for multipart requests)
     pub fn build_auth_headers(&self) -> Result<HeaderMap> {
+        self.headers_with(&HeaderMap::new())
+    }
+
+    /// The client's headers, with those of one request in their place.
+    ///
+    /// A request with an `Authorization` header of its own doesn't need the client's
+    /// credentials, so the token provider isn't asked for them.
+    pub(crate) fn headers_with(&self, own: &HeaderMap) -> Result<HeaderMap> {
         let mut headers = self.options.headers.clone();
-        headers.insert(AUTHORIZATION, self.build_auth_header()?);
+        if !own.contains_key(AUTHORIZATION) {
+            headers.insert(AUTHORIZATION, self.build_auth_header()?);
+        }
+        headers.extend(own.clone());
         Ok(headers)
     }
 

@@ -10,6 +10,8 @@ use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
 use openai_rust_sdk::api::websocket::{WebSocketClose, WebSocketConnection};
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde_json::json;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -207,29 +209,39 @@ async fn a_refused_handshake_returns_the_apis_message() {
 }
 
 #[tokio::test]
-async fn a_retried_handshake_keeps_an_authorization_header_of_its_own() {
+async fn a_handshake_with_its_own_token_never_asks_the_provider() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(429).insert_header("retry-after-ms", "1"))
         .mount(&server)
         .await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
     let http = HttpClient::builder("test-key")
         .base_url(server.uri())
-        .token_provider(|| Ok("provider".to_string()))
+        .token_provider(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Err(OpenAIError::authentication("no token"))
+        })
         .retry(RetryPolicy::with_max_retries(1))
         .build()
         .unwrap();
     let own = HeaderMap::from_iter([(AUTHORIZATION, HeaderValue::from_static("Bearer own"))]);
-    for (headers, expected) in [(own, "Bearer own"), (HeaderMap::new(), "Bearer provider")] {
-        let refused = WebSocketConnection::connect(&http, "/v1/realtime", &[], headers).await;
-        assert!(refused.is_err());
-        let requests = server.received_requests().await.unwrap();
-        let sent: Vec<_> = requests[requests.len() - 2..]
-            .iter()
-            .map(|request| request.headers["authorization"].to_str().unwrap())
-            .collect();
-        assert_eq!(sent, [expected; 2]);
-    }
+    let refused = WebSocketConnection::connect(&http, "/v1/realtime", &[], own).await;
+    assert!(refused.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let requests = server.received_requests().await.unwrap();
+    let sent: Vec<_> = requests
+        .iter()
+        .map(|request| request.headers["authorization"].to_str().unwrap())
+        .collect();
+    assert_eq!(sent, ["Bearer own"; 2]);
+
+    // Without one the provider's error comes back, and nothing is sent.
+    let refused = WebSocketConnection::connect(&http, "/v1/realtime", &[], HeaderMap::new()).await;
+    assert!(refused.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
 }
 
 #[tokio::test]

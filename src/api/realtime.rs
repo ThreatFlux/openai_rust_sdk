@@ -289,9 +289,7 @@ impl RealtimeApi {
 
     /// Headers of the client, plus those of this API
     fn request_headers(&self) -> Result<HeaderMap> {
-        let mut headers = self.http_client.build_auth_headers()?;
-        headers.extend(self.headers.clone());
-        Ok(headers)
+        self.http_client.headers_with(&self.headers)
     }
 
     /// Open a WebSocket with one query parameter

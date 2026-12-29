@@ -115,10 +115,7 @@ impl ApiRequest<'_> {
     /// Turn the parts into a `reqwest` request
     fn build(self) -> Result<reqwest::RequestBuilder> {
         let url = self.client.build_url(&self.path, &self.query);
-        let mut headers = self.client.build_auth_headers()?;
-        for (name, value) in &self.headers {
-            headers.insert(name, value.clone());
-        }
+        let headers = self.client.headers_with(&self.headers)?;
         let request = self
             .client
             .client()

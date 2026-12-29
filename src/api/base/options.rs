@@ -210,7 +210,10 @@ impl HttpClientBuilder {
         self.header("OpenAI-Project", project)
     }
 
-    /// Add a header to every request
+    /// Add a header to every request.
+    ///
+    /// [`build`](Self::build) refuses `Authorization`, which comes from the API key or the
+    /// [`token_provider`](Self::token_provider).
     #[must_use]
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.push((name.into(), value.into()));
@@ -258,7 +261,7 @@ impl HttpClientBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if the API key is empty or a header is malformed.
+    /// Returns an error if the API key is empty, or a header is malformed or `Authorization`.
     pub fn build(mut self) -> Result<HttpClient> {
         let config = ClientConfig::new_with_base_url(self.api_key, self.base_url)?;
         for (name, value) in self.headers {
@@ -266,6 +269,11 @@ impl HttpClientBuilder {
                 .map_err(crate::invalid_request_err!("Invalid header name: {}"))?;
             let value = HeaderValue::from_str(&value)
                 .map_err(crate::invalid_request_err!("Invalid header value: {}"))?;
+            if header == AUTHORIZATION {
+                return Err(OpenAIError::invalid_request(
+                    "The Authorization header comes from the API key or the token provider",
+                ));
+            }
             self.options.headers.insert(header, value);
         }
         self.options.custom_transport = self.client.is_some();
