@@ -162,7 +162,8 @@ asks, up to a limit, and otherwise backs off with jitter.
 
 A request that timed out may still have reached OpenAI, so a retry can repeat its
 effect or its cost. `ApiRequest::without_retries` switches retries off for one
-request. The SDK does so when it places a phone call.
+request. The SDK does so when it starts a Realtime call or a Live session over HTTP,
+and when it places or transfers a phone call.
 
 OpenAI's [rate-limit guidance](https://developers.openai.com/api/docs/guides/rate-limits)
 should drive the policy. `HttpClient::request` returns an `ApiResponse` with the

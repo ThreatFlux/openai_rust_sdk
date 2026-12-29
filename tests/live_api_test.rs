@@ -503,11 +503,11 @@ async fn forks_and_running_sessions_have_their_own_sockets() {
 }
 
 #[tokio::test]
-async fn a_phone_call_is_never_placed_twice() {
+async fn sessions_and_transfers_are_never_repeated() {
     use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
     let server = MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method(POST).path("/v1/live/sessions");
+        when.method(POST);
         then.status(503);
     });
     let http = HttpClient::builder("test-key")
@@ -515,7 +515,8 @@ async fn a_phone_call_is_never_placed_twice() {
         .retry(RetryPolicy::with_max_retries(3))
         .build()
         .unwrap();
-    let error = LiveApi::from_http_client(http)
+    let api = LiveApi::from_http_client(http);
+    let error = api
         .create_session(
             &LiveSessionConfig::new("gpt-live-1.2"),
             &LiveTransport::webrtc("v=0"),
@@ -524,4 +525,9 @@ async fn a_phone_call_is_never_placed_twice() {
         .unwrap_err();
     assert!(matches!(error, OpenAIError::ApiError { status: 503, .. }));
     mock.assert_calls(1);
+    let overrides = LiveForkConfig::new();
+    assert!(api.fork_session("live_1", &overrides, "v=0").await.is_err());
+    mock.assert_calls(2);
+    assert!(api.refer_session("live_1", "tel:+1").await.is_err());
+    mock.assert_calls(3);
 }

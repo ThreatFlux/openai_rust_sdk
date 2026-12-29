@@ -102,7 +102,8 @@ impl LiveApi {
     /// Continue a stored session as a new WebRTC session.
     ///
     /// The stored session was created with `store` and has ended. What `overrides`
-    /// leaves out is taken from it.
+    /// leaves out is taken from it. The request is sent once, like
+    /// [`create_session`](Self::create_session).
     pub async fn fork_session(
         &self,
         session_id: &str,
@@ -113,9 +114,9 @@ impl LiveApi {
             "session": overrides,
             "transport": {"type": "webrtc", "sdp": sdp_offer},
         });
-        self.rest
-            .post(&["live", "sessions", session_id, "fork"], &body)
-            .await
+        let path = ["live", "sessions", session_id, "fork"];
+        let request = self.rest.request(Method::POST, &path)?;
+        Ok(request.json(&body)?.without_retries().send().await?.data)
     }
 
     /// Accept an incoming phone call that a webhook announced
@@ -136,7 +137,9 @@ impl LiveApi {
         self.control(session_id, "reject", Some(body)).await
     }
 
-    /// Transfer a phone call to another address, such as `tel:+14155550123`
+    /// Transfer a phone call to another address, such as `tel:+14155550123`.
+    ///
+    /// The request is sent once, because a retry after a timeout could call the target twice.
     pub async fn refer_session(&self, session_id: &str, target_uri: &str) -> Result<()> {
         let body = json!({"target_uri": target_uri});
         self.control(session_id, "refer", Some(body)).await
@@ -155,12 +158,15 @@ impl LiveApi {
         Ok(response.bytes().await?.to_vec())
     }
 
-    /// Send a control request, whose reply has no content
+    /// Send a control request, whose reply has no content. A transfer is never retried.
     async fn control(&self, session_id: &str, action: &str, body: Option<Value>) -> Result<()> {
         let path = ["live", "sessions", session_id, action];
         let mut request = self.rest.request(Method::POST, &path)?;
         if let Some(body) = body {
             request = request.json(&body)?;
+        }
+        if action == "refer" {
+            request = request.without_retries();
         }
         request.send_raw().await.map(drop)
     }

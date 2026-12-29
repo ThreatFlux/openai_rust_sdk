@@ -292,6 +292,14 @@ impl HttpClient {
         self.send_with(request, false, true).await
     }
 
+    /// Send a request once, whatever the retry policy is, because repeating it does harm
+    pub(crate) async fn send_once(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        self.send_with(request, false, false).await
+    }
+
     /// Whether requests go through a `reqwest::Client` that the caller supplied
     pub(crate) const fn has_custom_transport(&self) -> bool {
         self.options().custom_transport

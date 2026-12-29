@@ -173,6 +173,9 @@ impl RealtimeApi {
     ///
     /// Pass the session's configuration when the client uses an API key. When it uses a
     /// client secret, pass `None`, since the secret already holds the configuration.
+    ///
+    /// The request is sent once, whatever the client's retry policy is, because a retry
+    /// after a timeout could start a second call.
     pub async fn create_call(
         &self,
         sdp_offer: &str,
@@ -194,7 +197,7 @@ impl RealtimeApi {
                 .header(CONTENT_TYPE, "application/sdp")
                 .body(sdp_offer.to_string())
         };
-        let response = self.http_client.send(request).await?;
+        let response = self.http_client.send_once(request).await?;
         let status = response.status();
         if !status.is_success() {
             return self
@@ -226,7 +229,9 @@ impl RealtimeApi {
         self.control_call(call_id, "reject", Some(&body)).await
     }
 
-    /// Transfer a SIP call, for example to `tel:+14155550123` or `sip:agent@example.com`
+    /// Transfer a SIP call, for example to `tel:+14155550123` or `sip:agent@example.com`.
+    ///
+    /// The request is sent once, because a retry after a timeout could call the target twice.
     pub async fn refer_call(&self, call_id: &str, target_uri: &str) -> Result<()> {
         self.control_call(call_id, "refer", Some(&json!({ "target_uri": target_uri })))
             .await
@@ -237,7 +242,7 @@ impl RealtimeApi {
         self.control_call(call_id, "hangup", None).await
     }
 
-    /// Send one of the actions on a call, whose replies are empty
+    /// Send one of the actions on a call, whose replies are empty. A transfer is never retried.
     async fn control_call(&self, call_id: &str, action: &str, body: Option<&Value>) -> Result<()> {
         let request = self
             .http_client
@@ -251,7 +256,11 @@ impl RealtimeApi {
             Some(body) => request.json(body),
             None => request,
         };
-        let response = self.http_client.send(request).await?;
+        let response = if action == "refer" {
+            self.http_client.send_once(request).await?
+        } else {
+            self.http_client.send(request).await?
+        };
         let status = response.status();
         if status.is_success() {
             Ok(())

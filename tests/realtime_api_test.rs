@@ -387,3 +387,32 @@ async fn a_translation_session_is_drained_before_it_closes() {
         json!({"type": "session.input_audio_buffer.append", "audio": "AAA="})
     );
 }
+
+#[tokio::test]
+async fn calls_are_never_placed_or_transferred_twice() {
+    use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(500)
+                .insert_header("retry-after-ms", "1")
+                .set_body_json(json!({"error": {"message": "try again"}})),
+        )
+        .mount(&server)
+        .await;
+    let http = HttpClient::builder("test-key")
+        .base_url(server.uri())
+        .retry(RetryPolicy::with_max_retries(1))
+        .build()
+        .unwrap();
+    let api = RealtimeApi::from_http_client(http);
+    let config = RealtimeSessionConfig::new().with_model("gpt-realtime-2.1");
+    assert!(api.create_call("offer", None).await.is_err());
+    assert!(api.create_call("offer", Some(&config)).await.is_err());
+    assert!(api.refer_call("rtc_1", "tel:+14155550123").await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
+    // Hanging up twice does no harm.
+    assert!(api.hang_up_call("rtc_1").await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 5);
+}
