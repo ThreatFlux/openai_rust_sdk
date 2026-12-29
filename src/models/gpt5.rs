@@ -32,17 +32,17 @@ pub mod models {
     /// Model snapshots with dates
     pub const GPT_5_2025_08_07: &str = "gpt-5-2025-08-07";
     /// GPT-5 snapshot from 2025-01-01 (deprecated; retained for compatibility).
-    #[deprecated(note = "use GPT_5_2025_08_07")]
+    #[deprecated(since = "1.6.0", note = "use GPT_5_2025_08_07")]
     pub const GPT_5_2025_01_01: &str = "gpt-5-2025-01-01";
     /// GPT-5 Mini snapshot from 2025-08-07.
     pub const GPT_5_MINI_2025_08_07: &str = "gpt-5-mini-2025-08-07";
     /// GPT-5 Mini snapshot from 2025-01-01 (deprecated; retained for compatibility).
-    #[deprecated(note = "use GPT_5_MINI_2025_08_07")]
+    #[deprecated(since = "1.6.0", note = "use GPT_5_MINI_2025_08_07")]
     pub const GPT_5_MINI_2025_01_01: &str = "gpt-5-mini-2025-01-01";
     /// GPT-5 Nano snapshot from 2025-08-07.
     pub const GPT_5_NANO_2025_08_07: &str = "gpt-5-nano-2025-08-07";
     /// GPT-5 Nano snapshot from 2025-01-01 (deprecated; retained for compatibility).
-    #[deprecated(note = "use GPT_5_NANO_2025_08_07")]
+    #[deprecated(since = "1.6.0", note = "use GPT_5_NANO_2025_08_07")]
     pub const GPT_5_NANO_2025_01_01: &str = "gpt-5-nano-2025-01-01";
 
     /// GPT-4.1 models
