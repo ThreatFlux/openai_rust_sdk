@@ -46,6 +46,8 @@ pub mod functions;
 pub mod gpt5;
 /// Images models for image generation and editing
 pub mod images;
+/// Live models: voice sessions, phone calls and their events
+pub mod live;
 /// Models API for listing and retrieving model information
 #[allow(clippy::module_inception)]
 pub mod models;

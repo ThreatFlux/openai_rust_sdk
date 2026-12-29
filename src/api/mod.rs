@@ -46,6 +46,8 @@ pub mod gpt5;
 pub mod images;
 /// Checks shared by clients that send legacy requests to the Responses API
 pub(crate) mod legacy_responses;
+/// Live API for GPT-Live voice sessions and phone calls
+pub mod live;
 /// Models API for listing and retrieving model information
 pub mod models;
 /// Moderations API for content policy classification
@@ -147,6 +149,7 @@ pub use conversations::ConversationsApi;
 pub use decisions::DecisionsApi;
 #[allow(deprecated)]
 pub use evals::EvalsApi;
+pub use live::LiveApi;
 pub use skills::SkillsApi;
 pub use uploads::UploadsApi;
 pub use vaults::VaultsApi;

@@ -156,7 +156,7 @@ pub use api::streaming::StreamingApi;
 #[allow(deprecated)] // Closed APIs stay exported until they are removed.
 pub use api::{
     AdminApi, AgentsApi, AssistantsApi, ChatKitApi, CompletionsApi, ConversationsApi,
-    CustomToolsApi, DecisionsApi, EvalsApi, FineTuningApi, FunctionsApi, RealtimeApi,
+    CustomToolsApi, DecisionsApi, EvalsApi, FineTuningApi, FunctionsApi, LiveApi, RealtimeApi,
     RealtimeAudioApi, RealtimeSpeech, ResponsesApi, ResponsesWebSocketApi, RunsApi, SkillsApi,
     StoredChatCompletionsApi, ThreadsApi, UploadsApi, VaultsApi, VectorStoresApi, VideosApi,
 };
