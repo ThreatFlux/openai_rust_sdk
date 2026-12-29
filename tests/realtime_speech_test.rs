@@ -236,3 +236,13 @@ fn wav_header() {
     assert_eq!(field(40), 4);
     assert_eq!(wav[44..], [1, 2, 3, 4]);
 }
+
+#[tokio::test]
+async fn a_server_that_never_answers_the_handshake_runs_into_the_idle_timeout() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let speech = speech(&format!("http://{}", listener.local_addr().unwrap()));
+    let request = RealtimeSpeechRequest::new("Hello").with_idle_timeout(Duration::from_millis(200));
+    let result = tokio::time::timeout(Duration::from_secs(5), speech.synthesize(&request)).await;
+    let error = result.expect("synthesize() hangs").unwrap_err();
+    assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
+}

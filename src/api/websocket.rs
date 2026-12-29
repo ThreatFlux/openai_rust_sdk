@@ -29,6 +29,7 @@ use serde_json::Value;
 use std::fmt;
 use std::marker::PhantomData;
 use std::time::Duration;
+use tokio::time::Instant;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
@@ -37,7 +38,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 /// Largest message that is accepted from the server
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
-/// How long [`WebSocketConnection::close`] waits for the server to confirm
+/// How long a peer that stopped answering can delay the end of a connection
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Why the server closed a connection
@@ -102,10 +103,14 @@ impl WebSocketSender {
     /// Returns an error if the close message can't be written. Closing a closed
     /// connection is not an error.
     pub async fn close(&mut self) -> Result<()> {
-        match self.sink.send(Message::Close(None)).await {
-            Ok(()) => Ok(()),
-            Err(error) if is_closed(&error) => Ok(()),
-            Err(error) => Err(failure("Failed to close the WebSocket", &error)),
+        let close = self.sink.send(Message::Close(None));
+        match tokio::time::timeout(CLOSE_TIMEOUT, close).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) if is_closed(&error) => Ok(()),
+            Ok(Err(error)) => Err(failure("Failed to close the WebSocket", &error)),
+            Err(_) => Err(OpenAIError::Timeout(format!(
+                "the server took no WebSocket close message within {CLOSE_TIMEOUT:?}"
+            ))),
         }
     }
 }
@@ -117,6 +122,8 @@ pub struct WebSocketReceiver {
     stream: SplitStream<WebSocketStream<Upgraded>>,
     /// Reason for the closure, once known
     closed: Option<WebSocketClose>,
+    /// When to stop waiting for the server to end the TCP connection it has closed
+    deadline: Option<Instant>,
     /// Whether nothing more can arrive
     ended: bool,
 }
@@ -130,14 +137,25 @@ impl WebSocketReceiver {
     /// an error, after which reading can go on.
     pub async fn next(&mut self) -> Option<Result<Value>> {
         while !self.ended {
-            match self.stream.next().await {
+            // Reading on after the close message confirms it. The server ends the TCP
+            // connection then, but one that doesn't must not keep the caller waiting.
+            let message = match self.deadline {
+                Some(deadline) => tokio::time::timeout_at(deadline, self.stream.next())
+                    .await
+                    .unwrap_or(None),
+                None => self.stream.next().await,
+            };
+            match message {
                 Some(Ok(Message::Text(text))) => {
                     return Some(serde_json::from_str(&text).map_err(Into::into));
                 }
                 Some(Ok(Message::Binary(data))) => {
                     return Some(serde_json::from_slice(&data).map_err(Into::into));
                 }
-                Some(Ok(Message::Close(frame))) => self.closed = Some(frame.into()),
+                Some(Ok(Message::Close(frame))) => {
+                    self.closed = Some(frame.into());
+                    self.deadline = Some(Instant::now() + CLOSE_TIMEOUT);
+                }
                 Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_))) => {}
                 Some(Err(error)) if is_closed(&error) => self.ended = true,
                 Some(Err(error)) => {
@@ -256,6 +274,7 @@ impl WebSocketConnection {
             receiver: WebSocketReceiver {
                 stream,
                 closed: None,
+                deadline: None,
                 ended: false,
             },
             headers,

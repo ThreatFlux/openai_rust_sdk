@@ -297,3 +297,38 @@ async fn a_client_that_speaks_http2_gets_a_helpful_error() {
         .unwrap_err();
     assert!(error.to_string().contains("http1_only()"), "{error}");
 }
+
+#[tokio::test]
+async fn a_server_that_keeps_the_closed_connection_open_does_not_block_the_reader() {
+    let (url, _server) = ws::serve(|mut peer| async move {
+        peer.socket.send(Message::Close(None)).await.unwrap();
+        // Neither reads the confirmation nor ends the TCP connection.
+        std::future::pending::<()>().await;
+        drop(peer);
+    })
+    .await;
+    let mut socket = connect(&url).await;
+    let end = tokio::time::timeout(Duration::from_secs(10), socket.next());
+    assert!(end.await.expect("next() hangs").is_none());
+    assert_eq!(socket.close_reason().unwrap().code, 1005);
+}
+
+#[tokio::test]
+async fn closing_does_not_wait_for_a_server_that_stopped_reading() {
+    let (url, _server) = ws::serve(|peer| async move {
+        std::future::pending::<()>().await;
+        drop(peer);
+    })
+    .await;
+    let mut socket = connect(&url).await;
+    // Fill the buffers of the connection until a message gets stuck.
+    let message = json!("x".repeat(1024 * 1024));
+    while let Ok(sent) =
+        tokio::time::timeout(Duration::from_millis(200), socket.send(&message)).await
+    {
+        sent.unwrap();
+    }
+    let closed = tokio::time::timeout(Duration::from_secs(15), socket.close());
+    let error = closed.await.expect("close() hangs").unwrap_err();
+    assert!(matches!(error, OpenAIError::Timeout(_)), "{error}");
+}

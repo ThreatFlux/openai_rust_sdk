@@ -252,22 +252,19 @@ impl RealtimeSpeech {
     ///
     /// # Errors
     ///
-    /// Returns an error if the request is invalid or the session can't be opened.
+    /// Returns an error if the request is invalid or the session can't be opened within the
+    /// request's idle timeout.
     pub async fn stream(
         &self,
         request: &RealtimeSpeechRequest,
     ) -> Result<EventStream<RealtimeSpeechEvent>> {
         request.validate()?;
-        let mut session = self.realtime.connect(&request.model).await?;
-        let script = RealtimeItem::user_text(&request.text);
-        for event in [
-            RealtimeClientEvent::update_session(request.session()),
-            RealtimeClientEvent::create_item(script),
-            RealtimeClientEvent::create_response(),
-        ] {
-            session.send(&event).await?;
-        }
         let idle_timeout = request.idle_timeout;
+        let mut session = tokio::time::timeout(idle_timeout, self.open(request))
+            .await
+            .map_err(|_| {
+                OpenAIError::Timeout(format!("no Realtime session within {idle_timeout:?}"))
+            })??;
         Ok(Box::pin(async_stream::try_stream! {
             let mut any_audio = false;
             loop {
@@ -294,6 +291,20 @@ impl RealtimeSpeech {
                 }
             }
         }))
+    }
+
+    /// Open a session and ask it to read the text
+    async fn open(&self, request: &RealtimeSpeechRequest) -> Result<RealtimeConnection> {
+        let mut session = self.realtime.connect(&request.model).await?;
+        let script = RealtimeItem::user_text(&request.text);
+        for event in [
+            RealtimeClientEvent::update_session(request.session()),
+            RealtimeClientEvent::create_item(script),
+            RealtimeClientEvent::create_response(),
+        ] {
+            session.send(&event).await?;
+        }
+        Ok(session)
     }
 }
 
