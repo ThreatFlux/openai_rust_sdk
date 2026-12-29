@@ -200,7 +200,11 @@ impl FormBuilder {
         }
     }
 
-    /// Build form for audio transcription with all fields
+    /// Build a transcription form with the options that `whisper-1` takes
+    #[deprecated(
+        since = "4.0.0",
+        note = "lacks the current options; use AudioApi::create_transcription"
+    )]
     pub fn build_transcription_form(
         file_data: Vec<u8>,
         filename: String,
@@ -271,14 +275,7 @@ impl MultipartRequestExecutor {
 
         let status = response.status();
         if !status.is_success() {
-            let error_text = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unknown error".to_string());
-            return Err(OpenAIError::ApiError {
-                status: status.as_u16(),
-                message: error_text,
-            });
+            return http_client.handle_error_response(response, status).await;
         }
 
         Ok(response)

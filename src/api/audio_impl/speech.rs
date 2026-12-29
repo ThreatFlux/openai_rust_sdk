@@ -12,6 +12,8 @@ use super::types::{
     Bytes, Path, Result, StreamExt, Voice,
 };
 use crate::api::audio::AudioApi;
+use crate::api::event_stream::{EventStream, decode_events};
+use crate::models::audio::{SpeechStreamEvent, SpeechStreamFormat};
 
 impl AudioApi {
     /// Create speech from text using text-to-speech
@@ -53,6 +55,25 @@ impl AudioApi {
             .map(|chunk| chunk.map_err(crate::request_err!(to_string)));
 
         Ok(stream)
+    }
+
+    /// Create speech as typed events, with `stream_format` set to `sse`.
+    ///
+    /// `tts-1` and `tts-1-hd` don't support this format.
+    #[deprecated(
+        since = "4.0.0",
+        note = "every /v1/audio/speech model shuts down on 2027-01-06; use the Realtime API"
+    )]
+    pub async fn create_speech_events(
+        &self,
+        request: &AudioSpeechRequest,
+    ) -> Result<EventStream<SpeechStreamEvent>> {
+        let request = request.clone().with_stream_format(SpeechStreamFormat::Sse);
+        let response = self
+            .http_client()
+            .post_stream("/v1/audio/speech", &request)
+            .await?;
+        decode_events(response)
     }
 
     /// Generate speech with simple parameters

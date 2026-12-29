@@ -27,17 +27,10 @@ impl AudioApi {
         ]
     }
 
-    /// Get available voices
+    /// Get the built-in voices
     #[must_use]
     pub fn available_voices() -> Vec<Voice> {
-        vec![
-            Voice::Alloy,
-            Voice::Echo,
-            Voice::Fable,
-            Voice::Onyx,
-            Voice::Nova,
-            Voice::Shimmer,
-        ]
+        Voice::BUILT_IN.to_vec()
     }
 
     /// Validate audio file format
@@ -69,8 +62,13 @@ impl AudioUtils {
         (file_size_bytes as f64 * 8.0) / bits_per_second
     }
 
-    /// Calculate estimated cost for text-to-speech
-    /// Based on `OpenAI` pricing (as of 2024)
+    /// Per-character list prices of `tts-1` and `tts-1-hd`, as this crate recorded them in 2024.
+    ///
+    /// Returns NaN for every other model.
+    #[deprecated(
+        since = "4.0.0",
+        note = "holds 2024 prices of models that shut down on 2027-01-06; see OpenAI's pricing page"
+    )]
     #[must_use]
     pub fn estimate_tts_cost(text: &str, model: &str) -> f64 {
         #[allow(clippy::cast_precision_loss)]
@@ -78,12 +76,19 @@ impl AudioUtils {
 
         match model {
             "tts-1-hd" => chars * 0.00003, // $0.030 per 1K characters
-            _ => chars * 0.000_015,        // tts-1 and default pricing
+            "tts-1" => chars * 0.000_015,  // $0.015 per 1K characters
+            _ => f64::NAN,
         }
     }
 
-    /// Calculate estimated cost for transcription/translation
-    /// Based on `OpenAI` pricing (as of 2024)
+    /// Per-minute list price of `whisper-1`, as this crate recorded it in 2024.
+    ///
+    /// Transcripts report what they are billed for in
+    /// [`usage`](crate::models::audio::AudioTranscriptionResponse::usage).
+    #[deprecated(
+        since = "4.0.0",
+        note = "holds the 2024 price of a model that shuts down on 2027-02-26; use the transcript's usage with current prices"
+    )]
     #[must_use]
     pub fn estimate_whisper_cost(duration_seconds: f64) -> f64 {
         let minutes = duration_seconds / 60.0;
@@ -127,7 +132,7 @@ mod tests {
     #[test]
     fn test_available_voices() {
         let voices = AudioApi::available_voices();
-        assert_eq!(voices.len(), 6);
+        assert_eq!(voices.len(), 13);
         assert!(voices.contains(&Voice::Alloy));
         assert!(voices.contains(&Voice::Nova));
     }
@@ -142,6 +147,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn test_cost_estimation() {
         let tts_cost = AudioUtils::estimate_tts_cost("Hello world", "tts-1");
         assert!(tts_cost > 0.0);
@@ -151,6 +157,8 @@ mod tests {
 
         let whisper_cost = AudioUtils::estimate_whisper_cost(60.0); // 1 minute
         assert!(whisper_cost > 0.0);
+
+        assert!(AudioUtils::estimate_tts_cost("Hello world", "gpt-4o-mini-tts").is_nan());
     }
 
     #[test]

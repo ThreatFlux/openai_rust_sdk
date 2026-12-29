@@ -91,7 +91,8 @@ pub use audio::types as audio_types;
 pub use audio::{
     AudioFormat, AudioModels, AudioSpeechRequest, AudioSpeechResponse, AudioTranscriptionRequest,
     AudioTranscriptionResponse, AudioTranslationRequest, AudioTranslationResponse,
-    TimestampGranularity, TranscriptionFormat, Voice,
+    DiarizedTranscription, TimestampGranularity, TranscriptionFormat, TranscriptionStreamEvent,
+    TranscriptionUsage, Voice,
 };
 
 // Containers API

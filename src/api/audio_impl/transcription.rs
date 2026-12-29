@@ -4,64 +4,110 @@
 
 use super::types::{
     ApiClientConstructors, AudioModels, AudioResponseHandler, AudioTranscriptionRequest,
-    AudioTranscriptionResponse, FormBuilder, MultipartRequestExecutor, Path, RequestValidator,
+    AudioTranscriptionResponse, MultipartRequestExecutor, OpenAIError, Path, RequestValidator,
     Result,
 };
 use crate::api::audio::AudioApi;
+use crate::api::event_stream::{EventStream, decode_events};
+use crate::api::multipart::{FilePart, add_json_fields, post_form};
+use crate::models::audio::{DiarizedTranscription, TranscriptionFormat, TranscriptionStreamEvent};
+use reqwest::multipart::Form;
+use serde_json::{Value, json};
+
+/// Path of transcriptions
+const TRANSCRIPTIONS: &str = "/v1/audio/transcriptions";
+
+/// Build the form of a transcription
+fn transcription_form(
+    request: &AudioTranscriptionRequest,
+    file_data: Vec<u8>,
+    format: Option<&TranscriptionFormat>,
+    stream: bool,
+) -> Result<Form> {
+    RequestValidator::validate_required_string(&request.model, "model")?;
+    RequestValidator::validate_temperature(request.temperature)?;
+    request.validate().map_err(OpenAIError::invalid_request)?;
+
+    let mut fields = serde_json::to_value(request)?;
+    if let Some(format) = format {
+        fields["response_format"] = serde_json::to_value(format)?;
+    }
+    if let Some(temperature) = request.temperature {
+        // As text, since widening the f32 to JSON's f64 changes its digits.
+        fields["temperature"] = temperature.to_string().into();
+    }
+    // `gpt-transcribe` takes a list of candidate languages and rejects `language`.
+    if request.model.starts_with(AudioModels::GPT_TRANSCRIBE)
+        && let Some(language) = &request.language
+    {
+        fields["language"] = Value::Null;
+        fields["languages"] = json!([language]);
+    }
+    if stream {
+        fields["stream"] = json!(true);
+    }
+    let form = add_json_fields(Form::new(), &fields);
+    FilePart::new(request.file.clone(), file_data).add_to(form, "file")
+}
 
 impl AudioApi {
-    /// Transcribe audio to text
+    /// Transcribe audio to text.
+    ///
+    /// For the `diarized_json` format, call
+    /// [`create_diarized_transcription`](Self::create_diarized_transcription).
     pub async fn create_transcription(
         &self,
         request: &AudioTranscriptionRequest,
         file_data: Vec<u8>,
     ) -> Result<AudioTranscriptionResponse> {
-        // Validate inputs
-        RequestValidator::validate_file_not_empty(&file_data)?;
-        RequestValidator::validate_required_string(&request.model, "model")?;
-        RequestValidator::validate_temperature(request.temperature)?;
-
-        // `gpt-transcribe` takes a list of candidate languages and rejects `language`.
-        let (language, languages) = if request.model.starts_with(AudioModels::GPT_TRANSCRIBE) {
-            (None, request.language.as_ref())
-        } else {
-            (request.language.as_ref(), None)
-        };
-
-        // Build form using shared utilities
-        let mut form = FormBuilder::build_transcription_form(
-            file_data,
-            request.file.clone(),
-            request.model.clone(),
-            language,
-            request.prompt.as_ref(),
-            request.response_format.as_ref(),
-            request.temperature,
-            request.timestamp_granularities.as_ref(),
-        )?;
-        if let Some(language) = languages {
-            form = form.text("languages[]", language.clone());
+        if request.response_format == Some(TranscriptionFormat::DiarizedJson) {
+            return Err(OpenAIError::invalid_request(
+                "diarized_json needs create_diarized_transcription",
+            ));
         }
-
-        // Send request using shared utilities
+        let form = transcription_form(request, file_data, None, false)?;
         let response = MultipartRequestExecutor::send_multipart_request(
             self.http_client(),
-            "/v1/audio/transcriptions",
+            TRANSCRIPTIONS,
             form,
         )
         .await?;
 
-        // Handle response using shared utilities
         AudioResponseHandler::handle_flexible_response(response, |text| {
             AudioTranscriptionResponse {
                 text,
-                language: None,
-                duration: None,
-                words: None,
-                segments: None,
+                ..AudioTranscriptionResponse::default()
             }
         })
         .await
+    }
+
+    /// Transcribe audio with speaker labels.
+    ///
+    /// Needs a diarization model. Audio over 30 seconds also needs a chunking
+    /// strategy. The request's own format is ignored.
+    pub async fn create_diarized_transcription(
+        &self,
+        request: &AudioTranscriptionRequest,
+        file_data: Vec<u8>,
+    ) -> Result<DiarizedTranscription> {
+        let format = Some(&TranscriptionFormat::DiarizedJson);
+        let form = transcription_form(request, file_data, format, false)?;
+        self.http_client()
+            .post_multipart(TRANSCRIPTIONS, form)
+            .await
+    }
+
+    /// Transcribe audio, receiving the text as it is recognized.
+    ///
+    /// `whisper-1` doesn't stream; its plain reply is reported as an error.
+    pub async fn stream_transcription(
+        &self,
+        request: &AudioTranscriptionRequest,
+        file_data: Vec<u8>,
+    ) -> Result<EventStream<TranscriptionStreamEvent>> {
+        let form = transcription_form(request, file_data, None, true)?;
+        decode_events(post_form(self.http_client(), TRANSCRIPTIONS, form).await?)
     }
 
     /// Transcribe audio from file path
@@ -105,7 +151,7 @@ mod tests {
 
     use super::*;
     #[cfg(test)]
-    use crate::models::audio::{TranscriptionBuilder, TranscriptionFormat};
+    use crate::models::audio::TranscriptionBuilder;
     use crate::models::common_builder::Builder;
 
     #[tokio::test]
@@ -155,8 +201,7 @@ mod tests {
             text: "Hello world".to_string(),
             language: Some("en".to_string()),
             duration: Some(2.5),
-            words: None,
-            segments: None,
+            ..AudioTranscriptionResponse::default()
         };
 
         assert!(response.has_metadata());

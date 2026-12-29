@@ -74,7 +74,7 @@ pub mod videos;
 pub use assistants::*;
 // Audio exports - explicitly list to avoid conflict with threads::types
 pub use audio::types as audio_types;
-pub use audio::{client::AudioApi, speech, transcription, translation, utilities};
+pub use audio::{client::AudioApi, speech, transcription, translation, utilities, voices};
 pub use batch::{BatchApi, BatchReport, BatchStatus, YaraProcessor};
 pub use containers::*;
 pub use custom_tools::*;

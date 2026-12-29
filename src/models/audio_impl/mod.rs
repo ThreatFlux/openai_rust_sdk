@@ -11,15 +11,21 @@ pub mod models;
 pub mod requests;
 /// Audio API response structures  
 pub mod responses;
+/// Transcript details, usage and stream events
+pub mod transcripts;
 /// Core audio types and enums
 pub mod types;
+/// Custom voices and consent recordings
+pub mod voices;
 
 // Re-export all public items to maintain API compatibility
 pub use builders::*;
 pub use models::*;
 pub use requests::*;
 pub use responses::*;
+pub use transcripts::*;
 pub use types::*;
+pub use voices::*;
 
 #[cfg(test)]
 mod tests {
@@ -98,6 +104,15 @@ mod tests {
             serde_json::to_string(&Voice::Shimmer).unwrap(),
             "\"shimmer\""
         );
+        for voice in Voice::BUILT_IN {
+            let json = serde_json::to_string(&voice).unwrap();
+            assert_eq!(json, format!("\"{voice}\""));
+            assert_eq!(serde_json::from_str::<Voice>(&json).unwrap(), voice);
+        }
+        let custom = Voice::custom("voice_1234");
+        let json = serde_json::to_string(&custom).unwrap();
+        assert_eq!(json, r#"{"id":"voice_1234"}"#);
+        assert_eq!(serde_json::from_str::<Voice>(&json).unwrap(), custom);
     }
 
     #[test]
@@ -153,8 +168,7 @@ mod tests {
             text: "Hello world".to_string(),
             language: Some("en".to_string()),
             duration: Some(2.5),
-            words: None,
-            segments: None,
+            ..AudioTranscriptionResponse::default()
         };
 
         assert!(response.has_metadata());
