@@ -155,6 +155,9 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `ChunkingStrategy`, `BatchStatus`, `UploadStatus` and the vector store statuses
   have an `Other` variant.
 - `ModerationInput::Items` carries text and images.
+- `ModelUtils::sort_by_preference` and `get_recommended_model` prefer the newer model
+  within a tier. The context window only breaks a tie, because it isn't known for
+  every model.
 - `is_available()` means that a model has not shut down. Use `!is_deprecated()`
   for the old meaning. Built-in prices are mostly `None`.
 

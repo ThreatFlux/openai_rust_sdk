@@ -4,6 +4,7 @@
 
 use crate::models::models::shutdowns::without_snapshot_date;
 use crate::models::models::{Model, ModelCapabilities};
+use std::cmp::Ordering;
 
 /// Utility functions for working with models
 pub struct ModelUtils;
@@ -80,43 +81,33 @@ impl ModelUtils {
         models.iter().min_by_key(|model| model.created)
     }
 
-    /// Sort models by preference (non-deprecated, premium tier, higher context)
+    /// Sort models by preference (non-deprecated, premium tier, newest)
     ///
     /// This function sorts models in place, prioritizing:
     /// 1. Non-deprecated models first
     /// 2. Higher tier models
-    /// 3. Models with higher maximum token limits
-    /// 4. Newer models by creation date
+    /// 3. Newer models by creation date
+    /// 4. Models with a larger known context window
     pub fn sort_by_preference(models: &mut [Model]) {
-        models.sort_by(|a, b| {
-            let a_caps = a.capabilities();
-            let b_caps = b.capabilities();
+        models.sort_by(Self::compare_by_preference);
+    }
 
-            // First: non-deprecated models
-            match (a.is_deprecated(), b.is_deprecated()) {
-                (false, true) => return std::cmp::Ordering::Less,
-                (true, false) => return std::cmp::Ordering::Greater,
-                _ => {}
-            }
-
-            // Second: tier
-            match a_caps.tier.partial_cmp(&b_caps.tier) {
-                Some(std::cmp::Ordering::Equal) => {}
-                Some(ordering) => return ordering.reverse(), // Higher tier first
-                None => {}
-            }
-
-            // Third: max tokens
-            // An unknown limit says nothing about the model
-            if let (Some(a_tokens), Some(b_tokens)) = (a_caps.max_tokens, b_caps.max_tokens)
-                && a_tokens != b_tokens
-            {
-                return b_tokens.cmp(&a_tokens); // Higher context first
-            }
-
-            // Finally: creation date (newer first)
-            b.created.cmp(&a.created)
-        });
+    /// Order two models, the preferred one first.
+    ///
+    /// The context window comes last, because it isn't known for every model:
+    /// a rule that skips it for some pairs only would not give a total order.
+    pub(super) fn compare_by_preference(a: &Model, b: &Model) -> Ordering {
+        let (a_caps, b_caps) = (a.capabilities(), b.capabilities());
+        a.is_deprecated()
+            .cmp(&b.is_deprecated())
+            .then_with(|| {
+                b_caps
+                    .tier
+                    .partial_cmp(&a_caps.tier)
+                    .unwrap_or(Ordering::Equal)
+            })
+            .then_with(|| b.created.cmp(&a.created))
+            .then_with(|| b_caps.max_tokens.cmp(&a_caps.max_tokens))
     }
 
     /// Filter models by a minimum context window size

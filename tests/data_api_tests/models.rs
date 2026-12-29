@@ -134,6 +134,27 @@ fn a_current_model_ranks_before_an_old_one_with_a_known_limit() {
     assert_eq!(models[0].id, "gpt-6-astra");
 }
 
+#[test]
+fn preference_does_not_depend_on_the_order_of_the_input() {
+    // The limit of gpt-4.1 isn't known, and all three share a tier
+    let ids = ["gpt-4o", "gpt-4.1", "gpt-4"];
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let mut models = order.map(|index| Model {
+            created: index as u64 + 1,
+            ..model(ids[index], None)
+        });
+        ModelUtils::sort_by_preference(&mut models);
+        assert_eq!(models.map(|model| model.id), ["gpt-4", "gpt-4.1", "gpt-4o"]);
+    }
+}
+
 #[tokio::test]
 async fn a_missing_model_is_an_error_but_not_available() {
     let server = MockServer::start().await;
