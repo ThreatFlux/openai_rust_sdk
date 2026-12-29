@@ -91,7 +91,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.rust == 'nightly' }}
     env:
-      RUSTUP_TOOLCHAIN: ${{ matrix.rust == 'stable' && '1.101.0' || matrix.rust }}
+      # Nightly is pinned because nightly-2026-12-29 no longer compiles asn1-rs 0.7.2.
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust == 'stable' && '1.101.0' || matrix.rust == 'nightly' && 'nightly-2026-12-28' || matrix.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,7 +132,7 @@ jobs:
           actual=$(rustc --version | cut -d ' ' -f 2)
           case "$RUSTUP_TOOLCHAIN" in
             beta) [[ "$actual" == *-beta* ]] ;;
-            nightly) [[ "$actual" == *-nightly* ]] ;;
+            nightly-*) [[ "$actual" == *-nightly* ]] ;;
             *) test "$actual" = "$RUSTUP_TOOLCHAIN" ;;
           esac
 
