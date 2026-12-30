@@ -76,7 +76,10 @@ impl Decoder {
             }
             "id" if !value.contains('\0') => self.event.id = value.to_string(),
             "retry" if value.bytes().all(|byte| byte.is_ascii_digit()) => {
-                self.event.retry = value.parse().ok().map(Duration::from_millis);
+                // An empty or too large value keeps the delay that an earlier line set
+                if let Ok(delay) = value.parse() {
+                    self.event.retry = Some(Duration::from_millis(delay));
+                }
             }
             _ => {}
         }
@@ -268,6 +271,17 @@ mod tests {
         assert_eq!(events[0].id, "");
         assert_eq!(events[0].data, "\u{fffd}");
         assert_eq!(events[1].retry, None);
+
+        for ignored in ["", "99999999999999999999", "+5", "soon"] {
+            let input = format!("retry: 250\nretry:{ignored}\ndata: ok\n\n");
+            let events = read(input.as_bytes(), 7).await;
+            assert_eq!(events.len(), 1, "{ignored:?}");
+            assert_eq!(
+                events[0].retry,
+                Some(Duration::from_millis(250)),
+                "{ignored:?}"
+            );
+        }
     }
 
     #[tokio::test]
