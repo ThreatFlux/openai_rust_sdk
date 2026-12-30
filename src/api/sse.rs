@@ -221,20 +221,47 @@ mod tests {
     #[tokio::test]
     async fn a_byte_order_mark_is_skipped_only_at_the_start() {
         let events = read(
-            "\u{feff}data: a\n\n\u{feff}data: b\n\ndata: c\n\n".as_bytes(),
+            "\u{feff}data: \u{feff}a\n\n\u{feff}data: b\n\ndata: c\n\n".as_bytes(),
             1,
         )
         .await;
         assert_eq!(
             events,
-            [event("message", "a", ""), event("message", "c", "")]
+            [event("message", "\u{feff}a", ""), event("message", "c", "")]
         );
+    }
+
+    #[tokio::test]
+    async fn an_empty_stream_has_no_events() {
+        assert_eq!(read(b"", 1).await, []);
+        for input in [
+            &b"\xEF\xBB\xBF"[..],
+            b"\n\r\n\r: comment\n\nevent: named\n\n",
+            // The last event never ended.
+            b"data: a\n",
+        ] {
+            for size in 1..=input.len() {
+                assert_eq!(read(input, size).await, [], "size {size}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn every_line_end_separates_lines_and_events() {
+        for end in ["\n", "\r", "\r\n"] {
+            let input = ["data: a", "data", "data:  b", "", "data:c", "", ""].join(end);
+            let expected = [event("message", "a\n\n b", ""), event("message", "c", "")];
+            for size in 1..=input.len() {
+                let events = read(input.as_bytes(), size).await;
+                assert_eq!(events, expected, "{end:?}, size {size}");
+            }
+        }
     }
 
     #[tokio::test]
     async fn odd_fields_are_ignored_and_unfinished_events_dropped() {
         let input =
-            b"retry: 250\nid: a\0b\nother: 1\ndata: \xff\n\nretry: soon\ndata: 2\n\ndata: cut";
+            b"retry: 250\nid: a\0b\nother: 1\ndata: \xff\n\nretry: +5\nretry: soon\ndata: 2\n\ndata: cut";
         let events = read(input, 7).await;
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].retry, Some(Duration::from_millis(250)));
