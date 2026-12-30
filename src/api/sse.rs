@@ -162,14 +162,20 @@ impl Decoder {
         }
     }
 
-    /// End the current event at a blank line. Without data there is no event.
+    /// End the current event at a blank line. Without data there is no event, and
+    /// only the ID is kept.
     fn finish_event(&mut self) -> Option<SseEvent> {
+        if self.event.data.is_empty() {
+            self.event.event.clear();
+            self.event.retry = None;
+            return None;
+        }
         let next = SseEvent {
             id: self.event.id.clone(),
             ..SseEvent::default()
         };
         let mut event = std::mem::replace(&mut self.event, next);
-        event.data.pop()?;
+        event.data.pop();
         if event.event.is_empty() {
             event.event = "message".to_string();
         }
@@ -296,6 +302,21 @@ mod tests {
                 expected
             );
         }
+    }
+
+    /// Copying the ID at every blank line would take 32 GiB here.
+    #[tokio::test]
+    async fn blank_lines_keep_a_long_id_and_reset_the_rest() {
+        let id = "i".repeat(32 << 10);
+        let blank = "\n".repeat(1 << 20);
+        let input = format!("id: {id}\nevent: named\nretry: 5\n{blank}data: a\n\ndata:\n\n");
+        let expected = ["a", ""].map(|data| {
+            Ok(SseEvent {
+                id: id.clone(),
+                ..message(data)
+            })
+        });
+        assert_eq!(decode_all(vec![input.into_bytes()]).await, expected);
     }
 
     #[tokio::test]
