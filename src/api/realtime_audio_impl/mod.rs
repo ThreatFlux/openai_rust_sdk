@@ -146,8 +146,9 @@ mod tests {
         assert!(api.get_session(&session.id).await.is_none());
     }
 
-    /// Receive packets with these sequence numbers, and count the lost ones after each
-    fn lost(sequence_numbers: impl IntoIterator<Item = u16>) -> Vec<u64> {
+    /// Receive packets with these sequence numbers. Returns the lost and the expected ones
+    /// after each.
+    fn lost(sequence_numbers: impl IntoIterator<Item = u16>) -> Vec<(u64, u64)> {
         let shared = session::Shared::new(RealtimeWebRtcCodec::Pcmu);
         let receive = |sequence_number| {
             shared.receive_audio(RealtimeAudioPacket {
@@ -155,7 +156,11 @@ mod tests {
                 sequence_number,
                 timestamp: 0,
             });
-            shared.stats().audio_packets_lost
+            let stats = shared.stats();
+            let (lost, expected) = (stats.audio_packets_lost, stats.audio_packets_expected);
+            let share = lost as f64 / expected as f64 * 100.0;
+            assert!((stats.packet_loss_percentage() - share).abs() < 1e-9);
+            (lost, expected)
         };
         sequence_numbers.into_iter().map(receive).collect()
     }
@@ -163,10 +168,18 @@ mod tests {
     #[test]
     fn a_repeated_packet_is_not_a_late_one() {
         // 11 comes late, and only the first time counts.
-        assert_eq!(lost([10, 12, 10, 12, 11, 11]), [0, 1, 1, 1, 0, 0]);
+        // Until then, one packet in three is missing, however often the others arrive.
+        let (third, none) = ((1, 3), (0, 3));
+        assert_eq!(
+            lost([10, 12, 10, 12, 11, 11]),
+            [(0, 1), third, third, third, none, none]
+        );
+        assert_eq!(
+            lost([u16::MAX, 1, u16::MAX, 0, 0]),
+            [(0, 1), third, third, none, none]
+        );
         // One from before the first packet wasn't counted as lost.
-        assert_eq!(lost([10, 12, 9]), [0, 1, 1]);
-        assert_eq!(lost([65_534, 1, 65_534, 0, 0, 65_535]), [0, 2, 2, 1, 1, 0]);
+        assert_eq!(lost([10, 12, 9]), [(0, 1), third, third]);
     }
 
     #[test]
@@ -174,7 +187,7 @@ mod tests {
         // 1 is lost, then the numbers go round, and this time 1 arrives, twice.
         let round = (2..=u16::MAX).chain([0, 1, 2, 1]);
         let lost = lost(std::iter::once(0).chain(round));
-        assert_eq!(lost.last(), Some(&1));
+        assert_eq!(lost.last(), Some(&(1, 0x1_0003)));
     }
 
     /// Send 80 samples of this value, which are half a packet. The writer keeps the packet
@@ -217,6 +230,26 @@ mod tests {
             assert!(sent.is_ok());
         }
         assert_eq!(packets[1..], [[0x80; 160]]);
+    }
+
+    #[tokio::test]
+    async fn a_session_that_closes_while_audio_waits_takes_none_of_it() {
+        let api = RealtimeAudioApi::new("test-key").unwrap();
+        let config = RealtimeSessionBuilder::gpt_realtime().build();
+        let session = api.create_session(&config).await.unwrap();
+        session.shared.set_state(WebRtcConnectionState::Connected);
+        let half = || AudioBuffer::new(vec![1000; 80], 8000, 1);
+        session.send_audio(half()).await.unwrap();
+
+        let earlier_call = session.audio_track.outgoing.lock().await;
+        let mut waiting = Box::pin(session.send_audio(half()));
+        assert!(futures::poll!(waiting.as_mut()).is_pending());
+        session.close().await.unwrap();
+        drop(earlier_call);
+        assert!(waiting.await.is_err());
+        let outgoing = session.audio_track.outgoing.lock().await;
+        assert_eq!(outgoing.rest.samples, [1000; 80]);
+        drop(outgoing);
     }
 
     #[tokio::test]

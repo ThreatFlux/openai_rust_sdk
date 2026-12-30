@@ -111,8 +111,9 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   a missing item instead of an error.
 - Debug output no longer shows the API key of the HTTP client or Realtime client
   secrets, and errors about unreadable replies mask keys.
-- `WebRtcStats::packet_loss_percentage` compares lost packets with the received
-  ones, which it counts, instead of the sent ones.
+- `WebRtcStats::packet_loss_percentage` compares lost packets with the ones that the
+  model has sent, which the new field `audio_packets_expected` counts, instead of the
+  ones that the user has sent.
 - `AudioBuffer::peak_amplitude` and the noise gate of `AudioProcessor` handle the
   lowest 16-bit sample, which made debug builds panic.
 - Replace `eventsource-stream`, which panics when a stream starts with a byte order

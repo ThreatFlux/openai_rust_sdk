@@ -37,8 +37,12 @@ pub struct WebRtcStats {
     /// Audio packets sent
     pub audio_packets_sent: u64,
 
-    /// Audio packets received
+    /// Audio packets received, repeated ones included
     pub audio_packets_received: u64,
+
+    /// Audio packets that the model has sent since the first one received, going by their
+    /// sequence numbers
+    pub audio_packets_expected: u64,
 
     /// Audio packets from the model that were lost on the way
     pub audio_packets_lost: u64,
@@ -95,11 +99,10 @@ impl WebRtcStats {
     /// Percentage of the model's audio packets that were lost on the way
     #[must_use]
     pub fn packet_loss_percentage(&self) -> f64 {
-        let expected = self.audio_packets_received + self.audio_packets_lost;
-        if expected == 0 {
+        if self.audio_packets_expected == 0 {
             return 0.0;
         }
-        (self.audio_packets_lost as f64 / expected as f64) * 100.0
+        (self.audio_packets_lost as f64 / self.audio_packets_expected as f64) * 100.0
     }
 
     /// Calculate total audio data sent in MB
@@ -136,6 +139,7 @@ impl Default for WebRtcStats {
             audio_bytes_received: 0,
             audio_packets_sent: 0,
             audio_packets_received: 0,
+            audio_packets_expected: 0,
             audio_packets_lost: 0,
             round_trip_time_ms: None,
             jitter_ms: None,
@@ -321,7 +325,7 @@ mod tests {
     #[test]
     fn test_webrtc_stats_calculations() {
         let stats = WebRtcStats {
-            audio_packets_received: 90,
+            audio_packets_expected: 100,
             audio_packets_lost: 10,
             audio_bytes_sent: 1024 * 1024, // 1 MB
             ..Default::default()

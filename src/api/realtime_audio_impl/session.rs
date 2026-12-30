@@ -84,6 +84,7 @@ impl Counters {
             // It may have been missing the last time the numbers went round.
             self.missing.remove(&number);
             self.highest = Some(number);
+            self.stats.audio_packets_expected += u64::from(ahead);
             self.stats.audio_packets_lost += u64::from(ahead - 1);
         } else if self.missing.remove(&number) {
             self.stats.audio_packets_lost -= 1;
@@ -207,18 +208,18 @@ pub(super) struct AudioTrack {
 #[derive(Default)]
 pub(super) struct Outgoing {
     /// Audio that no packet holds yet
-    rest: Rest,
+    pub(super) rest: Rest,
     /// When the next packet is due
     due: Option<tokio::time::Instant>,
 }
 
 /// Audio that didn't fill a packet
 #[derive(Clone, Default)]
-struct Rest {
+pub(super) struct Rest {
     /// Converts to 8 kHz
     downsampler: g711::Downsampler,
     /// Converted samples
-    samples: Vec<i16>,
+    pub(super) samples: Vec<i16>,
 }
 
 impl Rest {
@@ -380,6 +381,8 @@ impl RealtimeSession {
         self.check_connected()?;
         let write = |packet| self.send_encoded_audio(packet, FRAME);
         let mut outgoing = self.audio_track.outgoing.lock().await;
+        // The session may have ended while an earlier call held the lock.
+        self.check_connected()?;
         outgoing.send(codec, &audio, write).await
     }
 
