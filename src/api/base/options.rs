@@ -94,15 +94,24 @@ impl Default for RetryPolicy {
     }
 }
 
-/// Read the wait a server asked for, in milliseconds, seconds or as an HTTP date
+/// Read the wait a server asked for, in milliseconds, seconds or as an HTTP date.
+///
+/// A value that isn't a wait, such as a negative number, is ignored.
 fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
-    if let Some(milliseconds) = text("retry-after-ms").and_then(|v| v.trim().parse::<f64>().ok()) {
-        return Duration::try_from_secs_f64(milliseconds / 1000.0).ok();
+    // A wait too long for a `Duration` is still a request to wait, so it isn't ignored.
+    let wait = |seconds: f64| {
+        (seconds >= 0.0).then(|| Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX))
+    };
+    if let Some(delay) = text("retry-after-ms")
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .and_then(|milliseconds| wait(milliseconds / 1000.0))
+    {
+        return Some(delay);
     }
     let value = text(RETRY_AFTER.as_str())?.trim();
     if let Ok(seconds) = value.parse::<f64>() {
-        return Duration::try_from_secs_f64(seconds).ok();
+        return wait(seconds);
     }
     let at = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
     let wait = at.duration_since(jiff::Timestamp::now());

@@ -102,6 +102,14 @@ async fn does_not_retry_client_errors_or_when_told_not_to() {
         ResponseTemplate::new(400),
         ResponseTemplate::new(500).insert_header("x-should-retry", "false"),
         ResponseTemplate::new(429).insert_header("retry-after", "3600"),
+        ResponseTemplate::new(429).insert_header("retry-after", "1e30"),
+        ResponseTemplate::new(429).insert_header("retry-after-ms", "1e30"),
+        ResponseTemplate::new(429)
+            .insert_header("retry-after-ms", "-1")
+            .insert_header("retry-after", "3600"),
+        ResponseTemplate::new(429)
+            .insert_header("retry-after-ms", "NaN")
+            .insert_header("retry-after", "3600"),
     ] {
         let server = MockServer::start().await;
         flaky(&server, template, 1).await;
