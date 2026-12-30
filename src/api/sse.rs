@@ -57,11 +57,11 @@ pub fn decode<B: AsRef<[u8]>, E>(
                 None => {}
             }
             match source.next().await {
-                Some(Ok(chunk)) => decoder.buffer.extend_from_slice(chunk.as_ref()),
+                Some(Ok(chunk)) => decoder.push(chunk.as_ref()),
                 Some(Err(error)) => return Some((Err(SseError::Transport(error)), None)),
                 // An unfinished event is dropped, but a cut-off character is an error.
                 None => {
-                    let error = str::from_utf8(&decoder.buffer).err()?;
+                    let error = str::from_utf8(&decoder.buffer[decoder.read..]).err()?;
                     return Some((Err(SseError::Utf8(error)), None));
                 }
             }
@@ -72,9 +72,11 @@ pub fn decode<B: AsRef<[u8]>, E>(
 /// Splits bytes into lines and collects their fields into events.
 #[derive(Default)]
 struct Decoder {
-    /// Received bytes that are not decoded yet.
+    /// Received bytes. Decoded ones are removed when the next chunk arrives.
     buffer: Vec<u8>,
-    /// Leading bytes of `buffer` known to hold no line end.
+    /// Start of the bytes in `buffer` that are not decoded yet.
+    read: usize,
+    /// Start of the bytes in `buffer` not yet searched for a line end.
     scanned: usize,
     /// Whether the first line was read.
     started: bool,
@@ -85,6 +87,15 @@ struct Decoder {
 }
 
 impl Decoder {
+    /// Append a chunk. Only this moves unread bytes, so they move at most once
+    /// per chunk, however many lines it holds.
+    fn push(&mut self, chunk: &[u8]) {
+        self.buffer.drain(..self.read);
+        self.scanned -= self.read;
+        self.read = 0;
+        self.buffer.extend_from_slice(chunk);
+    }
+
     /// The next complete event in the buffer.
     fn next_event(&mut self) -> Option<Result<SseEvent, Utf8Error>> {
         loop {
@@ -103,8 +114,9 @@ impl Decoder {
     /// The next complete line in the buffer, without its line end.
     fn next_line(&mut self) -> Option<Result<String, Utf8Error>> {
         if self.after_cr {
-            if *self.buffer.first()? == b'\n' {
-                self.buffer.remove(0);
+            if *self.buffer.get(self.read)? == b'\n' {
+                self.read += 1;
+                self.scanned = self.read;
             }
             self.after_cr = false;
         }
@@ -115,7 +127,7 @@ impl Decoder {
         };
         let end = self.scanned + offset;
         self.after_cr = self.buffer[end] == b'\r';
-        let line = str::from_utf8(&self.buffer[..end]).map(|line| {
+        let line = str::from_utf8(&self.buffer[self.read..end]).map(|line| {
             // One byte order mark may precede the first line.
             let marked = if self.started {
                 None
@@ -125,8 +137,8 @@ impl Decoder {
             marked.unwrap_or(line).to_string()
         });
         self.started = true;
-        self.scanned = 0;
-        self.buffer.drain(..=end);
+        self.read = end + 1;
+        self.scanned = self.read;
         Some(line)
     }
 
@@ -263,6 +275,27 @@ mod tests {
             events(input.as_bytes()).await,
             [Ok(named), Ok(empty), Ok(message("c"))]
         );
+    }
+
+    /// Moving the unread bytes for every line would copy terabytes here.
+    #[tokio::test]
+    async fn many_short_lines_in_one_chunk_are_read_in_one_pass() {
+        for end in ["\n", "\r", "\r\n"] {
+            let blank = end.repeat(1 << 20);
+            let input = [&blank, "data: a", end, end, &blank, "data: b", end, end].concat();
+            let expected = [Ok(message("a")), Ok(message("b"))];
+            assert_eq!(
+                decode_all(vec![input.clone().into_bytes()]).await,
+                expected,
+                "{end:?}"
+            );
+            // The first event starts in the second chunk.
+            let (first, second) = input.as_bytes().split_at(blank.len() + 3);
+            assert_eq!(
+                decode_all(vec![first.to_vec(), second.to_vec()]).await,
+                expected
+            );
+        }
     }
 
     #[tokio::test]
