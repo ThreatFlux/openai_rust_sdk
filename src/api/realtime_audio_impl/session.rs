@@ -232,6 +232,30 @@ impl Rest {
 }
 
 impl Outgoing {
+    /// Send audio in packets, and keep what doesn't fill one
+    pub(super) async fn send<W>(
+        &mut self,
+        codec: RealtimeWebRtcCodec,
+        audio: &AudioBuffer,
+        mut write: impl FnMut(Vec<u8>) -> W + Send,
+    ) -> Result<()>
+    where
+        W: Future<Output = Result<()>> + Send,
+    {
+        // Kept only once the packets are out, so that nothing of a cancelled call stays.
+        let mut rest = self.rest.clone();
+        for frame in rest.push(audio).chunks(G711_FRAME_SAMPLES) {
+            let packet = g711::encode(codec, frame)
+                .ok_or_else(|| OpenAIError::invalid_request("The SDK can't encode this codec"))?;
+            self.pace().await;
+            write(packet).await?;
+            // The first packet took along what the call before left.
+            self.rest = Rest::default();
+        }
+        self.rest = rest;
+        Ok(())
+    }
+
     /// Wait until the next packet is due
     async fn pace(&mut self) {
         let now = tokio::time::Instant::now();
@@ -348,28 +372,15 @@ impl RealtimeSession {
     /// encode.
     pub async fn send_audio(&self, audio: AudioBuffer) -> Result<()> {
         let codec = self.shared.codec;
-        let opus = || {
-            OpenAIError::invalid_request(
-                "The SDK can't encode Opus; use send_encoded_audio or another codec",
-            )
-        };
         if codec == RealtimeWebRtcCodec::Opus {
-            return Err(opus());
+            return Err(OpenAIError::invalid_request(
+                "The SDK can't encode Opus; use send_encoded_audio or another codec",
+            ));
         }
         self.check_connected()?;
+        let write = |packet| self.send_encoded_audio(packet, FRAME);
         let mut outgoing = self.audio_track.outgoing.lock().await;
-        // Kept only once the packets are out, so that nothing of a cancelled call stays.
-        let mut rest = outgoing.rest.clone();
-        for frame in rest.push(&audio).chunks(G711_FRAME_SAMPLES) {
-            let payload = g711::encode(codec, frame).ok_or_else(opus)?;
-            outgoing.pace().await;
-            // The first packet begins with what the call before left.
-            outgoing.rest = Rest::default();
-            self.send_encoded_audio(payload, FRAME).await?;
-        }
-        outgoing.rest = rest;
-        drop(outgoing);
-        Ok(())
+        outgoing.send(codec, &audio, write).await
     }
 
     /// Refuse to send audio without a connection

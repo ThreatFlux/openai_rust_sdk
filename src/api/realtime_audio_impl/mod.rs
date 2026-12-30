@@ -177,6 +177,48 @@ mod tests {
         assert_eq!(lost.last(), Some(&1));
     }
 
+    /// Send 80 samples of this value, which are half a packet. The writer keeps the packet
+    /// or, if it is to fail, returns an error.
+    async fn send_half(
+        outgoing: &mut session::Outgoing,
+        value: i16,
+        fail: bool,
+        packets: &mut Vec<Vec<u8>>,
+    ) -> crate::error::Result<()> {
+        let write = |packet| {
+            let written = if fail {
+                Err(crate::error::OpenAIError::streaming("no connection"))
+            } else {
+                packets.push(packet);
+                Ok(())
+            };
+            std::future::ready(written)
+        };
+        let audio = AudioBuffer::new(vec![value; 80], 8000, 1);
+        outgoing
+            .send(RealtimeWebRtcCodec::Pcmu, &audio, write)
+            .await
+    }
+
+    #[tokio::test]
+    async fn a_failed_call_loses_only_its_own_audio() {
+        let (mut outgoing, mut packets) = (session::Outgoing::default(), Vec::new());
+        let (first, failed, last) = (i16::MIN, i16::MAX, 0);
+        let sent = send_half(&mut outgoing, first, false, &mut packets).await;
+        assert!(sent.is_ok());
+        let sent = send_half(&mut outgoing, failed, true, &mut packets).await;
+        assert!(sent.is_err());
+        let sent = send_half(&mut outgoing, last, false, &mut packets).await;
+        assert!(sent.is_ok());
+        assert_eq!(packets, [[[0x00; 80], [0xFF; 80]].concat()]);
+        // The packet took both halves along.
+        for value in [failed, failed] {
+            let sent = send_half(&mut outgoing, value, false, &mut packets).await;
+            assert!(sent.is_ok());
+        }
+        assert_eq!(packets[1..], [[0x80; 160]]);
+    }
+
     #[tokio::test]
     async fn a_prepared_session_is_not_connected() {
         let api = RealtimeAudioApi::new("test-key").unwrap();
