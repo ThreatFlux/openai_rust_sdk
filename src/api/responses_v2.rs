@@ -480,7 +480,7 @@ mod tests {
         })
         .to_string();
         let sse_body = format!(
-            "event: response.output_text.delta\ndata: {}\n\n\
+            "\u{FEFF}event: response.output_text.delta\ndata: {}\n\n\
 event: response.completed\ndata: {}\n\n",
             delta_event, completed_event
         );

@@ -243,6 +243,20 @@ mod tests {
         assert_eq!(events[1].retry, None);
     }
 
+    #[tokio::test]
+    async fn many_short_lines_in_one_chunk_are_read_in_one_pass() {
+        for end in ["\n", "\r", "\r\n"] {
+            let blank = end.repeat(1 << 20);
+            let input = [&blank, "data: a", end, end, &blank, "data: b", end, end].concat();
+            let events = read(input.as_bytes(), input.len()).await;
+            assert_eq!(
+                events,
+                [event("message", "a", ""), event("message", "b", "")],
+                "{end:?}"
+            );
+        }
+    }
+
     #[test]
     fn events_are_read_one_at_a_time() {
         let id = "i".repeat(32 * 1024);

@@ -193,4 +193,22 @@ mod tests {
         let request = ResponseRequest::new_text("gpt-4", "Hello").with_streaming(true);
         assert_eq!(request.stream, Some(true));
     }
+
+    #[tokio::test]
+    async fn a_stream_may_start_with_a_byte_order_mark() {
+        let server = httpmock::MockServer::start_async().await;
+        let chunk = r#"{"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":"stop"}]}"#;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::POST);
+                then.status(200)
+                    .header("Content-Type", "text/event-stream")
+                    .body(format!("\u{FEFF}data: {chunk}\n\ndata: [DONE]\n\n"));
+            })
+            .await;
+        let api = StreamingApi::with_base_url("test-key", server.base_url().as_str()).unwrap();
+        let stream = api.create_text_stream("m", "Hi").await.unwrap();
+        assert_eq!(collect_stream_response(stream).await.unwrap(), "Hello");
+        mock.assert_async().await;
+    }
 }
