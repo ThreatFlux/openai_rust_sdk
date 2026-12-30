@@ -238,11 +238,12 @@ mod tests {
         let config = RealtimeSessionBuilder::gpt_realtime().build();
         let session = api.create_session(&config).await.unwrap();
         session.shared.set_state(WebRtcConnectionState::Connected);
-        let half = || AudioBuffer::new(vec![1000; 80], 8000, 1);
-        session.send_audio(half()).await.unwrap();
+        // Both together don't fill a packet, so nothing is written that could fail.
+        let audio = |length| AudioBuffer::new(vec![1000; length], 8000, 1);
+        session.send_audio(audio(80)).await.unwrap();
 
         let earlier_call = session.audio_track.outgoing.lock().await;
-        let mut waiting = Box::pin(session.send_audio(half()));
+        let mut waiting = Box::pin(session.send_audio(audio(40)));
         assert!(futures::poll!(waiting.as_mut()).is_pending());
         session.close().await.unwrap();
         drop(earlier_call);
