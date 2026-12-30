@@ -3,7 +3,6 @@
 use crate::error::{OpenAIError, Result};
 use futures::{Stream, StreamExt};
 use reqwest::header::CONTENT_TYPE;
-use std::collections::VecDeque;
 use std::fmt::Display;
 use std::time::Duration;
 
@@ -34,27 +33,28 @@ struct Decoder {
 }
 
 impl Decoder {
-    /// Read a chunk and queue the events it completes
-    fn push(&mut self, mut chunk: &[u8], events: &mut VecDeque<SseEvent>) {
-        if self.after_return && !chunk.is_empty() {
-            self.after_return = false;
-            chunk = chunk.strip_prefix(b"\n").unwrap_or(chunk);
-        }
-        while let Some(end) = chunk.iter().position(|byte| matches!(byte, b'\n' | b'\r')) {
-            self.line.extend_from_slice(&chunk[..end]);
-            let line = std::mem::take(&mut self.line);
-            events.extend(self.end_line(&line));
-
-            let rest = &chunk[end + 1..];
-            let returned = chunk[end] == b'\r';
-            self.after_return = returned && rest.is_empty();
-            chunk = if returned {
-                rest.strip_prefix(b"\n").unwrap_or(rest)
-            } else {
-                rest
+    /// Read `chunk` up to the end of the next event, and leave the rest of it in place
+    fn read(&mut self, chunk: &mut &[u8]) -> Option<SseEvent> {
+        while !chunk.is_empty() {
+            if std::mem::take(&mut self.after_return) {
+                *chunk = chunk.strip_prefix(b"\n").unwrap_or(chunk);
+            }
+            let end = chunk.iter().position(|byte| matches!(byte, b'\n' | b'\r'));
+            let Some(end) = end else {
+                self.line.extend_from_slice(chunk);
+                *chunk = &[];
+                break;
             };
+            self.line.extend_from_slice(&chunk[..end]);
+            self.after_return = chunk[end] == b'\r';
+            *chunk = &chunk[end + 1..];
+
+            let line = std::mem::take(&mut self.line);
+            if let Some(event) = self.end_line(&line) {
+                return Some(event);
+            }
         }
-        self.line.extend_from_slice(chunk);
+        None
     }
 
     /// Interpret one line. An empty line completes the event.
@@ -83,19 +83,19 @@ impl Decoder {
         None
     }
 
-    /// Finish the current event. One without data is dropped.
+    /// Finish the current event. One without data is dropped. The ID stays for the next one.
     fn dispatch(&mut self) -> Option<SseEvent> {
-        let id = self.event.id.clone();
-        let mut event = std::mem::replace(
-            &mut self.event,
-            SseEvent {
-                id,
-                ..SseEvent::default()
-            },
-        );
-        if event.data.is_empty() {
+        if self.event.data.is_empty() {
+            self.event.event.clear();
+            self.event.retry = None;
             return None;
         }
+        let id = self.event.id.clone();
+        let next = SseEvent {
+            id,
+            ..SseEvent::default()
+        };
+        let mut event = std::mem::replace(&mut self.event, next);
         event.data.pop();
         if event.event.is_empty() {
             event.event = "message".to_string();
@@ -111,17 +111,29 @@ where
     B: AsRef<[u8]> + Send,
     E: Display + Send,
 {
-    let state = (Some(Box::pin(bytes)), Decoder::default(), VecDeque::new());
-    futures::stream::unfold(state, |(mut bytes, mut decoder, mut events)| async move {
+    // Each event is decoded when it is asked for, so a chunk full of events takes no more
+    // memory than its bytes. The number counts the bytes of the chunk that have been read.
+    let state = (
+        Some(Box::pin(bytes)),
+        Decoder::default(),
+        None::<(B, usize)>,
+    );
+    futures::stream::unfold(state, |(mut bytes, mut decoder, mut chunk)| async move {
         loop {
-            if let Some(event) = events.pop_front() {
-                return Some((Ok(event), (bytes, decoder, events)));
+            if let Some((chunk_bytes, read)) = &mut chunk {
+                let all = chunk_bytes.as_ref();
+                let mut rest = &all[*read..];
+                let event = decoder.read(&mut rest);
+                *read = all.len() - rest.len();
+                if let Some(event) = event {
+                    return Some((Ok(event), (bytes, decoder, chunk)));
+                }
             }
             match bytes.as_mut()?.next().await? {
-                Ok(chunk) => decoder.push(chunk.as_ref(), &mut events),
+                Ok(next) => chunk = Some((next, 0)),
                 Err(error) => {
                     let error = OpenAIError::streaming(error.to_string());
-                    return Some((Err(error), (None, decoder, events)));
+                    return Some((Err(error), (None, decoder, None)));
                 }
             }
         }
@@ -229,6 +241,41 @@ mod tests {
         assert_eq!(events[0].id, "");
         assert_eq!(events[0].data, "\u{fffd}");
         assert_eq!(events[1].retry, None);
+    }
+
+    #[test]
+    fn events_are_read_one_at_a_time() {
+        let id = "i".repeat(32 * 1024);
+        let input = format!(
+            "id: {id}\n\n\r\n\revent: dropped\nretry: 5\n\n{}data:\n\n",
+            "data: 1\n\n".repeat(1000)
+        );
+        let mut decoder = Decoder::default();
+        let mut rest = input.as_bytes();
+        for left in (0..1000).rev() {
+            let found = decoder.read(&mut rest).expect("an event");
+            assert_eq!(found, event("message", "1", &id));
+            assert_eq!(rest.len(), left * "data: 1\n\n".len() + "data:\n\n".len());
+        }
+        assert_eq!(decoder.read(&mut rest), Some(event("message", "", &id)));
+        assert_eq!(decoder.read(&mut rest), None);
+        assert_eq!(rest, b"");
+    }
+
+    #[test]
+    fn blocks_without_data_do_not_copy_the_id() {
+        let mut decoder = Decoder::default();
+        assert_eq!(decoder.read(&mut &b"id: a long one\n"[..]), None);
+        let id = decoder.event.id.as_ptr();
+        assert_eq!(
+            decoder.read(&mut &b"\n\r\revent: a\nretry: 5\n\n"[..]),
+            None
+        );
+        assert_eq!(decoder.event.id.as_ptr(), id);
+        assert_eq!(
+            decoder.read(&mut &b"data: 1\n\n"[..]),
+            Some(event("message", "1", "a long one"))
+        );
     }
 
     #[tokio::test]
