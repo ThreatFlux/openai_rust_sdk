@@ -84,7 +84,7 @@ pub(super) fn decode(codec: RealtimeWebRtcCodec, payload: &[u8]) -> Option<Vec<i
 /// keeps most of what 8 kHz can't represent from folding back into the audible range. Input
 /// that doesn't fill an output sample waits for the next chunk, so that a stream loses
 /// nothing where it is cut.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Downsampler {
     /// Input that isn't converted yet
     rest: Vec<i16>,

@@ -10,6 +10,7 @@ use crate::models::realtime::{RealtimeClientEvent, RealtimeServerEvent, Realtime
 use crate::models::realtime_audio::{AudioBuffer, WebRtcConnectionState, WebRtcStats};
 use bytes::Bytes;
 use rtc::media::Sample;
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -57,8 +58,37 @@ pub(super) struct Shared {
     audio: Mutex<Option<mpsc::UnboundedSender<AudioBuffer>>>,
     /// Receiver of undecoded audio, if someone listens
     packets: Mutex<Option<mpsc::UnboundedSender<RealtimeAudioPacket>>>,
-    /// Counters, with the highest sequence number received
-    stats: Mutex<(WebRtcStats, Option<u16>)>,
+    /// Audio counters
+    counters: Mutex<Counters>,
+}
+
+/// Audio counters, and what it takes to tell a late packet from a repeated one
+#[derive(Default)]
+struct Counters {
+    /// The counters themselves
+    stats: WebRtcStats,
+    /// Highest sequence number received
+    highest: Option<u16>,
+    /// Sequence numbers that count as lost
+    missing: HashSet<u16>,
+}
+
+impl Counters {
+    /// Update the number of lost packets with the sequence number of a received one
+    fn receive(&mut self, number: u16) {
+        let highest = self.highest.unwrap_or_else(|| number.wrapping_sub(1));
+        let ahead = number.wrapping_sub(highest);
+        if (1..0x8000).contains(&ahead) {
+            let skipped = (1..ahead).map(|offset| highest.wrapping_add(offset));
+            self.missing.extend(skipped);
+            // It may have been missing the last time the numbers went round.
+            self.missing.remove(&number);
+            self.highest = Some(number);
+            self.stats.audio_packets_lost += u64::from(ahead - 1);
+        } else if self.missing.remove(&number) {
+            self.stats.audio_packets_lost -= 1;
+        }
+    }
 }
 
 /// Lock a mutex, even if another thread panicked while it held it
@@ -76,7 +106,7 @@ impl Shared {
             channel_open: watch::Sender::new(false),
             audio: Mutex::default(),
             packets: Mutex::default(),
-            stats: Mutex::default(),
+            counters: Mutex::default(),
         }
     }
 
@@ -103,15 +133,15 @@ impl Shared {
 
     /// The audio counters
     pub(super) fn stats(&self) -> WebRtcStats {
-        lock(&self.stats).0.clone()
+        lock(&self.counters).stats.clone()
     }
 
     /// Record the state of the peer connection. A closed one stays closed, whatever WebRTC
     /// reports while it shuts down.
     pub(super) fn set_state(&self, state: WebRtcConnectionState) {
         if state == WebRtcConnectionState::Connected {
-            lock(&self.stats)
-                .0
+            lock(&self.counters)
+                .stats
                 .connected_at
                 .get_or_insert_with(Timestamp::now);
         }
@@ -130,18 +160,10 @@ impl Shared {
     /// Hand a received audio packet to whoever listens
     pub(super) fn receive_audio(&self, packet: RealtimeAudioPacket) {
         {
-            let mut guard = lock(&self.stats);
-            let (stats, highest) = &mut *guard;
-            stats.audio_bytes_received += packet.payload.len() as u64;
-            stats.audio_packets_received += 1;
-            let ahead = highest.map_or(1, |highest| packet.sequence_number.wrapping_sub(highest));
-            if (1..0x8000).contains(&ahead) {
-                *highest = Some(packet.sequence_number);
-                stats.audio_packets_lost += u64::from(ahead - 1);
-            } else if ahead != 0 {
-                // A packet that was counted as lost has arrived late.
-                stats.audio_packets_lost = stats.audio_packets_lost.saturating_sub(1);
-            }
+            let mut counters = lock(&self.counters);
+            counters.stats.audio_bytes_received += packet.payload.len() as u64;
+            counters.stats.audio_packets_received += 1;
+            counters.receive(packet.sequence_number);
         }
         let mut audio = lock(&self.audio);
         if let Some(listener) = audio.as_ref()
@@ -184,12 +206,29 @@ pub(super) struct AudioTrack {
 /// State of the outgoing audio between two calls
 #[derive(Default)]
 pub(super) struct Outgoing {
-    /// Converts to 8 kHz
-    downsampler: g711::Downsampler,
-    /// Samples that didn't fill a packet yet
-    pending: Vec<i16>,
+    /// Audio that no packet holds yet
+    rest: Rest,
     /// When the next packet is due
     due: Option<tokio::time::Instant>,
+}
+
+/// Audio that didn't fill a packet
+#[derive(Clone, Default)]
+struct Rest {
+    /// Converts to 8 kHz
+    downsampler: g711::Downsampler,
+    /// Converted samples
+    samples: Vec<i16>,
+}
+
+impl Rest {
+    /// Add audio and take out the samples that fill packets
+    fn push(&mut self, audio: &AudioBuffer) -> Vec<i16> {
+        let converted = self.downsampler.push(&audio.to_mono(), audio.sample_rate);
+        self.samples.extend(converted);
+        let complete = self.samples.len() / G711_FRAME_SAMPLES * G711_FRAME_SAMPLES;
+        self.samples.drain(..complete).collect()
+    }
 }
 
 impl Outgoing {
@@ -300,7 +339,8 @@ impl RealtimeSession {
     ///
     /// The audio is converted to mono at 8 kHz and sent in packets of 20 ms, at the pace it
     /// plays, so the call takes about as long as the audio. What doesn't fill a packet goes
-    /// out with the next call. Cancelling the call drops the rest of its audio.
+    /// out with the next call. A call that fails or is cancelled drops all of its audio that
+    /// wasn't sent.
     ///
     /// # Errors
     ///
@@ -318,17 +358,16 @@ impl RealtimeSession {
         }
         self.check_connected()?;
         let mut outgoing = self.audio_track.outgoing.lock().await;
-        let samples = outgoing
-            .downsampler
-            .push(&audio.to_mono(), audio.sample_rate);
-        outgoing.pending.extend(samples);
-        let complete = outgoing.pending.len() / G711_FRAME_SAMPLES * G711_FRAME_SAMPLES;
-        let ready: Vec<i16> = outgoing.pending.drain(..complete).collect();
-        for frame in ready.chunks(G711_FRAME_SAMPLES) {
+        // Kept only once the packets are out, so that nothing of a cancelled call stays.
+        let mut rest = outgoing.rest.clone();
+        for frame in rest.push(&audio).chunks(G711_FRAME_SAMPLES) {
             let payload = g711::encode(codec, frame).ok_or_else(opus)?;
             outgoing.pace().await;
+            // The first packet begins with what the call before left.
+            outgoing.rest = Rest::default();
             self.send_encoded_audio(payload, FRAME).await?;
         }
+        outgoing.rest = rest;
         drop(outgoing);
         Ok(())
     }
@@ -371,10 +410,10 @@ impl RealtimeSession {
             .write_sample(&sample)
             .await
             .map_err(crate::streaming_err!("Failed to send audio: {}"))?;
-        let mut stats = lock(&self.shared.stats);
-        stats.0.audio_bytes_sent += bytes;
-        stats.0.audio_packets_sent += 1;
-        drop(stats);
+        let mut counters = lock(&self.shared.counters);
+        counters.stats.audio_bytes_sent += bytes;
+        counters.stats.audio_packets_sent += 1;
+        drop(counters);
         Ok(())
     }
 

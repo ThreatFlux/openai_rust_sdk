@@ -146,8 +146,8 @@ mod tests {
         assert!(api.get_session(&session.id).await.is_none());
     }
 
-    #[test]
-    fn a_repeated_packet_is_not_a_late_one() {
+    /// Receive packets with these sequence numbers, and count the lost ones after each
+    fn lost(sequence_numbers: impl IntoIterator<Item = u16>) -> Vec<u64> {
         let shared = session::Shared::new(RealtimeWebRtcCodec::Pcmu);
         let receive = |sequence_number| {
             shared.receive_audio(RealtimeAudioPacket {
@@ -157,7 +157,24 @@ mod tests {
             });
             shared.stats().audio_packets_lost
         };
-        assert_eq!([1, 4, 4, 2].map(receive), [0, 2, 2, 1]);
+        sequence_numbers.into_iter().map(receive).collect()
+    }
+
+    #[test]
+    fn a_repeated_packet_is_not_a_late_one() {
+        // 11 comes late, and only the first time counts.
+        assert_eq!(lost([10, 12, 10, 12, 11, 11]), [0, 1, 1, 1, 0, 0]);
+        // One from before the first packet wasn't counted as lost.
+        assert_eq!(lost([10, 12, 9]), [0, 1, 1]);
+        assert_eq!(lost([65_534, 1, 65_534, 0, 0, 65_535]), [0, 2, 2, 1, 1, 0]);
+    }
+
+    #[test]
+    fn a_packet_lost_a_round_ago_does_not_come_late() {
+        // 1 is lost, then the numbers go round, and this time 1 arrives, twice.
+        let round = (2..=u16::MAX).chain([0, 1, 2, 1]);
+        let lost = lost(std::iter::once(0).chain(round));
+        assert_eq!(lost.last(), Some(&1));
     }
 
     #[tokio::test]

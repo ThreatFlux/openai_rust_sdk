@@ -460,6 +460,39 @@ async fn a_loop_over_short_chunks_keeps_the_pace_and_loses_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cancelled_audio_does_not_leak_into_the_next_packet() {
+    let (url, server) = serve(0).await;
+    let api = api("test-key", &url, RealtimeWebRtcCodec::Pcmu);
+    let config = RealtimeSessionConfig::new().with_model("gpt-realtime-2.1");
+    let session = api.connect(&config).await.unwrap();
+    let mut server = server.await.unwrap();
+
+    // Two seconds of noise and half a packet, cancelled after the first packets
+    let noise = AudioBuffer::new(vec![i16::MIN; 100 * 160 + 80], 8000, 1);
+    let first_packet = async {
+        while session.get_stats().audio_packets_sent == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        sent = session.send_audio(noise) => panic!("not cancelled: {sent:?}"),
+        () = first_packet => {}
+    }
+    let sent = session.get_stats().audio_packets_sent;
+    let silence = AudioBuffer::new(vec![0; 160], 8000, 1);
+    session.send_audio(silence).await.unwrap();
+    assert_eq!(session.get_stats().audio_packets_sent, sent + 1);
+
+    let mut packet = vec![0x00; 160];
+    while packet == [0x00; 160] {
+        packet = timeout(LIMIT, server.audio.recv()).await.unwrap().unwrap();
+    }
+    assert_eq!(packet, [0xFF; 160]);
+    api.close_session(&session.id).await.unwrap();
+    server.peer.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn dropping_a_session_ends_the_call() {
     let (url, server) = serve(0).await;
     let api = api("test-key", &url, RealtimeWebRtcCodec::Pcmu);
