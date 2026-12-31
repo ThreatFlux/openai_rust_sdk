@@ -1,6 +1,7 @@
 //! Confidence scores for each category
 
 use super::constants::SCORE_MAPPINGS;
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -76,7 +77,7 @@ pub struct CategoryScores {
 
     /// Scores of categories that this crate doesn't know
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CategoryScores {

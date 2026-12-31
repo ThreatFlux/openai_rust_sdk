@@ -289,7 +289,7 @@ pub struct Container {
 
     /// Fields this SDK doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 string_enum! {

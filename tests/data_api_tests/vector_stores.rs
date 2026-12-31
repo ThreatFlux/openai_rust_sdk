@@ -197,6 +197,17 @@ async fn a_file_batch_has_either_ids_or_files() {
                 .with_attribute("team", "support"),
             "each of the files",
         ),
+        (
+            ids(&["file_1"]).with_chunking_strategy(ChunkingStrategy::Other),
+            "only in replies",
+        ),
+        (
+            VectorStoreFileBatchRequest::with_files(vec![
+                file("file_1"),
+                file("file_2").with_chunking_strategy(ChunkingStrategy::Other),
+            ]),
+            "only in replies",
+        ),
     ] {
         let sent = api.create_vector_store_file_batch_with_request(STORE, request);
         let error = sent.await.unwrap_err();
@@ -205,5 +216,15 @@ async fn a_file_batch_has_either_ids_or_files() {
     }
     let sent = api.create_vector_store_file_batch(STORE, Vec::new()).await;
     assert!(sent.is_err());
+    // Nor does a store or a single file take the strategy of a reply.
+    let store = || VectorStoreRequest::new().with_chunking_strategy(ChunkingStrategy::Other);
+    let one = file("file_1").with_chunking_strategy(ChunkingStrategy::Other);
+    for error in [
+        api.create_vector_store(store()).await.unwrap_err(),
+        api.modify_vector_store(STORE, store()).await.unwrap_err(),
+        api.create_vector_store_file(STORE, one).await.unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("only in replies"), "{error}");
+    }
     assert!(server.received_requests().await.unwrap().is_empty());
 }

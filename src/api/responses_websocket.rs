@@ -18,7 +18,7 @@
 //! while let Some(event) = connection.next().await {
 //!     match event? {
 //!         ResponsesServerEvent::Response(event) => {
-//!             println!("{}", event.envelope.payload);
+//!             println!("{}", *event.envelope.payload);
 //!             if event.is_final() {
 //!                 break;
 //!             }

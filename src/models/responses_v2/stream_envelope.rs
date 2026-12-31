@@ -3,6 +3,7 @@
 use super::ResponseStreamEvent;
 use super::multi_agent::agent_name;
 use crate::error::{OpenAIError, Result};
+use crate::models::shapes::Unmodeled;
 use serde_json::{Map, Value};
 
 /// A typed Responses event together with its original wire payload.
@@ -15,7 +16,7 @@ pub struct ResponseStreamEnvelope {
     /// Parsed compatibility event.
     pub event: ResponseStreamEvent,
     /// Complete original JSON event, including unknown properties.
-    pub payload: Value,
+    pub payload: Unmodeled<Value>,
     /// JSON `type` discriminator.
     pub event_type: String,
     /// Sequence number when supplied by the service.
@@ -42,7 +43,7 @@ impl ResponseStreamEnvelope {
         let event = serde_json::from_value(normalized)?;
         Ok(Self {
             event,
-            payload,
+            payload: payload.into(),
             event_type,
             sequence_number,
             sse_event: String::new(),

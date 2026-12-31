@@ -18,6 +18,7 @@
 //! - `GET    /v1/skills/{id}/versions`                     - List versions
 
 use crate::error::{OpenAIError, Result};
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -51,7 +52,7 @@ pub struct Skill {
 
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// One file of a skill.
@@ -237,7 +238,7 @@ pub struct SkillVersion {
 
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A paginated list of skill versions.

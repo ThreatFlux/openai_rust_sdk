@@ -4,6 +4,7 @@
 //! transcription, and translation responses.
 
 use super::transcripts::{TranscriptionLanguage, TranscriptionLogprob, TranscriptionUsage};
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -53,7 +54,7 @@ pub struct AudioTranscriptionResponse {
 
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Response from translation endpoint  

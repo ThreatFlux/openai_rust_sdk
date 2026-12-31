@@ -2,6 +2,7 @@
 
 use crate::error::{OpenAIError, Result};
 use crate::models::agents::AgentSessionEvent;
+use crate::models::shapes::Unmodeled;
 use futures::{Stream, StreamExt};
 use serde_json::Value;
 use std::pin::Pin;
@@ -16,7 +17,7 @@ pub struct AgentEventEnvelope {
     /// arrives as [`AgentSessionEvent::Other`].
     pub event: AgentSessionEvent,
     /// The complete JSON of the event
-    pub payload: Value,
+    pub payload: Unmodeled<Value>,
     /// JSON `type` of the event
     pub event_type: String,
     /// ID of the event
@@ -44,7 +45,7 @@ impl AgentEventEnvelope {
             event: serde_json::from_value(payload.clone())?,
             event_type,
             event_id: text("event_id"),
-            payload,
+            payload: payload.into(),
             sse_event: String::new(),
             sse_id: String::new(),
         })

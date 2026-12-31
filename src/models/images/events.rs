@@ -2,6 +2,7 @@
 
 use super::responses::{ImageUsage, decode_base64};
 use super::types::{ImageBackground, ImageOutputFormat, ImageQuality, ImageSize};
+use crate::models::shapes::Unmodeled;
 use crate::models::typed_events::typed_events;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
@@ -46,7 +47,7 @@ pub struct ImagePartialEvent {
     pub output_format: Option<ImageOutputFormat>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The final image of a stream
@@ -81,7 +82,7 @@ pub struct ImageCompletedEvent {
     pub safety_identifier: Option<String>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl ImagePartialEvent {

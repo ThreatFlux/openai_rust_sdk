@@ -113,6 +113,11 @@ impl VectorStoreRequest {
         VectorStoreRequestBuilder::new()
     }
 
+    /// Check that the chunking strategy isn't [`ChunkingStrategy::Other`], which is only in replies
+    pub fn validate(&self) -> Result<(), String> {
+        ChunkingStrategy::check_request(self.chunking_strategy.as_ref())
+    }
+
     /// Set the name for the vector store
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());

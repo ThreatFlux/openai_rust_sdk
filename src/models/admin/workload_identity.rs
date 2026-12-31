@@ -1,6 +1,7 @@
 //! Workload identity federation: identity providers and the rules that map
 //! their tokens to service accounts
 
+use crate::models::shapes::Unmodeled;
 use crate::models::wire::{reply, request};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
@@ -22,7 +23,7 @@ pub enum WorkloadIdentityVerification {
     },
     /// A method this version of the crate doesn't know
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Derives an attribute from the claims of a token
@@ -145,7 +146,7 @@ pub enum FederationPermissions {
     },
     /// Permissions this version of the crate doesn't know
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 reply! {

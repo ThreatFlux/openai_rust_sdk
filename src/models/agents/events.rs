@@ -5,6 +5,7 @@ use super::input::ContentPart;
 use super::items::SessionItem;
 use super::sessions::{AgentSession, TokenUsage};
 use super::turns::{OutcomeEvaluation, Subagent, Turn};
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -146,7 +147,7 @@ pub enum AgentSessionEvent {
     TurnReasoningSummaryTextDone(TextDone),
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// The session's outcome was set or cleared.
@@ -449,7 +450,7 @@ pub struct EnvironmentState {
     pub error: Option<EnvironmentError>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An error reported while preparing a session environment.
@@ -464,7 +465,7 @@ pub struct EnvironmentError {
     pub message: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An error payload with the same public fields as Responses API streaming errors.
@@ -483,7 +484,7 @@ pub struct SessionError {
     pub param: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The spending limit captured when a percentage threshold was crossed.
@@ -495,5 +496,5 @@ pub struct BudgetLimit {
     pub limit: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

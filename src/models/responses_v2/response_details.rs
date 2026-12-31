@@ -2,7 +2,7 @@
 
 use super::{AccessPrograms, ContentPart, MessageRole, ResponseImageOptions};
 use super::{ResponseItem, ResponseObject};
-use crate::models::shapes::string_enum;
+use crate::models::shapes::{Unmodeled, string_enum};
 use crate::models::wire::{null_as_default, reply};
 use crate::{De, Ser};
 use serde::de::DeserializeOwned;
@@ -289,7 +289,7 @@ pub(super) struct ItemWire {
     content: Vec<ContentPart>,
     /// Everything else
     #[serde(flatten)]
-    extra: HashMap<String, Value>,
+    extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl From<ItemWire> for ResponseItem {

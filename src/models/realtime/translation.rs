@@ -129,7 +129,7 @@ object! {
 
 object! {
     /// A client secret of a translation session
-    @secret RealtimeTranslationSecret {
+    RealtimeTranslationSecret {
         /// The secret, for use in a client application
         value: crate::models::shapes::Secret,
         /// Unix time at which it expires

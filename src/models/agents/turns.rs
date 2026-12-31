@@ -2,7 +2,7 @@
 
 use super::input::ContentPart;
 use super::sessions::{PromptCacheOptions, TokenUsage};
-use crate::models::shapes::string_enum;
+use crate::models::shapes::{Unmodeled, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -69,7 +69,7 @@ pub struct ErrorDetail {
     pub message: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The canonical public representation of a session turn.
@@ -112,7 +112,7 @@ pub struct Turn {
     pub usage: Option<TokenUsage>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A subagent created within a session.
@@ -149,7 +149,7 @@ pub struct Subagent {
     pub closed_at: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An immutable file published by a completed hosted session turn.
@@ -173,7 +173,7 @@ pub struct SessionArtifact {
     pub created_at: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// One check of a turn against the session's outcome.
@@ -205,7 +205,7 @@ pub struct OutcomeEvaluation {
     pub error: Option<ErrorDetail>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A trace of one turn, in OpenTelemetry form.
@@ -224,5 +224,5 @@ pub struct SessionTrace {
     pub otlp: Value,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

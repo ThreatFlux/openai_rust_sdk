@@ -1,5 +1,6 @@
 //! Models of content provenance checks
 
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -19,7 +20,7 @@ pub struct ContentProvenanceCheck {
     pub results: Vec<ProvenanceResult>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl ContentProvenanceCheck {
@@ -50,7 +51,7 @@ pub enum ProvenanceResult {
     SynthId(SynthIdResult),
     /// A signal this crate has no variant for, with its complete JSON
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// What a file's C2PA metadata says

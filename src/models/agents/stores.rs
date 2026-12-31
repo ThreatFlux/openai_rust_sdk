@@ -1,6 +1,6 @@
 //! History stores, memory stores and memory notes
 
-use crate::models::shapes::setters;
+use crate::models::shapes::{Unmodeled, setters};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -20,7 +20,7 @@ pub struct AgentStore {
     pub metadata: Option<HashMap<String, String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Creates or updates a history store or a memory store.
@@ -35,7 +35,7 @@ pub struct AgentStoreRequest {
     pub metadata: Option<HashMap<String, String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl AgentStoreRequest {
@@ -70,7 +70,7 @@ pub struct MemoryNote {
     pub updated_at: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A memory note without its content, as lists return it.
@@ -88,7 +88,7 @@ pub struct MemoryNoteMetadata {
     pub updated_at: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Creates a memory note.
@@ -101,7 +101,7 @@ pub struct CreateMemoryNoteRequest {
     pub content: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CreateMemoryNoteRequest {
@@ -111,7 +111,7 @@ impl CreateMemoryNoteRequest {
         Self {
             path: path.into(),
             content: content.into(),
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -126,7 +126,7 @@ pub struct UpdateMemoryNoteRequest {
     pub expected_revision: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl UpdateMemoryNoteRequest {
@@ -136,7 +136,7 @@ impl UpdateMemoryNoteRequest {
         Self {
             content: content.into(),
             expected_revision,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }

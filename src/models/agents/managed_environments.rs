@@ -81,7 +81,7 @@ pub struct EnvironmentFile {
     pub size_bytes: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Reusable configuration that provisions a fresh OpenAI-hosted environment for each session.

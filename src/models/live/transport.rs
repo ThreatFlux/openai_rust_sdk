@@ -159,7 +159,7 @@ pub struct LiveSessionRef {
     pub id: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The answer to creating or forking a session.
@@ -171,5 +171,5 @@ pub struct LiveSessionCreated {
     pub transport: LiveTransportAnswer,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

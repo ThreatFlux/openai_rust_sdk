@@ -7,7 +7,7 @@ use crate::models::wire::{reply, request};
 
 reply! {
     /// A webhook endpoint
-    @secret WebhookEndpoint {
+    WebhookEndpoint {
         /// Endpoint ID
         id: String,
         /// Always `webhook_endpoint`

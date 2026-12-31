@@ -115,7 +115,9 @@ impl TryFrom<&CreateResponseRequest> for CompactResponseRequest {
             previous_response_id: request.previous_response_id.clone(),
             prompt_cache_key: request.prompt_cache_key.clone(),
             prompt_cache_options,
-            service_tier: request.service_tier,
+            service_tier: request
+                .service_tier
+                .filter(|tier| !matches!(tier, ServiceTier::Scale | ServiceTier::Ultrafast)),
             prompt_cache_retention: None,
             safety_identifier: request.safety_identifier.clone(),
             tools,
@@ -174,7 +176,7 @@ pub struct CompactedResponse {
     pub usage: CompactionUsage,
     /// Additional server fields.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Token accounting including cache-write metrics absent from legacy usage.
@@ -192,7 +194,7 @@ pub struct CompactionUsage {
     pub output_tokens_details: CompactionTokenDetails,
     /// Additional server fields.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Input cache or output reasoning token details.
@@ -209,7 +211,7 @@ pub struct CompactionTokenDetails {
     pub reasoning_tokens: Option<u64>,
     /// Additional token metrics.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl CreateResponseRequest {

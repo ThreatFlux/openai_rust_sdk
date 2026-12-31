@@ -1,7 +1,7 @@
 //! Session settings, and the session as the server reports it
 
 use crate::models::live::{LiveDecisionTrigger, LiveDelegation, LiveDelegationUpdate};
-use crate::models::shapes::{setters, string_enum};
+use crate::models::shapes::{Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -31,7 +31,7 @@ pub enum LiveAudioFormat {
     /// A value this SDK doesn't model, kept as raw JSON. A known type whose
     /// fields do not match the documented shape also lands here.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// The voice of a session: a built-in voice by name, or a custom voice by ID.
@@ -68,7 +68,7 @@ pub struct LiveAudioOutput {
     pub gain_db: Option<f64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveAudioOutput {
@@ -98,7 +98,7 @@ pub struct LiveAudio {
     pub format: Option<LiveAudioFormat>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveAudio {
@@ -171,7 +171,7 @@ pub enum LiveInitialItem {
     },
     /// An item this SDK doesn't model, kept as raw JSON.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl LiveInitialItem {
@@ -257,7 +257,7 @@ pub struct LiveAllowedServerEvent {
     pub response_event: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveAllowedServerEvent {
@@ -267,7 +267,7 @@ impl LiveAllowedServerEvent {
         Self {
             kind: kind.into(),
             response_event: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -294,7 +294,7 @@ pub struct LiveDataChannelConfig {
     pub allowed_server_events: Option<LiveEventFilter<LiveAllowedServerEvent>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveDataChannelConfig {
@@ -321,7 +321,7 @@ pub struct LiveClientConfig {
     pub data_channel: LiveDataChannelConfig,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveClientConfig {
@@ -330,7 +330,7 @@ impl LiveClientConfig {
     pub fn new(data_channel: LiveDataChannelConfig) -> Self {
         Self {
             data_channel,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -405,7 +405,7 @@ pub struct LiveSessionConfig {
     pub idle_timeout_s: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveSessionConfig {
@@ -425,7 +425,7 @@ impl LiveSessionConfig {
             client: None,
             wake_policy: None,
             idle_timeout_s: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -464,7 +464,7 @@ pub struct LiveForkConfig {
     pub audio: Option<LiveAudio>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveForkConfig {
@@ -498,7 +498,7 @@ pub struct LiveSessionUpdate {
     pub triggers: Option<Vec<LiveDecisionTrigger>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveSessionUpdate {
@@ -570,5 +570,5 @@ pub struct LiveSession {
     pub status: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

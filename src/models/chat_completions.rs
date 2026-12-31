@@ -1,5 +1,6 @@
 //! Models of stored chat completions, which were created with `store: true`
 
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -32,7 +33,7 @@ pub struct StoredChatCompletion {
     pub system_fingerprint: Option<String>,
     /// Fields this SDK doesn't model, such as the request's sampling settings
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// One answer of a stored chat completion
@@ -66,7 +67,7 @@ pub struct StoredChatAnswer {
     pub tool_calls: Option<Vec<Value>>,
     /// Fields this SDK doesn't model, such as `annotations` and `audio`
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An input message of a stored chat completion
@@ -87,7 +88,7 @@ pub struct StoredChatMessage {
     pub name: Option<String>,
     /// Fields this SDK doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Token usage of a chat completion or a legacy completion

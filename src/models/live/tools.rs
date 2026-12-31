@@ -28,7 +28,7 @@ pub struct LiveMcpToolFilter {
     pub read_only: Option<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveMcpToolFilter {
@@ -58,7 +58,7 @@ pub struct LiveApprovalFilter {
     pub never: Option<LiveMcpToolFilter>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveApprovalFilter {
@@ -125,7 +125,7 @@ pub struct LiveFunctionTool {
     pub strict: Option<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveFunctionTool {
@@ -137,7 +137,7 @@ impl LiveFunctionTool {
             description: None,
             parameters: None,
             strict: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -247,7 +247,7 @@ pub struct LiveLocalSkill {
     pub path: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveLocalSkill {
@@ -262,7 +262,7 @@ impl LiveLocalSkill {
             name: name.into(),
             description: description.into(),
             path: path.into(),
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -288,7 +288,7 @@ pub struct LiveContainerAuto {
     pub skills: Option<Vec<ContainerSkill>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveContainerAuto {
@@ -451,5 +451,5 @@ pub enum LiveToolSelector {
     },
     /// A selector this SDK doesn't model, kept as raw JSON.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }

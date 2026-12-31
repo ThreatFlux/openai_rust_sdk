@@ -1,6 +1,6 @@
 //! Models of the Decisions API: questions about an input, answered with probabilities
 
-use crate::models::shapes::{setters, text_or_list};
+use crate::models::shapes::{Unmodeled, setters, text_or_list};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -39,7 +39,7 @@ pub struct DecisionRequest {
     pub prompt_cache_options: Option<DecisionCacheOptions>,
     /// Further fields to send
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl DecisionRequest {
@@ -57,7 +57,7 @@ impl DecisionRequest {
             safety_identifier: None,
             prompt_cache_key: None,
             prompt_cache_options: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -185,7 +185,7 @@ pub enum DecisionInputItem {
     },
     /// An item this SDK doesn't model, sent as given
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl DecisionInputItem {
@@ -272,7 +272,7 @@ pub enum DecisionPart {
     },
     /// A part this SDK doesn't model, sent as given
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl DecisionPart {
@@ -470,7 +470,7 @@ pub struct DecisionResponse {
     pub usage: DecisionUsage,
     /// Fields this SDK doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Answer to one question
@@ -514,7 +514,7 @@ pub enum DecisionAnswer {
     },
     /// An answer this SDK doesn't model, as received
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl DecisionAnswer {

@@ -5,7 +5,7 @@ use super::settings::{
     Compaction, ExperimentalConfig, MultiAgentConfig, Reasoning, ServiceTier, TextConfig,
 };
 use super::tools::AgentTool;
-use crate::models::shapes::{Change, setters};
+use crate::models::shapes::{Change, Unmodeled, setters};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -54,7 +54,7 @@ pub struct Agent {
     pub experimental: Option<ExperimentalConfig>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Parameters for creating a reusable agent.
@@ -103,7 +103,7 @@ pub struct CreateAgentRequest {
     pub compaction: Option<Compaction>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CreateAgentRequest {
@@ -123,7 +123,7 @@ impl CreateAgentRequest {
             tools: None,
             multi_agent: None,
             compaction: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -192,7 +192,7 @@ pub struct UpdateAgentRequest {
     pub tools: Change<Vec<AgentTool>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl UpdateAgentRequest {
@@ -254,7 +254,7 @@ pub struct SessionAgent {
     pub experimental: Option<ExperimentalConfig>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Inline settings, overrides for an agent ID, or an edited agent returned by GET. Changes
@@ -316,7 +316,7 @@ pub struct SessionAgentConfig {
     pub updated_at: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl SessionAgentConfig {
@@ -368,7 +368,7 @@ pub struct UpdateSessionAgent {
     pub service_tier: Change<ServiceTier>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl UpdateSessionAgent {

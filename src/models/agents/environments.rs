@@ -74,7 +74,7 @@ pub struct EnvironmentPackages {
     pub npm: Option<Vec<String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl EnvironmentPackages {
@@ -172,7 +172,7 @@ pub struct Desktop {
     pub enabled: bool,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl Desktop {
@@ -181,7 +181,7 @@ impl Desktop {
     pub fn new(enabled: bool) -> Self {
         Self {
             enabled,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -199,7 +199,7 @@ pub struct ZipSource {
     pub data: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl ZipSource {
@@ -210,7 +210,7 @@ impl ZipSource {
             type_field: "base64".to_string(),
             media_type: "application/zip".to_string(),
             data: data.into(),
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -227,7 +227,7 @@ pub struct InlineSkill {
     pub source: ZipSource,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl InlineSkill {
@@ -238,7 +238,7 @@ impl InlineSkill {
             name: name.into(),
             description: description.into(),
             source,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -258,7 +258,7 @@ pub struct InlinePlugin {
     pub source: ZipSource,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl InlinePlugin {
@@ -270,7 +270,7 @@ impl InlinePlugin {
             name: name.into(),
             description: description.into(),
             source,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -295,7 +295,7 @@ pub enum SkillInput {
     Inline(InlineSkill),
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// A skill of an environment.
@@ -328,7 +328,7 @@ pub enum EnvironmentSkill {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// A plugin installed from an inline ZIP archive.
@@ -343,7 +343,7 @@ pub struct EnvironmentPlugin {
     pub description: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A file to put into an environment.
@@ -404,7 +404,7 @@ pub enum MountedFile {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// The execution environment and optional reusable template for a session.

@@ -63,7 +63,7 @@ pub enum ContentPart {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// A user message submitted to a session.
@@ -80,7 +80,7 @@ pub struct InputMessage {
     pub content: Vec<ContentPart>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl InputMessage {
@@ -91,7 +91,7 @@ impl InputMessage {
             type_field: None,
             role: "user".to_string(),
             content,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -108,7 +108,7 @@ pub struct Outcome {
     pub max_iterations: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl Outcome {
@@ -123,7 +123,7 @@ impl Outcome {
             model: model.into(),
             input: input.into(),
             max_iterations,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -146,7 +146,7 @@ pub struct ToolResult {
     pub error: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl ToolResult {
@@ -159,7 +159,7 @@ impl ToolResult {
             success,
             output: None,
             error: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -230,7 +230,7 @@ pub struct McpApprovalResponse {
     pub decision: ApprovalDecision,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl McpApprovalResponse {
@@ -240,7 +240,7 @@ impl McpApprovalResponse {
         Self {
             type_field: "mcp_tool_call".to_string(),
             decision,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -259,7 +259,7 @@ pub struct BrowserField {
     pub required: bool,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A sign-in method and the fields that belong to it.
@@ -274,7 +274,7 @@ pub struct BrowserOption {
     pub field_ids: Vec<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// One user-entered value, including non-password fields such as an email address.
@@ -321,7 +321,7 @@ pub enum ComputerUseRequest {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// A registered form awaiting the application's response.
@@ -341,7 +341,7 @@ pub struct BrowserAuthenticationRequest {
     pub options: Vec<BrowserOption>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 text_or_list! {
@@ -427,7 +427,7 @@ pub enum SessionItemInput {
     },
     /// An item this SDK doesn't model, as received
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Answer to a computer-use approval request

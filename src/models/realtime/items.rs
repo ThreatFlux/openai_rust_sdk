@@ -1,6 +1,6 @@
 //! Items of a Realtime conversation
 
-use crate::models::shapes::string_enum;
+use crate::models::shapes::{Unmodeled, string_enum};
 use crate::models::wire::object;
 use crate::{De, Ser};
 use base64::Engine as _;
@@ -76,7 +76,7 @@ pub enum RealtimeContent {
     },
     /// Content this SDK doesn't model
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl RealtimeContent {
@@ -282,7 +282,7 @@ pub enum RealtimeItem {
     },
     /// An item this SDK doesn't model
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl RealtimeItem {
@@ -295,7 +295,7 @@ impl RealtimeItem {
             id: None,
             object: None,
             status: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         })
     }
 
@@ -326,7 +326,7 @@ impl RealtimeItem {
             id: None,
             object: None,
             status: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         })
     }
 
@@ -341,7 +341,7 @@ impl RealtimeItem {
             approval_request_id: approval_request_id.into(),
             approve,
             reason: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         })
     }
 

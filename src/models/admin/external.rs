@@ -126,7 +126,7 @@ impl ExternalKey {
     /// Where the key lives, if the reply holds all fields of a known provider
     #[must_use]
     pub fn provider(&self) -> Option<ExternalKeyProvider> {
-        let mut fields = self.extra.clone();
+        let mut fields = self.extra.0.clone();
         fields.insert("type".to_string(), self.provider_type.clone().into());
         serde_json::from_value(Value::Object(fields)).ok()
     }

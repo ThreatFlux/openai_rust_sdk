@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{WebhookError, WebhookResult};
+use crate::models::shapes::Unmodeled;
 
 /// An event envelope, with extensible event type and data fields.
 ///
@@ -27,10 +28,10 @@ pub struct WebhookEvent {
     /// Event creation time in Unix seconds.
     pub created_at: u64,
     /// Resource-specific data and nested extension fields.
-    pub data: Map<String, Value>,
+    pub data: Unmodeled<Map<String, Value>>,
     #[serde(flatten)]
     /// Additional event envelope fields.
-    pub extra: BTreeMap<String, Value>,
+    pub extra: Unmodeled<BTreeMap<String, Value>>,
 }
 
 /// The only object discriminator of a delivery

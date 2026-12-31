@@ -115,7 +115,7 @@ settings! {
     /// Set one of `server_url`, `connector_id` and `tunnel_id`; the method that sets one clears
     /// the others. It also clears `authorization` and `headers`, which were meant for the previous
     /// server, so set them after it.
-    @secret RealtimeMcpTool {
+    RealtimeMcpTool {
         /// Label that identifies the server in tool calls. Required.
         server_label: String => with_server_label,
         /// URL of the server
@@ -180,7 +180,7 @@ pub enum RealtimeToolChoice {
     Tool(RealtimeToolChoiceTarget),
     /// A choice this SDK doesn't model
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// The tool that the model has to use

@@ -27,7 +27,7 @@ pub struct Page<T> {
     pub has_more: bool,
     /// Fields this SDK doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// One page of a list that is read on with an opaque cursor
@@ -47,7 +47,7 @@ pub struct CursorPage<T> {
     pub has_more: bool,
     /// Fields this SDK doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Confirms that a resource was deleted
@@ -62,7 +62,7 @@ pub struct Deleted {
     pub deleted: bool,
     /// Fields this SDK doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A credential. It is sent as plain text but left out of `Debug` output.
@@ -90,8 +90,10 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// JSON that this SDK doesn't model, next to credentials. It can hold one too, so `Debug` prints
-/// only the names of its fields. It can be used like the JSON value or map inside.
+/// JSON as sent or received, such as fields and events that this SDK doesn't model.
+///
+/// It can hold a credential, so `Debug` prints only the names of its fields. It can be used like
+/// the JSON value or map inside.
 #[derive(Clone, Default, PartialEq, Eq, Ser, De)]
 #[serde(transparent)]
 pub struct Unmodeled<T>(pub T);
@@ -99,6 +101,12 @@ pub struct Unmodeled<T>(pub T);
 impl<T> From<T> for Unmodeled<T> {
     fn from(value: T) -> Self {
         Self(value)
+    }
+}
+
+impl<T: PartialEq> PartialEq<T> for Unmodeled<T> {
+    fn eq(&self, other: &T) -> bool {
+        self.0 == *other
     }
 }
 

@@ -395,7 +395,7 @@ mod tests {
             status: None,
             role: None,
             content: Vec::new(),
-            extra,
+            extra: extra.into(),
         };
         let call = extract_call_from_item(&item).expect("should parse");
         assert_eq!(call.name, "greet");
@@ -414,7 +414,7 @@ mod tests {
             status: None,
             role: None,
             content: Vec::new(),
-            extra,
+            extra: extra.into(),
         };
         let call = extract_call_from_item(&item).expect("should parse");
         assert_eq!(call.name, "search");
@@ -423,14 +423,14 @@ mod tests {
     #[test]
     fn empty_arguments_do_not_hide_the_input() {
         let payload = json!({"name": "f", "arguments": null, "input": "{\"a\":1}"});
-        let extra = payload.as_object().unwrap().clone().into_iter().collect();
+        let extra: HashMap<_, _> = payload.as_object().unwrap().clone().into_iter().collect();
         let item = ResponseItem {
             item_type: "tool_call".to_string(),
             id: None,
             status: None,
             role: None,
             content: Vec::new(),
-            extra,
+            extra: extra.into(),
         };
         let call = extract_call_from_item(&item).expect("should parse");
         assert_eq!(call.arguments_text.as_deref(), Some("{\"a\":1}"));

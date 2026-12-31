@@ -89,6 +89,11 @@ impl VectorStoreFileRequest {
         }
     }
 
+    /// Check that the chunking strategy isn't [`ChunkingStrategy::Other`], which is only in replies
+    pub fn validate(&self) -> Result<(), String> {
+        ChunkingStrategy::check_request(self.chunking_strategy.as_ref())
+    }
+
     /// Set the chunking strategy for the file
     #[must_use]
     pub fn with_chunking_strategy(mut self, chunking_strategy: ChunkingStrategy) -> Self {

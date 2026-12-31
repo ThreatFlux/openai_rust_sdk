@@ -14,7 +14,7 @@
 //! - `DELETE /v1/conversations/{id}/items/{item_id}` - Delete an item
 //! - `GET /v1/conversations/{id}/items` - List items
 
-use crate::models::shapes::{setters, string_enum, text_or_list};
+use crate::models::shapes::{Unmodeled, setters, string_enum, text_or_list};
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -128,7 +128,7 @@ pub struct ConversationItem {
 
     /// All other fields of the item, as received.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl ConversationItem {

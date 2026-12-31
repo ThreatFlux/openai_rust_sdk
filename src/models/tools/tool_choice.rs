@@ -1,6 +1,6 @@
 //! Tool choice settings
 
-use crate::models::shapes::string_enum;
+use crate::models::shapes::{Unmodeled, string_enum};
 use crate::{De, Ser};
 use serde_json::Value;
 
@@ -33,7 +33,7 @@ pub enum EnhancedToolChoice {
 
     /// A choice that this SDK doesn't model, sent as it is
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl From<ToolReference> for EnhancedToolChoice {
@@ -166,7 +166,7 @@ pub enum ToolReference {
     /// Any other tool, by type and name
     Tool(SpecificToolChoice),
     /// A reference that this SDK doesn't model
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl ToolReference {

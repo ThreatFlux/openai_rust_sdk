@@ -27,7 +27,7 @@ macro_rules! typed_events {
         pub enum $name {
             $($(#[$variant_meta])* $variant($payload),)*
             /// An event type this crate has no variant for, with its complete JSON
-            Unknown(serde_json::Value),
+            Unknown($crate::models::shapes::Unmodeled<serde_json::Value>),
         }
 
         impl TryFrom<serde_json::Value> for $name {
@@ -38,7 +38,7 @@ macro_rules! typed_events {
                     $(Some($tag) => {
                         $crate::models::typed_events::decode_payload(event).map(Self::$variant)
                     })*
-                    _ => Ok(Self::Unknown(event)),
+                    _ => Ok(Self::Unknown(event.into())),
                 }
             }
         }

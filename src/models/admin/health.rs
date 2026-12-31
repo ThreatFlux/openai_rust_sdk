@@ -1,5 +1,6 @@
 //! Health alerts and the rules that trigger them
 
+use crate::models::shapes::Unmodeled;
 use crate::models::wire::{open_enum, reply, request};
 use crate::{De, Ser};
 use serde_json::Value;
@@ -70,7 +71,7 @@ pub enum HealthAlertCondition {
     },
     /// A condition this version of the crate doesn't know
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Requests a health alert rule looks at. An empty or absent list means all.
@@ -307,5 +308,5 @@ pub enum HealthAlertMeasurement {
     },
     /// A measurement this version of the crate doesn't know
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }

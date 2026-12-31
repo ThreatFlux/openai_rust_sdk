@@ -2,6 +2,7 @@
 //!
 //! Transcription options, usage, speaker labels and stream events.
 
+use crate::models::shapes::Unmodeled;
 use crate::models::typed_events::typed_events;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
@@ -110,7 +111,7 @@ pub enum TranscriptionUsage {
     },
     /// A kind of usage this crate has no variant for
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Tokens billed for a transcription
@@ -155,7 +156,7 @@ pub struct DiarizedTranscription {
     pub usage: Option<TranscriptionUsage>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// What one speaker said without interruption
@@ -174,7 +175,7 @@ pub struct SpeakerSegment {
     pub speaker: String,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 typed_events! {
@@ -203,7 +204,7 @@ pub struct TranscriptDelta {
     pub segment_id: Option<String>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The end of a streamed transcript
@@ -223,7 +224,7 @@ pub struct TranscriptDone {
     pub usage: Option<TranscriptionUsage>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 typed_events! {
@@ -244,7 +245,7 @@ pub struct SpeechAudioDelta {
     pub audio: String,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The end of streamed speech
@@ -256,7 +257,7 @@ pub struct SpeechAudioDone {
     pub usage: Option<SpeechUsage>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Tokens used to generate speech

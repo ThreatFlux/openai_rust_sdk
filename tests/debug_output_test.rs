@@ -1,0 +1,81 @@
+//! What the crate doesn't model stays whole for callers but out of `Debug` output, because it can
+//! hold a credential
+
+#![allow(clippy::pedantic, clippy::nursery)]
+
+use openai_rust_sdk::api::agents::AgentEventEnvelope;
+use openai_rust_sdk::models::audio::{SpeechStreamEvent, TranscriptionStreamEvent};
+use openai_rust_sdk::models::images::ImageStreamEvent;
+use openai_rust_sdk::models::live::LiveServerEvent;
+use openai_rust_sdk::models::realtime::{RealtimeServerEvent, RealtimeTranslationServerEvent};
+use openai_rust_sdk::models::responses_v2::ResponseStreamEnvelope;
+use openai_rust_sdk::webhooks::WebhookEvent;
+use serde_json::{Value, json};
+use std::fmt::Debug;
+
+/// Check that neither form of `Debug` prints the marker
+fn check(value: &impl Debug) {
+    for debug in [format!("{value:?}"), format!("{value:#?}")] {
+        assert!(!debug.contains("sentinel"), "{debug}");
+        assert!(debug.contains("new_token"), "{debug}");
+    }
+}
+
+/// An event of a type that the crate doesn't know
+fn unknown() -> Value {
+    json!({"type": "brand.new", "new_token": {"value": "sentinel"}})
+}
+
+#[test]
+fn unknown_events_keep_their_json_but_dont_print_it() {
+    macro_rules! check_events {
+        ($($event:ident),+) => {$(
+            let event = $event::try_from(unknown()).unwrap();
+            check(&event);
+            let $event::Unknown(json) = event else {
+                panic!("{event:?}");
+            };
+            assert_eq!(json, unknown());
+        )+};
+    }
+    check_events!(
+        RealtimeServerEvent,
+        RealtimeTranslationServerEvent,
+        TranscriptionStreamEvent,
+        SpeechStreamEvent,
+        ImageStreamEvent
+    );
+    let live: LiveServerEvent = serde_json::from_value(unknown()).unwrap();
+    check(&live);
+    assert_eq!(serde_json::to_value(live).unwrap(), unknown());
+}
+
+#[test]
+fn event_envelopes_keep_their_json_but_dont_print_it() {
+    let envelope = ResponseStreamEnvelope::from_payload(unknown()).unwrap();
+    check(&envelope);
+    assert_eq!(envelope.payload, unknown());
+    let envelope = AgentEventEnvelope::from_payload(unknown()).unwrap();
+    check(&envelope);
+    assert_eq!(envelope.payload, unknown());
+
+    let json = json!({"id": "evt_1", "object": "event", "type": "brand.new", "created_at": 1,
+        "data": {"id": "r", "new_token": "sentinel"}, "extra_token": "sentinel"});
+    let event: WebhookEvent = serde_json::from_value(json.clone()).unwrap();
+    check(&event);
+    assert_eq!(event.data["new_token"], "sentinel");
+    assert_eq!(serde_json::to_value(event).unwrap(), json);
+}
+
+#[test]
+fn new_fields_of_a_known_event_dont_print() {
+    let json = json!({"type": "response.output_audio.delta", "event_id": "e", "response_id": "r",
+        "item_id": "i", "output_index": 0, "content_index": 0, "delta": "AAE=",
+        "new_token": "sentinel"});
+    let event = RealtimeServerEvent::try_from(json).unwrap();
+    check(&event);
+    let RealtimeServerEvent::ResponseOutputAudioDelta(delta) = event else {
+        panic!("{event:?}");
+    };
+    assert_eq!(delta.extra["new_token"], "sentinel");
+}

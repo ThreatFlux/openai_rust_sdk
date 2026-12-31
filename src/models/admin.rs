@@ -7,7 +7,7 @@
 //! logs and usage. The submodules hold the other resources, and everything is
 //! re-exported here.
 
-use crate::models::shapes::Secret;
+use crate::models::shapes::{Secret, Unmodeled};
 use crate::models::wire::reply;
 use crate::{De, Ser};
 use serde_json::Value;
@@ -97,7 +97,7 @@ pub type ProjectRateLimitList = AdminList<ProjectRateLimit>;
 
 reply! {
     /// An organization administration API key.
-    @secret AdminApiKey {
+    AdminApiKey {
         /// Always `organization.admin_api_key`
         object: String,
         /// Key ID
@@ -744,7 +744,7 @@ mod tests {
             expires_at: Some(1_700_086_400),
             accepted_at: None,
             projects: Vec::new(),
-            extra: serde_json::Map::new(),
+            extra: Unmodeled::default(),
         };
         let json = serde_json::to_string(&invite).unwrap();
         let deserialized: Invite = serde_json::from_str(&json).unwrap();
@@ -789,7 +789,7 @@ mod tests {
             external_key_id: None,
             residency: None,
             access_programs: None,
-            extra: serde_json::Map::new(),
+            extra: Unmodeled::default(),
         };
         let json = serde_json::to_string(&project).unwrap();
         assert!(!json.contains("archived_at"));

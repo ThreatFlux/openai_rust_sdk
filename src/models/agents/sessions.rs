@@ -3,7 +3,7 @@
 use super::agent::{SessionAgent, SessionAgentConfig, UpdateSessionAgent};
 use super::environments::{Environment, EnvironmentConfig};
 use super::input::{AgentContent, ComputerUseRequest, SessionInput, SessionInputEvent};
-use crate::models::shapes::{Change, setters, string_enum};
+use crate::models::shapes::{Change, Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -65,7 +65,7 @@ pub struct PromptCacheOptions {
     pub ttl: Option<PromptCacheTtl>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl PromptCacheOptions {
@@ -92,7 +92,7 @@ pub struct AccessPrograms {
     pub cyber: Option<CyberAccessProgram>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl AccessPrograms {
@@ -119,7 +119,7 @@ pub struct SessionExpiration {
     pub minutes: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl SessionExpiration {
@@ -129,7 +129,7 @@ impl SessionExpiration {
         Self {
             anchor: "last_active_at".to_string(),
             minutes,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -147,7 +147,7 @@ pub struct SessionBudget {
     pub consumed: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl SessionBudget {
@@ -176,7 +176,7 @@ pub struct SessionStreamOptions {
     pub include_obfuscation: Option<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl SessionStreamOptions {
@@ -249,7 +249,7 @@ pub struct CreateAgentSessionRequest {
     pub stream_options: Option<SessionStreamOptions>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CreateAgentSessionRequest {
@@ -312,7 +312,7 @@ pub struct UpdateAgentSessionRequest {
     pub metadata: Change<HashMap<String, String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl UpdateAgentSessionRequest {
@@ -351,7 +351,7 @@ pub struct TokenUsage {
     pub total_tokens: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A breakdown of input token usage for a session or turn.
@@ -361,7 +361,7 @@ pub struct InputTokenDetails {
     pub cached_tokens: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A breakdown of output token usage for a session or turn.
@@ -371,7 +371,7 @@ pub struct OutputTokenDetails {
     pub reasoning_tokens: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The outcome a session is working towards.
@@ -389,7 +389,7 @@ pub struct SessionOutcome {
     pub remaining_iterations: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An action that must be completed before a session can continue.
@@ -421,7 +421,7 @@ pub enum RequiredAction {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Respond to an MCP tool-call approval request.
@@ -435,7 +435,7 @@ pub struct McpApprovalAction {
     pub request: McpToolCallRequest,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An MCP tool call that waits for approval.
@@ -456,7 +456,7 @@ pub struct McpToolCallRequest {
     pub message: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Run a function tool and submit its result.
@@ -472,7 +472,7 @@ pub struct FunctionCallAction {
     pub arguments: Value,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A Managed Agents session.
@@ -529,5 +529,5 @@ pub struct AgentSession {
     pub usage: Option<TokenUsage>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

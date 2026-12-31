@@ -135,7 +135,8 @@ impl VectorStoreFileBatchRequest {
     }
 
     /// Check that the request has either `file_ids` or `files`. The settings for all files go only
-    /// with `file_ids`: the API ignores them next to `files`.
+    /// with `file_ids`: the API ignores them next to `files`. [`ChunkingStrategy::Other`] is only
+    /// in replies, so it is refused too.
     pub fn validate(&self) -> Result<(), String> {
         let has_settings = self.chunking_strategy.is_some() || self.attributes.is_some();
         let problem = match (self.file_ids.is_empty(), self.files.is_empty()) {
@@ -144,7 +145,13 @@ impl VectorStoreFileBatchRequest {
             (true, false) if has_settings => {
                 "Set the chunking strategy and attributes on each of the files instead"
             }
-            _ => return Ok(()),
+            _ => {
+                ChunkingStrategy::check_request(self.chunking_strategy.as_ref())?;
+                return self
+                    .files
+                    .iter()
+                    .try_for_each(VectorStoreFileRequest::validate);
+            }
         };
         Err(problem.to_string())
     }

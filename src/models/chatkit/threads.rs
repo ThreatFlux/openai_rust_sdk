@@ -1,6 +1,6 @@
 //! ChatKit threads and their items
 
-use crate::models::shapes::string_enum;
+use crate::models::shapes::{Unmodeled, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -28,7 +28,7 @@ pub enum ChatKitThreadStatus {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Represents a ChatKit thread and its current status.
@@ -49,7 +49,7 @@ pub struct ChatKitThread {
     pub user: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An item of a thread.
@@ -77,7 +77,7 @@ pub enum ChatKitThreadItem {
     TaskGroup(TaskGroupItem),
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// User-authored messages within a thread.
@@ -102,7 +102,7 @@ pub struct UserMessageItem {
     pub inference_options: Option<InferenceOptions>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A part of a user message.
@@ -124,7 +124,7 @@ pub enum UserMessageContent {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 string_enum! {
@@ -154,7 +154,7 @@ pub struct ThreadAttachment {
     pub preview_url: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Model and tool overrides applied when generating the assistant response.
@@ -168,7 +168,7 @@ pub struct InferenceOptions {
     pub model: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Tool selection that the assistant should honor when executing the item.
@@ -178,7 +178,7 @@ pub struct InferenceToolChoice {
     pub id: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Assistant-authored message within a thread.
@@ -197,7 +197,7 @@ pub struct AssistantMessageItem {
     pub content: Vec<AssistantText>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Assistant response text accompanied by optional annotations.
@@ -213,7 +213,7 @@ pub struct AssistantText {
     pub annotations: Vec<TextAnnotation>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A source that an assistant text cites.
@@ -235,7 +235,7 @@ pub enum TextAnnotation {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Attachment source referenced by an annotation.
@@ -248,7 +248,7 @@ pub struct FileSource {
     pub filename: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// URL backing an annotation entry.
@@ -261,7 +261,7 @@ pub struct UrlSource {
     pub url: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Thread item that renders a widget payload.
@@ -279,7 +279,7 @@ pub struct WidgetItem {
     pub widget: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 string_enum! {
@@ -316,7 +316,7 @@ pub struct ClientToolCallItem {
     pub output: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 string_enum! {
@@ -350,7 +350,7 @@ pub struct TaskItem {
     pub summary: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Collection of workflow tasks grouped together in the thread.
@@ -369,7 +369,7 @@ pub struct TaskGroupItem {
     pub tasks: Vec<GroupedTask>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Task entry that appears within a TaskGroup.
@@ -386,5 +386,5 @@ pub struct GroupedTask {
     pub summary: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

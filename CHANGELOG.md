@@ -128,9 +128,11 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   mark ([RUSTSEC-2026-0733](https://rustsec.org/advisories/RUSTSEC-2026-0733)), with
   a parser of the crate's own.
 - Debug output of administration replies no longer shows new API keys and signing
-  secrets. Types that take or hold a credential, such as MCP tools and vault
-  credentials, print only the names of fields that the crate doesn't know. So do requests kept as
-  JSON, and setup commands and inline files of agent environments aren't shown at all.
+  secrets. Events, variants and fields that the crate doesn't know are kept whole, but print
+  only the names of their fields. So do webhook data, the JSON of an event envelope, and requests
+  kept as JSON. Setup commands and inline files of agent environments aren't shown at all.
+- Vector store requests with `ChunkingStrategy::Other`, which is only in replies, are errors
+  before they are sent.
 - Builder methods no longer leave two settings in a request that the API doesn't take together:
   `previous_response_id` and `conversation`, and the `server_url`, `connector_id` and `tunnel_id`
   of an MCP tool. The last one set counts. Another server for an MCP tool also clears

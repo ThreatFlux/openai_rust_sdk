@@ -2,7 +2,7 @@
 
 use super::{CreateResponseRequest, MultiAgentConfig};
 pub use crate::models::agents::{AccessPrograms, CyberAccessProgram};
-use crate::models::shapes::{setters, string_enum};
+use crate::models::shapes::{Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -215,7 +215,7 @@ pub struct ResponseCreateOptions {
     /// Request fields this crate doesn't model. They replace a modelled field
     /// of the same name.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 setters! {

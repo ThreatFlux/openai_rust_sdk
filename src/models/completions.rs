@@ -1,7 +1,7 @@
 //! Models of the legacy Completions API (`POST /v1/completions`)
 
 use crate::models::chat_completions::CompletionUsage;
-use crate::models::shapes::setters;
+use crate::models::shapes::{Unmodeled, setters};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -58,7 +58,7 @@ pub struct CompletionRequest {
     pub user: Option<String>,
     /// Further fields to send, such as `stream_options`
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CompletionRequest {
@@ -82,7 +82,7 @@ impl CompletionRequest {
             temperature: None,
             top_p: None,
             user: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -160,7 +160,7 @@ pub struct Completion {
     pub usage: Option<CompletionUsage>,
     /// Fields this SDK doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// One text of a legacy completion

@@ -7,6 +7,7 @@ use crate::models::responses::message_types::{
 };
 use crate::models::responses::schema_types::{JsonSchemaSpec, ResponseFormat};
 use crate::models::responses::usage_types::{PromptTemplate, PromptVariable};
+use crate::models::shapes::Unmodeled;
 use crate::models::tools::{EnhancedTool, EnhancedToolChoice};
 use crate::schema::SchemaBuilder;
 
@@ -100,7 +101,7 @@ pub struct ResponseError {
     pub error_type: Option<String>,
     /// Any additional fields supplied by the service
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Token usage metrics returned by the Responses API
@@ -131,7 +132,7 @@ pub struct ResponseUsage {
     pub output_tokens_details: Option<CompletionTokenDetails>,
     /// Any other usage metrics
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Token count returned by `POST /v1/responses/input_tokens`.
@@ -160,7 +161,7 @@ pub struct PromptTokenDetails {
     pub cache_write_tokens_details: Option<CacheWriteTokenDetails>,
     /// Any other input token metrics
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Tokens written to the prompt cache, by retention period
@@ -191,7 +192,7 @@ pub struct CompletionTokenDetails {
     pub audio_tokens: Option<u32>,
     /// Any other output token metrics
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Primary response object returned by the OpenAI Responses API
@@ -230,7 +231,7 @@ pub struct ResponseObject {
     pub metadata: Option<HashMap<String, Value>>,
     /// Any additional fields returned by the service that we do not explicitly model
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl ResponseObject {
@@ -311,7 +312,7 @@ pub struct ResponseItem {
     pub content: Vec<ContentPart>,
     /// Additional fields depending on the item type
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl ResponseItem {
@@ -338,7 +339,7 @@ pub struct ContentPart {
     pub annotations: Option<Vec<Annotation>>,
     /// Additional data specific to the content type
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl ContentPart {
@@ -356,7 +357,7 @@ pub struct Annotation {
     pub annotation_type: String,
     /// Additional annotation attributes
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 // -----------------------------------------------------------------------------
@@ -481,7 +482,7 @@ pub struct StreamOptions {
     pub include_obfuscation: Option<bool>,
     /// Catch-all for forward compatibility
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// The conversation that a response belongs to
@@ -502,7 +503,7 @@ pub struct ConversationObject {
     pub id: String,
     /// Additional conversation fields
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl ConversationObject {
@@ -511,7 +512,7 @@ impl ConversationObject {
     pub fn new(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
-            extra: HashMap::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -1314,9 +1315,9 @@ mod tests {
                     part_type: "output_text".to_string(),
                     text: Some("Hi there".to_string()),
                     annotations: None,
-                    extra: HashMap::new(),
+                    extra: Unmodeled::default(),
                 }],
-                extra: HashMap::new(),
+                extra: Unmodeled::default(),
             }],
             usage: Some(ResponseUsage {
                 input_tokens: 12,
@@ -1374,7 +1375,7 @@ mod tests {
             status: Some("completed".to_string()),
             role: None,
             content: Vec::new(),
-            extra: tool_call_extra,
+            extra: tool_call_extra.into(),
         };
 
         let mut function_call_extra = HashMap::new();
@@ -1395,7 +1396,7 @@ mod tests {
             status: Some("completed".to_string()),
             role: None,
             content: Vec::new(),
-            extra: function_call_extra,
+            extra: function_call_extra.into(),
         };
 
         let response = ResponseObject {
@@ -1624,9 +1625,9 @@ mod tests {
                 part_type: "output_text".into(),
                 text: Some("Hello".into()),
                 annotations: None,
-                extra: HashMap::new(),
+                extra: Unmodeled::default(),
             }],
-            extra: HashMap::new(),
+            extra: Unmodeled::default(),
         };
 
         let response = ResponseObject {
@@ -1640,7 +1641,7 @@ mod tests {
             output_text: None,
             model: Some("gpt".into()),
             error: None,
-            extra: HashMap::new(),
+            extra: Unmodeled::default(),
         };
 
         assert_eq!(response.first_text(), Some("Hello".into()));

@@ -285,7 +285,10 @@ fn every_server_event_has_a_variant() {
 fn unknown_server_events_keep_their_json() {
     let event = json!({"type": "brand.new", "a": 1});
     let decoded = RealtimeServerEvent::try_from(event.clone()).unwrap();
-    assert!(matches!(decoded, RealtimeServerEvent::Unknown(json) if json == event));
+    let RealtimeServerEvent::Unknown(json) = &decoded else {
+        panic!("{decoded:?}");
+    };
+    assert_eq!(*json, event);
 }
 
 #[test]

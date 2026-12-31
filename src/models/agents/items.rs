@@ -3,7 +3,7 @@
 use super::input::{
     AgentContent, ComputerUseRequest, ComputerUseResponse, ContentPart, MessagePhase,
 };
-use crate::models::shapes::string_enum;
+use crate::models::shapes::{Unmodeled, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -89,7 +89,7 @@ pub enum SessionItem {
     CloseSubagentCall(SubagentCallItem),
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// A user or assistant message recorded in a session.
@@ -113,7 +113,7 @@ pub struct MessageItem {
     pub phase: Option<MessagePhase>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A reasoning item produced by the agent.
@@ -131,7 +131,7 @@ pub struct ReasoningItem {
     pub status: Option<ItemStatus>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A function call produced by the agent.
@@ -151,7 +151,7 @@ pub struct FunctionCallItem {
     pub status: ItemStatus,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The result supplied for a function call.
@@ -173,7 +173,7 @@ pub struct FunctionCallOutputItem {
     pub error: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A message exchanged between agent threads.
@@ -192,7 +192,7 @@ pub struct AgentMessageItem {
     pub content: Vec<ContentPart>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A call to a tool on an MCP server.
@@ -218,7 +218,7 @@ pub struct McpCallItem {
     pub error: Option<Value>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// One execution of the platform-provided computer-use capability.
@@ -239,7 +239,7 @@ pub struct ComputerUseCallItem {
     pub output: Option<ComputerScreenshot>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A browser screenshot emitted by the model during computer use.
@@ -252,7 +252,7 @@ pub struct ComputerScreenshot {
     pub image_url: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A credential-free history record of the emitted login request.
@@ -268,7 +268,7 @@ pub struct ComputerUseApprovalRequestItem {
     pub id: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A credential-free record of an admitted response, not proof of completion.
@@ -284,7 +284,7 @@ pub struct ComputerUseApprovalResultItem {
     pub response: ComputerUseResponse,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A web search call produced by the agent.
@@ -301,7 +301,7 @@ pub struct WebSearchCallItem {
     pub action: Option<WebSearchAction>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An action performed by the web search tool.
@@ -341,7 +341,7 @@ pub enum WebSearchAction {
     Unspecified,
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// A command execution produced by the agent.
@@ -369,7 +369,7 @@ pub struct CommandExecutionItem {
     pub duration_ms: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A call that creates, messages, resumes, waits for, interrupts or closes a subagent. Which
@@ -405,5 +405,5 @@ pub struct SubagentCallItem {
     pub recipient_agent_ids: Option<Vec<String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

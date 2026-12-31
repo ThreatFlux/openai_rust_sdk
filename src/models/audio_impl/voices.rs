@@ -2,6 +2,7 @@
 //!
 //! Custom voices and the consent recordings behind them.
 
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -40,7 +41,7 @@ pub struct CustomVoice {
     pub prompt: Option<String>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Request for a voice made from a text description.
@@ -104,7 +105,7 @@ pub struct VoiceConsent {
     pub created_at: u64,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A page of consent recordings

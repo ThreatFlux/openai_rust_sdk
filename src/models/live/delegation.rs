@@ -79,7 +79,7 @@ pub struct LiveReasoning {
     pub summary: Option<LiveReasoningSummary>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveReasoning {
@@ -107,7 +107,7 @@ pub struct LiveTextOptions {
     pub verbosity: Option<LiveVerbosity>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveTextOptions {
@@ -163,7 +163,7 @@ pub struct LiveResponsesSettings {
     pub include_input_audio: Option<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveResponsesSettings {
@@ -181,7 +181,7 @@ impl LiveResponsesSettings {
             tool_choice: None,
             parallel_tool_calls: None,
             include_input_audio: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -237,7 +237,7 @@ pub struct LiveResponsesSettingsUpdate {
     pub parallel_tool_calls: Change<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveResponsesSettingsUpdate {
@@ -272,7 +272,7 @@ pub struct LiveDecisionsSettings {
     pub model: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveDecisionsSettings {
@@ -282,7 +282,7 @@ impl LiveDecisionsSettings {
         Self {
             questions,
             model: model.into(),
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -299,7 +299,7 @@ pub struct LiveDecisionsSettingsUpdate {
     pub questions: Option<Vec<DecisionQuestion>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveDecisionsSettingsUpdate {
@@ -332,7 +332,7 @@ pub struct LiveClientDelegation {
     pub acknowledgement_delay_ms: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveClientDelegation {
@@ -365,7 +365,7 @@ pub struct LiveResponsesDelegation {
     pub responses: LiveResponsesSettings,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveResponsesDelegation {
@@ -375,7 +375,7 @@ impl LiveResponsesDelegation {
         Self {
             responses,
             acknowledgement_delay_ms: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -400,7 +400,7 @@ pub struct LiveDecisionsDelegation {
     pub decisions: LiveDecisionsSettings,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveDecisionsDelegation {
@@ -410,7 +410,7 @@ impl LiveDecisionsDelegation {
         Self {
             decisions,
             acknowledgement_delay_ms: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -438,7 +438,7 @@ pub struct LiveResponsesDelegationUpdate {
     pub responses: Option<LiveResponsesSettingsUpdate>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveResponsesDelegationUpdate {
@@ -473,7 +473,7 @@ pub struct LiveDecisionsDelegationUpdate {
     pub decisions: Option<LiveDecisionsSettingsUpdate>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveDecisionsDelegationUpdate {
@@ -541,7 +541,7 @@ pub struct LiveDecisionQuestions {
     pub questions: Vec<DecisionQuestion>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveDecisionQuestions {
@@ -550,7 +550,7 @@ impl LiveDecisionQuestions {
     pub fn new(questions: Vec<DecisionQuestion>) -> Self {
         Self {
             questions,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -568,7 +568,7 @@ pub struct LiveDecisionTrigger {
     pub decisions: LiveDecisionQuestions,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveDecisionTrigger {
@@ -579,7 +579,7 @@ impl LiveDecisionTrigger {
             kind: "decisions".to_string(),
             event_type,
             decisions,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }

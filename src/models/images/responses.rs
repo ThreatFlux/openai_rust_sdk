@@ -4,6 +4,7 @@
 //! and response utilities.
 
 use super::types::{ImageBackground, ImageOutputFormat, ImageQuality, ImageSize};
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -52,7 +53,7 @@ pub struct ImageResponse {
 
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Tokens used by an image model
@@ -73,7 +74,7 @@ pub struct ImageUsage {
     pub output_tokens_details: Option<ImageTokensDetails>,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Image model tokens by kind
@@ -88,7 +89,7 @@ pub struct ImageTokensDetails {
     pub image_tokens: u64,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Tokens used by the model that wrote `svg` output
@@ -108,7 +109,7 @@ pub struct SvgUsage {
     pub reasoning_tokens: u64,
     /// Fields this crate doesn't model
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Decode base64 image data. Empty data is an error.

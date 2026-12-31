@@ -1,6 +1,6 @@
 //! Audio settings of Realtime sessions
 
-use crate::models::shapes::{Change, string_enum};
+use crate::models::shapes::{Change, Unmodeled, string_enum};
 use crate::models::wire::settings;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
@@ -28,7 +28,7 @@ pub enum RealtimeAudioFormat {
     Pcma,
     /// A format this SDK doesn't model
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl RealtimeAudioFormat {
@@ -225,7 +225,7 @@ pub enum RealtimeTurnDetection {
     SemanticVad(RealtimeSemanticVad),
     /// A kind this SDK doesn't model
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl From<RealtimeServerVad> for RealtimeTurnDetection {

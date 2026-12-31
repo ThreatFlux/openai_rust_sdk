@@ -59,7 +59,7 @@ pub struct ChatKitWorkflow {
     pub tracing: WorkflowTracing,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Controls diagnostic tracing during the session.
@@ -71,7 +71,7 @@ pub struct WorkflowTracing {
     pub enabled: Option<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl WorkflowTracing {
@@ -97,7 +97,7 @@ pub struct SessionRateLimits {
     pub max_requests_per_1_minute: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl SessionRateLimits {
@@ -129,7 +129,7 @@ pub struct ChatKitConfiguration {
     pub history: Option<ThreadHistory>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl ChatKitConfiguration {
@@ -157,7 +157,7 @@ pub struct ThreadTitling {
     pub enabled: Option<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl ThreadTitling {
@@ -190,7 +190,7 @@ pub struct FileUploads {
     pub max_files: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl FileUploads {
@@ -221,7 +221,7 @@ pub struct ThreadHistory {
     pub recent_threads: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl ThreadHistory {
@@ -258,7 +258,7 @@ pub struct WorkflowReference {
     pub tracing: Option<WorkflowTracing>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl WorkflowReference {
@@ -270,7 +270,7 @@ impl WorkflowReference {
             version: None,
             state_variables: None,
             tracing: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -293,7 +293,7 @@ pub struct SessionLifetime {
     pub seconds: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl SessionLifetime {
@@ -303,7 +303,7 @@ impl SessionLifetime {
         Self {
             anchor: "created_at".to_string(),
             seconds,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -329,7 +329,7 @@ pub struct CreateChatKitSessionRequest {
     pub chatkit_configuration: Option<ChatKitConfiguration>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CreateChatKitSessionRequest {
@@ -342,7 +342,7 @@ impl CreateChatKitSessionRequest {
             expires_after: None,
             rate_limits: None,
             chatkit_configuration: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }

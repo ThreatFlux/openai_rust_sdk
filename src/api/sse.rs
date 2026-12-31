@@ -6,8 +6,8 @@ use reqwest::header::CONTENT_TYPE;
 use std::fmt::Display;
 use std::time::Duration;
 
-/// One server-sent event
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// One server-sent event. `Debug` leaves its data out, which can hold a credential.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SseEvent {
     /// Event name. `message` if the server gives none.
     pub event: String,
@@ -17,6 +17,17 @@ pub struct SseEvent {
     pub id: String,
     /// Reconnection time that came with this event
     pub retry: Option<Duration>,
+}
+
+impl std::fmt::Debug for SseEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SseEvent")
+            .field("event", &self.event)
+            .field("data", &format_args!("***"))
+            .field("id", &self.id)
+            .field("retry", &self.retry)
+            .finish()
+    }
 }
 
 /// Splits the bytes of a stream into events

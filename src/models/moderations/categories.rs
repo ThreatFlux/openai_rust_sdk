@@ -1,5 +1,6 @@
 //! Category flags indicating which policies are violated
 
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -71,5 +72,5 @@ pub struct ModerationCategories {
 
     /// Categories that this crate doesn't know
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

@@ -121,7 +121,7 @@ pub enum ChunkingStrategy {
         chunk_overlap_tokens: u32,
     },
     /// Only in replies: the strategy is unknown, as for files that were added
-    /// before the API recorded it
+    /// before the API recorded it. A request with it is an error.
     Other,
 }
 
@@ -183,6 +183,15 @@ impl From<ChunkingStrategy> for ChunkingWire {
 }
 
 impl ChunkingStrategy {
+    /// Check that a request doesn't have [`Other`](Self::Other), which is only in replies
+    pub(crate) fn check_request(strategy: Option<&Self>) -> Result<(), String> {
+        if strategy == Some(&Self::Other) {
+            Err("ChunkingStrategy::Other is only in replies; set Auto or Static".to_string())
+        } else {
+            Ok(())
+        }
+    }
+
     /// Create a new automatic chunking strategy
     #[must_use]
     pub fn auto() -> Self {

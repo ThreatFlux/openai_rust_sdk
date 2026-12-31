@@ -4,7 +4,7 @@ use crate::error::Result;
 use crate::models::decisions::{DecisionInputItem, DecisionResponse};
 use crate::models::live::{LiveSession, LiveTranscriptSource};
 use crate::models::responses_v2::ResponseStreamEnvelope;
-use crate::models::shapes::string_enum;
+use crate::models::shapes::{Unmodeled, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -149,7 +149,7 @@ pub enum LiveServerEvent {
     /// A value this SDK doesn't model, kept as raw JSON. A known type whose
     /// fields do not match the documented shape also lands here.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl LiveServerEvent {
@@ -179,7 +179,7 @@ pub struct LiveSessionEvent {
     pub session: LiveSession,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A change of state without further details.
@@ -192,7 +192,7 @@ pub struct LiveAck {
     pub client_event_id: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Confirms added context.
@@ -211,7 +211,7 @@ pub struct LiveContextAppended {
     pub end_ms: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// New text of a transcript.
@@ -232,7 +232,7 @@ pub struct LiveTranscriptDelta {
     pub delta: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A chunk of the model's speech.
@@ -251,7 +251,7 @@ pub struct LiveOutputAudio {
     pub end_ms: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 string_enum! {
@@ -287,7 +287,7 @@ pub struct LiveDelegationItem {
     pub video_frame_count: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Returned when the Live model delegates work to your application, Responses, or Decisions.
@@ -308,7 +308,7 @@ pub struct LiveDelegationEvent {
     pub delegation: LiveDelegationItem,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A chunk of a camera frame for client-owned work. Follows session.delegation.created. Concatenate
@@ -336,7 +336,7 @@ pub struct LiveDelegationVideo {
     pub delta: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The outcome of a decision.
@@ -352,7 +352,7 @@ pub enum LiveDecisionResult {
     },
     /// An outcome this SDK doesn't model, kept as raw JSON.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// A Decision API event for a Live delegation or transcript trigger. For a trigger, source_event_id
@@ -377,7 +377,7 @@ pub struct LiveDecisionEvent {
     pub event: LiveDecisionResult,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An item that later decisions of a session consider.
@@ -420,7 +420,7 @@ pub struct LiveDecisionItemEvent {
     pub item: LiveDecisionItem,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An input item was removed from future decisions.
@@ -435,7 +435,7 @@ pub struct LiveDecisionItemDeleted {
     pub item_id: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A streaming Responses API event from a backend delegated to by the Live session. Use the outer
@@ -454,10 +454,10 @@ pub struct LiveResponseEvent {
     /// The nested Responses streaming event. Dispatch on its type field. Response lifecycle
     /// snapshots omit input and clear instructions, tools, and output to keep messages small;
     /// consume granular output events for the generated content.
-    pub event: Value,
+    pub event: Unmodeled<Value>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveResponseEvent {
@@ -467,7 +467,7 @@ impl LiveResponseEvent {
     ///
     /// Fails when the nested event does not have the shape of its type.
     pub fn response(&self) -> Result<ResponseStreamEnvelope> {
-        ResponseStreamEnvelope::from_payload(self.event.clone())
+        ResponseStreamEnvelope::from_payload(self.event.0.clone())
     }
 }
 
@@ -491,7 +491,7 @@ pub struct LiveUsage {
     pub paused_seconds: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// The latest measured context-window usage of the Live model. This is separate from billing usage
@@ -503,7 +503,7 @@ pub struct LiveContextWindow {
     pub usage_ratio: f64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Reports cumulative Live usage and, when available, the most recent context-window usage.
@@ -522,7 +522,7 @@ pub struct LiveUsageEvent {
     pub context_window: Option<LiveContextWindow>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 string_enum! {
@@ -560,7 +560,7 @@ pub struct LiveSessionClosed {
     pub usage: LiveUsage,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// What went wrong.
@@ -583,7 +583,7 @@ pub struct LiveError {
     pub client_event_id: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Reports an error in the Live session, such as an invalid client command. Use
@@ -599,7 +599,7 @@ pub struct LiveErrorEvent {
     pub error: LiveError,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An informational notice about the Live session, such as the event permissions applied to a
@@ -617,7 +617,7 @@ pub struct LiveInfoEvent {
     pub message: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A keypad tone.
@@ -632,7 +632,7 @@ pub struct LiveDtmfEvent {
     pub client_event_id: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Progress of a phone call.
@@ -644,7 +644,7 @@ pub struct LiveCallEvent {
     pub session_id: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An asynchronous outbound SIP setup failure. Delivered only to sideband observers.
@@ -658,5 +658,5 @@ pub struct LiveCallFailed {
     pub error: LiveError,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

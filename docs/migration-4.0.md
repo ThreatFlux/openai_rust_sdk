@@ -78,6 +78,17 @@ transcript of what was said.
 `api::streaming::process_stream_event` takes the crate's own `SseEvent` instead of a
 type of the `eventsource-stream` crate.
 
+## JSON that the crate doesn't model
+
+Fields and events that the crate doesn't know can hold a credential, so `Debug` prints only the
+names of their fields. Their type is `Unmodeled<T>`, in every `extra` field, in the `Other`,
+`Unknown` and `EnhancedTool::Raw` variants, in the `payload` of event envelopes, and in the `data`
+of a `WebhookEvent`.
+
+- You can read it like the map or JSON value inside: `event.payload["type"]`, `item.extra.get("x")`.
+- `extra: json.into()` makes one, and `extra.0` takes the value out.
+- To log the values, print `*event.payload` yourself.
+
 ## Realtime
 
 The pre-GA types described messages that the server no longer sends. The GA types
@@ -118,11 +129,7 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 | `WebSearchConfig` `max_results` and `time_range` | Removed, with their builder methods. `search_context_size` sets how much is read. |
 | `ImageGenerationConfig` `style` and `n` | Removed, with the builder methods `style` and `count` |
 
-`EnhancedTool::Raw` sends a tool that the crate doesn't know: `EnhancedTool::Raw(json.into())`. It
-holds an `Unmodeled<Value>`, which you can read like the JSON value inside, but whose `Debug` output
-leaves the values out, because they can include a credential. So do the `Other` variants and the
-`extra` fields of other types that take credentials, such as MCP tools, and `ShellToolConfig`'s
-`environment`.
+`EnhancedTool::Raw` sends a tool that the crate doesn't know: `EnhancedTool::Raw(json.into())`.
 
 ## Responses
 
@@ -190,6 +197,7 @@ leaves the values out, because they can include a credential. So do the `Other` 
 - `ListFilesParams` has no `before`, because the API doesn't take it.
 - `VectorStoreFileBatchRequest` has the new field `files`, an alternative to `file_ids` for files
   with their own settings. A batch with both, or without any file, is refused before it is sent.
+  So is `ChunkingStrategy::Other` in any vector store request, because it is only in replies.
 - `ModerationInput::Items` carries text and images.
 - The fields of `CategoryScores` are `Option<f64>`, and `None` if the reply has no score for
   the category. `extra` holds categories that the crate doesn't know, also in

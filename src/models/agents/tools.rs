@@ -57,7 +57,7 @@ pub struct WebSearchLocation {
     pub timezone: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl WebSearchLocation {
@@ -257,7 +257,7 @@ pub struct FunctionTool {
     pub is_async: Option<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl FunctionTool {
@@ -274,7 +274,7 @@ impl FunctionTool {
             parameters,
             defer_loading: None,
             is_async: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -360,7 +360,7 @@ pub struct WebSearchTool {
     pub location: Option<WebSearchLocation>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl WebSearchTool {

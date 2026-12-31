@@ -115,6 +115,7 @@ impl VectorStoresApi {
     /// # });
     /// ```
     pub async fn create_vector_store(&self, request: VectorStoreRequest) -> Result<VectorStore> {
+        request.validate().map_err(OpenAIError::InvalidRequest)?;
         self.http_client.post("/v1/vector_stores", &request).await
     }
 
@@ -228,6 +229,7 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         request: VectorStoreRequest,
     ) -> Result<VectorStore> {
+        request.validate().map_err(OpenAIError::InvalidRequest)?;
         let vector_store_id = vector_store_id.into();
         let path = path(&["vector_stores", &vector_store_id])?;
         self.http_client.post(&path, &request).await
@@ -297,6 +299,7 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         request: VectorStoreFileRequest,
     ) -> Result<VectorStoreFile> {
+        request.validate().map_err(OpenAIError::InvalidRequest)?;
         let vector_store_id = vector_store_id.into();
         let path = path(&["vector_stores", &vector_store_id, "files"])?;
         self.http_client.post(&path, &request).await

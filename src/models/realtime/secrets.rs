@@ -206,7 +206,7 @@ settings! {
 
 object! {
     /// Reply of `/v1/realtime/sessions`
-    @secret RealtimeSessionResponse {
+    RealtimeSessionResponse {
         @optional {
             /// Client secret for a client application
             client_secret: RealtimeSessionClientSecret,

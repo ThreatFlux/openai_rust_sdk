@@ -52,7 +52,7 @@ pub enum RealtimeTracing {
     Config(RealtimeTracingConfig),
     /// A setting this SDK doesn't model
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 settings! {
@@ -108,7 +108,7 @@ pub enum RealtimeTruncation {
     RetentionRatio(RealtimeRetentionRatio),
     /// A setting this SDK doesn't model
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 settings! {

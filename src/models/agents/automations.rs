@@ -79,7 +79,7 @@ pub struct NewSessionTargetConfig {
     pub metadata: Option<HashMap<String, String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl NewSessionTargetConfig {
@@ -93,7 +93,7 @@ impl NewSessionTargetConfig {
             input,
             vault_ids: None,
             metadata: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -125,7 +125,7 @@ pub enum AutomationTarget {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// The session that each run starts.
@@ -150,7 +150,7 @@ pub struct NewSessionTarget {
     pub metadata: HashMap<String, String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// How the automation was created, independently of how an invocation started.
@@ -171,7 +171,7 @@ pub enum AutomationCreator {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// An automation. A `periodic` one has `expression` and `timezone`, a `once` one has `run_at`.
@@ -211,7 +211,7 @@ pub struct Automation {
     pub run_at: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Updates configuration; timing fields must match the stored automation type.
@@ -239,7 +239,7 @@ pub struct UpdateAutomationRequest {
     pub run_at: Option<u64>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl UpdateAutomationRequest {
@@ -277,7 +277,7 @@ pub enum InvocationSource {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// One attempted delivery by an automation.
@@ -309,7 +309,7 @@ pub struct AutomationInvocation {
     pub error: Option<ErrorDetail>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// When an automation runs
