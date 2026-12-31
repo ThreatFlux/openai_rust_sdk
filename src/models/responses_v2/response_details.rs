@@ -267,9 +267,7 @@ where
     D: serde::Deserializer<'de>,
 {
     let value = <Value as serde::Deserialize>::deserialize(deserializer)?;
-    unix_seconds(&value).ok_or_else(|| {
-        serde::de::Error::custom(format!("expected a Unix time in seconds, got {value}"))
-    })
+    unix_seconds(&value).ok_or_else(|| serde::de::Error::custom("expected a Unix time in seconds"))
 }
 
 /// Wire shape of [`ResponseItem`], with any role

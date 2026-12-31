@@ -110,13 +110,13 @@ impl ResponseResult {
     where
         T: serde::de::DeserializeOwned,
     {
-        if let Some(data) = self.structured_data() {
+        let parsed = if let Some(data) = self.structured_data() {
             serde_json::from_value(data.clone())
         } else {
             // Try parsing from text content if no structured data
-            let text = self.output_text();
-            serde_json::from_str(&text)
-        }
+            serde_json::from_str(&self.output_text())
+        };
+        parsed.map_err(crate::error::without_value)
     }
 
     /// Check if the response has valid structured data

@@ -1,6 +1,6 @@
 //! Error handling utilities for the HTTP client
 
-use crate::error::{OpenAIError, Result, redact};
+use crate::error::{OpenAIError, Result, json_problem, redact};
 
 /// Request error utilities
 #[must_use]
@@ -11,7 +11,7 @@ pub fn map_request_error(e: &reqwest::Error, context: &str) -> OpenAIError {
 /// Create standard error mappers for common operations
 #[must_use]
 pub fn map_parse_error(e: &serde_json::Error, context: &str) -> OpenAIError {
-    OpenAIError::ParseError(format!("{context}: {e}"))
+    OpenAIError::ParseError(format!("{context}: {}", json_problem(e)))
 }
 
 /// Helper function to extract error text from response

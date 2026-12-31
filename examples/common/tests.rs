@@ -289,3 +289,22 @@ fn test_try_get_api_key_with_key() {
         None => unsafe { env::remove_var("OPENAI_API_KEY") },
     }
 }
+
+#[test]
+fn a_saved_result_overwrites_no_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let name = directory.path().join("my.report.txt");
+    let save = |content: &str| save_new(name.to_str().unwrap(), content.as_bytes()).unwrap();
+    assert_eq!(save("yours"), name);
+    let second = save("new");
+    assert_eq!(second, directory.path().join("my.report-2.txt"));
+    assert_eq!(save("newer"), directory.path().join("my.report-3.txt"));
+    assert_eq!(std::fs::read_to_string(&name).unwrap(), "yours");
+    assert_eq!(std::fs::read_to_string(second).unwrap(), "new");
+
+    let plain = directory.path().join("report");
+    let plain = plain.to_str().unwrap();
+    assert_eq!(new_file(plain).unwrap(), Path::new(plain));
+    assert_eq!(new_file(plain).unwrap(), directory.path().join("report-2"));
+    assert!(new_file(directory.path().join("no/file").to_str().unwrap()).is_err());
+}

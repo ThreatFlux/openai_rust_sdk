@@ -9,6 +9,9 @@
 //! export OPENAI_API_KEY=your_api_key_here
 //! cargo run --example code_interpreter_demo
 //! ```
+//!
+//! The demo deletes its container at the end. The report that it downloads stays in the current
+//! directory, as `downloaded_analysis_report.txt` or, if that exists, with a number in the name.
 
 use openai_rust_sdk::{
     api::{
@@ -25,7 +28,6 @@ use openai_rust_sdk::{
     },
 };
 use std::{collections::HashSet, ffi::OsStr, path::Path};
-use tokio::fs;
 
 mod common;
 
@@ -196,8 +198,9 @@ async fn demo_file_management(
         let content_str = String::from_utf8(content)?;
         println!("📄 File contents:\n{content_str}");
 
-        let output_path = Path::new("downloaded_analysis_report.txt");
-        fs::write(output_path, content_str).await?;
+        // This copy stays when the container is deleted.
+        let output_path =
+            common::save_new("downloaded_analysis_report.txt", content_str.as_bytes())?;
         println!("💾 Saved to: {}", output_path.display());
     } else {
         common::print_problem("\n⚠️ The container has no analysis_report.txt to download.");

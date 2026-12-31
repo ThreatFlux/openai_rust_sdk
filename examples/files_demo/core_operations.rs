@@ -5,7 +5,6 @@ use crate::common::print_problem;
 use crate::files_demo::utilities::{DemoFiles, upload_file_with_logging};
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::models::files::{File, FilePurpose, ListFilesParams, SortOrder};
-use std::path::Path;
 use tokio::fs;
 
 /// Run core file management demos (1-4)
@@ -307,21 +306,15 @@ async fn check_and_report_file_existence(
 async fn download_file_demo(
     files_api: &FilesApi,
     file_id: &str,
-    demo_files: &mut DemoFiles,
+    demo_files: &DemoFiles,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let download_path = format!("downloaded_{}.txt", file_id);
+    let name = format!("downloaded_{}.txt", file_id);
+    let download_path = demo_files.path(&name);
 
-    println!("   💾 Downloading file {} to {}...", file_id, download_path);
-    match files_api
-        .download_file(file_id, Path::new(&download_path))
-        .await
-    {
+    println!("   💾 Downloading file {} to {}...", file_id, name);
+    match files_api.download_file(file_id, &download_path).await {
         Ok(bytes_written) => {
-            println!(
-                "      ✅ Downloaded {} bytes to {}",
-                bytes_written, download_path
-            );
-            demo_files.add_local(download_path.clone());
+            println!("      ✅ Downloaded {} bytes to {}", bytes_written, name);
 
             // Verify the download by reading the file
             match fs::read_to_string(&download_path).await {

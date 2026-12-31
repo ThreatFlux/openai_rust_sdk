@@ -28,12 +28,19 @@ impl JsonSchema {
         Self { schema }
     }
 
-    /// Validate data against this schema
+    /// Validate data against this schema. An error names the place and the rule, but doesn't repeat
+    /// the value.
     pub fn validate(&self, data: &Value) -> Result<()> {
         let validator = jsonschema::validator_for(&self.schema)
             .map_err(|e| OpenAIError::invalid_request(format!("Failed to compile schema: {e}")))?;
 
-        let errors: Vec<String> = validator.iter_errors(data).map(|e| e.to_string()).collect();
+        let errors: Vec<String> = validator
+            .iter_errors(data)
+            .map(|e| match e.instance_path().as_str() {
+                "" => e.masked().to_string(),
+                path => format!("{} at {path}", e.masked()),
+            })
+            .collect();
         if !errors.is_empty() {
             return Err(OpenAIError::invalid_request(format!(
                 "Schema validation failed: {}",
@@ -508,6 +515,31 @@ mod tests {
         });
 
         assert!(schema.validate(&valid_data).is_ok());
+    }
+
+    #[test]
+    fn errors_name_the_place_but_not_the_value() {
+        let schema = SchemaBuilder::object()
+            .property(
+                "tags",
+                SchemaBuilder::array().items(SchemaBuilder::integer()),
+            )
+            .required(&["tags"])
+            .build();
+        let error = schema
+            .validate(&json!({"tags": [1, "MARKER"]}))
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            r#"Invalid request: Schema validation failed: value is not of type "integer" at /tags/1"#
+        );
+        let error = schema.validate(&json!({"other": "MARKER"})).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(r#""tags" is a required property"#)
+        );
+        assert!(!error.to_string().contains("MARKER"), "{error}");
     }
 
     #[test]

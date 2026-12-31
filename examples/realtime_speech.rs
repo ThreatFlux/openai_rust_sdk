@@ -5,6 +5,8 @@
 //! export OPENAI_API_KEY="your-api-key"
 //! SPEECH_TEXT="The library closes in ten minutes." SPEECH_FILE=speech.wav cargo run --example realtime_speech
 //! ```
+//!
+//! If there is a file of that name already, the new one has a number in its name.
 
 use futures::StreamExt;
 use openai_rust_sdk::api::common::ApiClientConstructors;
@@ -20,7 +22,7 @@ mod common;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = std::env::var("SPEECH_TEXT")
         .unwrap_or_else(|_| "The library closes in ten minutes.".to_string());
-    let path = std::env::var("SPEECH_FILE").unwrap_or_else(|_| "speech.wav".to_string());
+    let name = std::env::var("SPEECH_FILE").unwrap_or_else(|_| "speech.wav".to_string());
 
     let request = RealtimeSpeechRequest::new(&text)
         .with_voice(RealtimeVoice::Marin)
@@ -49,8 +51,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     }
-    tokio::fs::write(&path, pcm16_to_wav(&pcm, SPEECH_SAMPLE_RATE, 1)).await?;
-    println!("Saved {path}");
+    let path = common::save_new(&name, &pcm16_to_wav(&pcm, SPEECH_SAMPLE_RATE, 1))?;
+    println!("Saved {}", path.display());
 
     // A model reads the text, so check that it kept to it.
     if transcript.trim() != text.trim() {

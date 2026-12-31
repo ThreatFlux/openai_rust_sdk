@@ -3,14 +3,14 @@
 //! This module contains demonstrations of file upload, batch operations, and monitoring.
 
 use crate::common::{page_note, print_problem};
-use crate::vector_stores_modules::utilities::Created;
+use crate::vector_stores_modules::utilities::{Created, expected_files};
 use openai_rust_sdk::api::{files::FilesApi, vector_stores::VectorStoresApi};
 use openai_rust_sdk::error::Result;
 use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
 use openai_rust_sdk::models::shared_traits::StatusEnum;
 use openai_rust_sdk::models::vector_stores::{
-    ChunkingStrategy, ListVectorStoreFilesParams, VectorStoreFile, VectorStoreFileBatchRequest,
-    VectorStoreFileRequest, VectorStoreFileStatus,
+    ChunkingStrategy, ListVectorStoreFilesParams, VectorStoreFile, VectorStoreFileBatch,
+    VectorStoreFileBatchRequest, VectorStoreFileRequest, VectorStoreFileStatus,
 };
 use std::time::Duration;
 use tokio::time;
@@ -131,7 +131,8 @@ pub async fn demo_batch_upload(
 
     if file_ids.len() > 1 {
         let batch_file_ids = file_ids[1..].to_vec();
-        let batch_request = VectorStoreFileBatchRequest::new(batch_file_ids.clone())
+        let submitted = batch_file_ids.len();
+        let batch_request = VectorStoreFileBatchRequest::new(batch_file_ids)
             .with_chunking_strategy(ChunkingStrategy::auto());
 
         let file_batch = vector_stores_api
@@ -139,10 +140,9 @@ pub async fn demo_batch_upload(
             .await?;
 
         println!("✅ Created file batch: {}", file_batch.id);
-        println!("   Files in batch: {}", file_batch.file_counts.total);
+        println!("   Files in batch: {submitted}");
         println!("   Batch status: {:?}\n", file_batch.status);
 
-        let submitted = batch_file_ids.len();
         demo_monitor_batch_processing(vector_stores_api, store_id, &file_batch.id, submitted)
             .await?;
     }
@@ -167,31 +167,8 @@ pub async fn demo_monitor_batch_processing(
             .retrieve_vector_store_file_batch(store_id, batch_id)
             .await?;
 
-        println!("   Batch status: {:?}", current_batch.status);
-        println!(
-            "   Progress: {}/{} completed, {}/{} failed",
-            current_batch.file_counts.completed,
-            current_batch.file_counts.total,
-            current_batch.file_counts.failed,
-            current_batch.file_counts.total
-        );
-
+        print_batch(&current_batch, submitted);
         if current_batch.status.is_terminal() {
-            let counts = &current_batch.file_counts;
-            if counts.total == 0 {
-                print_problem("⚠️ Batch processing ended, but it reports no files.\n");
-                break;
-            }
-            let expected = submitted.max(counts.total as usize);
-            if current_batch.is_completed() && counts.completed as usize == expected {
-                println!("✅ Batch processing completed!");
-            } else {
-                print_problem("⚠️ Batch processing ended, but not every file was added.");
-            }
-            println!(
-                "   Success rate: {:.1}%\n",
-                current_batch.progress_percentage()
-            );
             break;
         }
 
@@ -205,6 +182,36 @@ pub async fn demo_monitor_batch_processing(
     }
 
     Ok(())
+}
+
+/// Print how far a batch is and, once it ended, how it went. It counts as one problem if it lacks
+/// any of the submitted files.
+fn print_batch(batch: &VectorStoreFileBatch, submitted: usize) {
+    let counts = &batch.file_counts;
+    let expected = expected_files(submitted, counts);
+    println!("   Batch status: {:?}", batch.status);
+    println!(
+        "   Progress: {}/{expected} completed, {}/{expected} failed",
+        counts.completed, counts.failed
+    );
+    if !batch.status.is_terminal() {
+        return;
+    }
+    let (complete, rate) = batch_result(batch, submitted);
+    if complete {
+        println!("✅ Batch processing completed!");
+    } else {
+        print_problem("⚠️ Batch processing ended, but not every file was added.");
+    }
+    println!("   Success rate: {rate:.1}%\n");
+}
+
+/// Whether a batch that ended added every submitted file, and what percentage of them it added
+fn batch_result(batch: &VectorStoreFileBatch, submitted: usize) -> (bool, f64) {
+    let completed = batch.file_counts.completed;
+    let expected = expected_files(submitted, &batch.file_counts);
+    let rate = f64::from(completed) * 100.0 / expected.max(1) as f64;
+    (batch.is_completed() && completed as usize == expected, rate)
 }
 
 /// Demo 7: Listing and Filtering Files
@@ -257,4 +264,33 @@ pub async fn demo_file_operations(
     demo_batch_upload(vector_stores_api, store_id, file_ids).await?;
     demo_list_filter_files(vector_stores_api, store_id).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::{PROBLEMS_LOCK, problems};
+    use serde_json::json;
+
+    #[test]
+    fn a_batch_is_measured_by_the_submitted_files() {
+        let _lock = PROBLEMS_LOCK.blocking_lock();
+        let result = |status: &str, completed: u32, total: u32| {
+            let batch = json!({
+                "id": "vsfb_1", "object": "vector_store.file_batch", "created_at": 1,
+                "vector_store_id": "vs_1", "status": status, "file_counts": {"in_progress": 0,
+                    "completed": completed, "failed": 0, "cancelled": 0, "total": total}
+            });
+            let batch = serde_json::from_value(batch).unwrap();
+            let before = problems();
+            print_batch(&batch, 2);
+            let (complete, rate) = batch_result(&batch, 2);
+            (complete, rate as u32, problems() - before)
+        };
+        assert_eq!(result("completed", 2, 2), (true, 100, 0));
+        assert_eq!(result("completed", 1, 1), (false, 50, 1));
+        assert_eq!(result("completed", 0, 0), (false, 0, 1));
+        assert_eq!(result("cancelled", 2, 2), (false, 100, 1));
+        assert_eq!(result("in_progress", 0, 0).2, 0);
+    }
 }

@@ -6,7 +6,7 @@ use crate::api::legacy_responses::{
     read_structured_output, reject_error_reply, reject_streaming, supported_effort, text_or_refusal,
 };
 use crate::api::shared_utilities::EnumConverter;
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, json_problem};
 use crate::models::gpt5::is_reasoning_model;
 use crate::models::responses::{
     Message, MessageRole, ResponseInput, ResponseRequest, ResponseResult,
@@ -383,13 +383,16 @@ impl ResponsesApi {
 
         if let Some(structured_data) = result.structured_data() {
             serde_json::from_value(structured_data.clone()).map_err(|e| {
+                let e = json_problem(&e);
                 OpenAIError::parsing(format!("Failed to parse structured response: {e}"))
             })
         } else if result.has_valid_structured_data() {
             // Try parsing from content if no structured data but validation passed
             let content = result.output_text();
-            serde_json::from_str(&content)
-                .map_err(|e| OpenAIError::parsing(format!("Failed to parse response content: {e}")))
+            serde_json::from_str(&content).map_err(|e| {
+                let e = json_problem(&e);
+                OpenAIError::parsing(format!("Failed to parse response content: {e}"))
+            })
         } else {
             Err(OpenAIError::parsing("No valid structured data in response"))
         }

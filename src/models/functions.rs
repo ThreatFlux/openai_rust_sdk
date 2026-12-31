@@ -1,3 +1,4 @@
+use crate::error::without_value;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 use serde_json::Value;
@@ -306,7 +307,7 @@ impl FunctionCall {
 
     /// Parse the arguments as JSON
     pub fn parse_arguments<T: serde::de::DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
-        serde_json::from_str(&self.arguments)
+        serde_json::from_str(&self.arguments).map_err(without_value)
     }
 
     /// Get arguments as a JSON Value

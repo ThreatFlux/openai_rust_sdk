@@ -4,6 +4,7 @@
 //! chunking strategies, metadata management, and monitoring.
 
 use crate::vector_stores_modules::utilities::Created;
+use crate::vector_stores_modules::utilities::expected_files;
 use openai_rust_sdk::api::vector_stores::VectorStoresApi;
 use openai_rust_sdk::error::Result;
 use openai_rust_sdk::models::vector_stores::{
@@ -65,7 +66,7 @@ pub async fn demo_advanced_features(
 /// lacks any of the submitted files.
 fn print_processed_store(store: &VectorStore, submitted: usize) {
     let counts = &store.file_counts;
-    let expected = submitted.max(counts.total as usize);
+    let expected = expected_files(submitted, counts);
     if !store.is_ready() {
         crate::common::print_problem("⚠️ Vector store is not ready");
     } else if (counts.completed as usize) < expected {

@@ -1,7 +1,7 @@
 //! Response handling and error conversion functionality
 
 use crate::api::base::client::HttpClient;
-use crate::error::{OpenAIError, Result, redact};
+use crate::error::{OpenAIError, Result, json_problem, redact};
 use serde::de::DeserializeOwned;
 
 /// Convert an error that came up while reading a reply
@@ -81,9 +81,8 @@ impl HttpClient {
                 &text
             };
             serde_json::from_str(body).map_err(|e| {
-                OpenAIError::ParseError(redact(format!(
-                    "Failed to parse response: {e}. Response: {text}"
-                )))
+                // The reply itself may be private, so the error says only what is wrong with it.
+                OpenAIError::ParseError(format!("Failed to parse response: {}", json_problem(&e)))
             })
         } else {
             self.handle_error_response(response, status).await

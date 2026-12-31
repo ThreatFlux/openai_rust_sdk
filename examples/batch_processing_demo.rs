@@ -126,7 +126,7 @@ async fn extract_yara_rules_and_generate_report(
     let results_file = output_dir.join(format!("{batch_id}_results.jsonl"));
     let errors_file = output_dir.join(format!("{batch_id}_errors.jsonl"));
     let yara_dir = output_dir.join(format!("{batch_id}_yara_rules"));
-    let report_file = output_dir.join("batch_report.md");
+    let report_file = output_dir.join(format!("{batch_id}_report.md"));
 
     // Extract YARA rules
     let yara_count = batch_api

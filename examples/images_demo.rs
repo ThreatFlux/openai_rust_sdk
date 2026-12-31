@@ -7,7 +7,10 @@
 //! ```
 //!
 //! The example makes two billable requests and writes `demo_image.png` and
-//! `demo_image_edited.png` to the current directory.
+//! `demo_image_edited.png` to the current directory. If there are such files already, the new ones
+//! have a number in their names.
+
+use std::path::PathBuf;
 
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, images::ImagesApi},
@@ -31,27 +34,32 @@ async fn main() -> Result<()> {
         ImageGenerationBuilder::gpt_image_flare("A lighthouse at dusk, watercolor").build();
     request.size = Some(ImageSize::Size1024x1024);
     request.quality = Some(ImageQuality::Standard);
-    save(&api.create_image(&request).await?, GENERATED).await?;
+    let generated = save(&api.create_image(&request).await?, GENERATED).await?;
 
-    let edit =
-        ImageEditBuilder::gpt_image_sunburst(GENERATED, "Add a small sailing boat on the horizon")
-            .size(ImageSize::Size1024x1024)
-            .build();
+    let name = generated.to_string_lossy().into_owned();
+    let edit = ImageEditBuilder::gpt_image_sunburst(
+        name.as_str(),
+        "Add a small sailing boat on the horizon",
+    )
+    .size(ImageSize::Size1024x1024)
+    .build();
     let edited = api
-        .edit_image_from_files(GENERATED, None::<&str>, &edit)
+        .edit_image_from_files(&generated, None::<&str>, &edit)
         .await?;
-    save(&edited, EDITED).await
+    save(&edited, EDITED).await?;
+    Ok(())
 }
 
 /// GPT image models return base64 data rather than a URL.
-async fn save(response: &ImageResponse, path: &str) -> Result<()> {
+async fn save(response: &ImageResponse, name: &str) -> Result<PathBuf> {
     let image = response
         .first_image()
         .ok_or_else(|| OpenAIError::ParseError("the reply holds no image".to_owned()))?;
-    image
-        .save_b64_to_file(path)
-        .await
-        .map_err(OpenAIError::FileError)?;
-    println!("Saved {path}");
-    Ok(())
+    let path = common::new_file(name).map_err(|e| OpenAIError::FileError(e.to_string()))?;
+    if let Err(error) = image.save_b64_to_file(&path).await {
+        let _ = std::fs::remove_file(&path);
+        return Err(OpenAIError::FileError(error));
+    }
+    println!("Saved {}", path.display());
+    Ok(path)
 }

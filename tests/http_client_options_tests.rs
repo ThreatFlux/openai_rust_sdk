@@ -460,7 +460,7 @@ async fn a_download_that_stalls_runs_into_the_timeout() {
 async fn credentials_stay_out_of_errors_and_debug_output() {
     let server = MockServer::start().await;
     Mock::given(path("/v1/thing"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"value": "ek_hidden"})))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"value": "ek_hidden"})))
         .mount(&server)
         .await;
     let http = builder(&server).build().unwrap();

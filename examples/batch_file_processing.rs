@@ -178,7 +178,7 @@ impl BatchProcessor {
         let errors_file = self
             .output_dir
             .join(format!("{}_errors.jsonl", self.batch_id));
-        let report_file = self.output_dir.join("processing_report.md");
+        let report_file = self.output_dir.join(format!("{}_report.md", self.batch_id));
 
         let error_file_path = if error_count > 0 {
             Some(errors_file.as_path())

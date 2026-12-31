@@ -7,6 +7,7 @@ use openai_rust_sdk::api::{
     common::ApiClientConstructors, files::FilesApi, vector_stores::VectorStoresApi,
 };
 use openai_rust_sdk::error::Result;
+use openai_rust_sdk::models::vector_stores::FileCounts;
 
 /// Helper function to format bytes in human-readable format
 pub fn format_bytes(bytes: u64) -> String {
@@ -41,6 +42,11 @@ pub struct Created {
     pub files: Vec<String>,
     /// IDs of the vector stores
     pub stores: Vec<String>,
+}
+
+/// How many files must be processed: every submitted one, even if the API counts fewer
+pub fn expected_files(submitted: usize, counts: &FileCounts) -> usize {
+    submitted.max(counts.total as usize)
 }
 
 /// Run the complete demo workflow. What it creates is in `created`, also if it returns an error.

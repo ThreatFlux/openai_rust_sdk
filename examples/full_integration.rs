@@ -14,7 +14,9 @@ use std::fs;
 fn main() -> Result<(), &'static str> {
     print_header();
 
-    let batch_file = generate_batch_job();
+    // Deleted at the end, together with the batch file in it
+    let directory = tempfile::tempdir().map_err(|_| "no temporary directory")?;
+    let batch_file = generate_batch_job(directory.path());
 
     if has_api_key() {
         print_production_flow(&batch_file);
@@ -36,13 +38,13 @@ fn print_header() {
 
 #[cfg(feature = "yara")]
 /// Generate batch job for yara-x questions
-fn generate_batch_job() -> std::path::PathBuf {
+fn generate_batch_job(directory: &std::path::Path) -> std::path::PathBuf {
     println!("Step 1: Generating batch job with yara-x questions...");
     let generator = BatchJobGenerator::new(Some("gpt-6-luna".to_string()));
-    let batch_file = std::path::Path::new("test_batch.jsonl");
-    generator.generate_test_suite(batch_file, "basic").unwrap();
+    let batch_file = directory.join("test_batch.jsonl");
+    generator.generate_test_suite(&batch_file, "basic").unwrap();
     println!("✓ Generated batch file: {}", batch_file.display());
-    batch_file.to_path_buf()
+    batch_file
 }
 
 #[cfg(feature = "yara")]

@@ -4,6 +4,7 @@
 #![allow(clippy::pedantic, clippy::nursery)]
 
 use openai_rust_sdk::api::agents::AgentEventEnvelope;
+use openai_rust_sdk::api::base::HttpClient;
 use openai_rust_sdk::models::audio::{SpeechStreamEvent, TranscriptionStreamEvent};
 use openai_rust_sdk::models::images::ImageStreamEvent;
 use openai_rust_sdk::models::live::LiveServerEvent;
@@ -12,6 +13,8 @@ use openai_rust_sdk::models::responses_v2::ResponseStreamEnvelope;
 use openai_rust_sdk::webhooks::WebhookEvent;
 use serde_json::{Value, json};
 use std::fmt::Debug;
+use wiremock::matchers::path;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// Check that neither form of `Debug` prints the marker
 fn check(value: &impl Debug) {
@@ -78,4 +81,49 @@ fn new_fields_of_a_known_event_dont_print() {
         panic!("{event:?}");
     };
     assert_eq!(delta.extra["new_token"], "sentinel");
+}
+
+#[tokio::test]
+async fn a_reply_that_does_not_fit_stays_out_of_the_error() {
+    #[derive(Debug, serde::Deserialize)]
+    struct Reply {
+        #[allow(dead_code)]
+        id: String,
+    }
+    let server = MockServer::start().await;
+    for (at, body) in [
+        (
+            "/v1/missing",
+            json!({"output": "MARKER", "metadata": {"user": "MARKER"}}),
+        ),
+        ("/v1/type", json!({"id": ["MARKER"]})),
+        ("/v1/list", json!("MARKER")),
+    ] {
+        Mock::given(path(at))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+    }
+    let http = HttpClient::builder("test-key")
+        .base_url(server.uri())
+        .build()
+        .unwrap();
+    for (at, expected) in [
+        ("/v1/missing", "missing field `id` at line 1 column 48"),
+        (
+            "/v1/type",
+            "invalid type: sequence, expected a string at line 1 column 6",
+        ),
+        (
+            "/v1/list",
+            "invalid type: string, expected struct Reply at line 1 column 8",
+        ),
+    ] {
+        let error = http.get::<Reply>(at).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("Parse error: Failed to parse response: {expected}")
+        );
+        assert!(!format!("{error:?}").contains("MARKER"), "{error:?}");
+    }
 }

@@ -3,8 +3,8 @@
 use crate::common::print_problem;
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
-use std::path::Path;
-use tokio::fs;
+use std::path::{Path, PathBuf};
+use tempfile::TempDir;
 
 /// Sample batch processing data
 pub const SAMPLE_BATCH_DATA: &str = r#"{"custom_id": "request-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "Hello, world!"}], "max_completion_tokens": 50}}
@@ -45,27 +45,50 @@ Authorization: Bearer YOUR_API_KEY
 4. Use caching when possible
 5. Monitor usage and costs";
 
-/// Helper struct to track demo files for cleanup
+/// The files of this run, to delete at the end
 #[derive(Debug)]
 pub struct DemoFiles {
     pub uploaded_file_ids: Vec<String>,
-    pub local_file_paths: Vec<String>,
+    /// Holds every local file of the demo, and nothing else. So the clean-up can't delete a file
+    /// of yours.
+    local: TempDir,
 }
 
 impl DemoFiles {
-    pub fn new() -> Self {
-        Self {
+    pub fn new() -> std::io::Result<Self> {
+        Self::new_in(&std::env::temp_dir())
+    }
+
+    /// Create the directory for the local files in another one
+    pub fn new_in(parent: &Path) -> std::io::Result<Self> {
+        Ok(Self {
             uploaded_file_ids: Vec::new(),
-            local_file_paths: Vec::new(),
-        }
+            local: tempfile::Builder::new()
+                .prefix("files_demo_")
+                .tempdir_in(parent)?,
+        })
     }
 
     pub fn add_uploaded(&mut self, file_id: String) {
         self.uploaded_file_ids.push(file_id);
     }
 
-    pub fn add_local(&mut self, path: String) {
-        self.local_file_paths.push(path);
+    /// The path of a local file
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.local.path().join(name)
+    }
+
+    /// Delete the local files
+    pub fn delete_local(self) {
+        println!("   🗑️  Deleting local files...");
+        let directory = self.local.path().display().to_string();
+        match self.local.close() {
+            Ok(()) => println!("      ✅ Deleted {}", directory),
+            Err(e) => print_problem(format_args!(
+                "      ❌ Failed to delete {}: {}",
+                directory, e
+            )),
+        }
     }
 }
 
@@ -86,13 +109,13 @@ pub fn human_readable_size(bytes: u64) -> String {
 /// Helper function to upload a single file with error handling
 pub async fn upload_file_with_logging(
     files_api: &FilesApi,
-    file_path: &str,
+    file_name: &str,
     purpose: FilePurpose,
     description: &str,
     demo_files: &mut DemoFiles,
 ) -> Result<(), Box<dyn std::error::Error>> {
     println!("   📤 Uploading {}...", description);
-    let request = FileUploadRequest::from_file_path(Path::new(file_path), purpose).await?;
+    let request = FileUploadRequest::from_file_path(&demo_files.path(file_name), purpose).await?;
 
     match files_api.upload_file(request).await {
         Ok(file) => {
@@ -113,7 +136,7 @@ pub async fn upload_file_with_logging(
 }
 
 /// Clean up demo files
-pub async fn cleanup_demo_files(files_api: &FilesApi, demo_files: &DemoFiles) {
+pub async fn cleanup_demo_files(files_api: &FilesApi, demo_files: DemoFiles) {
     // Delete uploaded files
     println!("   🗑️  Deleting uploaded files...");
     for file_id in &demo_files.uploaded_file_ids {
@@ -136,15 +159,5 @@ pub async fn cleanup_demo_files(files_api: &FilesApi, demo_files: &DemoFiles) {
         }
     }
 
-    // Delete local files
-    println!("   🗑️  Deleting local files...");
-    for path in &demo_files.local_file_paths {
-        match fs::remove_file(path).await {
-            Ok(_) => println!("      ✅ Deleted local file: {}", path),
-            Err(e) => print_problem(format_args!(
-                "      ❌ Failed to delete local file {}: {}",
-                path, e
-            )),
-        }
-    }
+    demo_files.delete_local();
 }

@@ -13,7 +13,9 @@ use openai_rust_sdk::models::responses_v2::{
 };
 use openai_rust_sdk::{OpenAIError, Timestamp};
 use std::env;
-use std::io::Write;
+use std::fs::File;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The key in the environment, unless it's blank
@@ -210,6 +212,36 @@ pub fn batch_outcome(report: &BatchReport, counts: &BatchRequestCounts) -> Strin
     } else {
         format!("⚠️ {failed} of {total} requests gave no usable answer.")
     }
+}
+
+/// Create an empty file for a result that stays on the disk. If the name is taken, the new file has
+/// a number in its name, such as `speech-2.wav`, so no file of yours is overwritten.
+#[allow(dead_code)]
+pub fn new_file(name: &str) -> std::io::Result<PathBuf> {
+    let name = Path::new(name);
+    let stem = name.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = name.extension().unwrap_or_default();
+    let mut path = name.to_path_buf();
+    let mut number = 1;
+    loop {
+        match File::create_new(&path) {
+            Ok(_) => return Ok(path),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists && number < 1000 => {
+                number += 1;
+                path = name.with_file_name(format!("{stem}-{number}."));
+                path.set_extension(extension);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Save a result in a [`new_file`], and return its path. Nothing is left of it after an error.
+#[allow(dead_code)]
+pub fn save_new(name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
+    let path = new_file(name)?;
+    std::fs::write(&path, content).inspect_err(|_| drop(std::fs::remove_file(&path)))?;
+    Ok(path)
 }
 
 /// Calls that failed or gave no whole answer
