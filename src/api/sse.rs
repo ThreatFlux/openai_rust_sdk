@@ -11,12 +11,25 @@ pub(super) fn sse_events(
     chunks: impl Stream<Item = Result<Bytes, reqwest::Error>>,
 ) -> impl Stream<Item = Result<Event, EventStreamError<reqwest::Error>>> {
     const BOM: &[u8] = b"\xef\xbb\xbf";
-    let mut chunks = Box::pin(chunks);
+    let mut chunks = Box::pin(chunks.fuse());
+    let mut pending_line = false;
     let mut prefix = Vec::new();
     let mut started = false;
     let mut events = stream::poll_fn(move |cx| {
         loop {
             let item = ready!(chunks.as_mut().poll_next(cx));
+            match &item {
+                Some(Ok(chunk)) if !chunk.is_empty() => {
+                    pending_line = !chunk.ends_with(b"\n");
+                }
+                None if std::mem::take(&mut pending_line) => {
+                    // Validate the final line, including a partial BOM. A single
+                    // line ending cannot dispatch an unterminated data field.
+                    prefix.push(b'\n');
+                    return Poll::Ready(Some(Ok(Bytes::from(std::mem::take(&mut prefix)))));
+                }
+                _ => {}
+            }
             if started {
                 return Poll::Ready(item);
             }

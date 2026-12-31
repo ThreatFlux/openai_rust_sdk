@@ -394,10 +394,23 @@ mod tests {
 
     #[tokio::test]
     async fn parse_event_error_surface() {
-        let chunks = [Ok(bytes::Bytes::from_static(b"data: \xff\n\n"))];
-        let mut events = envelope_stream(futures::stream::iter(chunks));
-        assert!(events.next().await.unwrap().is_err());
-        assert!(events.next().await.is_none());
+        for raw in [
+            b"data: \xff\n\n".as_slice(),
+            b"data: \xff",
+            b"\xef",
+            b"\xef\xbb",
+        ] {
+            let chunks = [Ok(bytes::Bytes::from_static(raw))];
+            let mut events = envelope_stream(futures::stream::iter(chunks));
+            assert!(events.next().await.unwrap().is_err());
+            assert!(events.next().await.is_none());
+        }
+        // A valid but unfinished event must not be dispatched at EOF.
+        for raw in [b"data: {}".as_slice(), b"data: {}\n"] {
+            let chunks = [Ok(bytes::Bytes::from_static(raw))];
+            let mut events = envelope_stream(futures::stream::iter(chunks));
+            assert!(events.next().await.is_none());
+        }
     }
 
     #[tokio::test]
