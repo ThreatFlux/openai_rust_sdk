@@ -9,7 +9,7 @@ use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::rest::{self, Rest};
 use crate::api::websocket::{EventConnection, WebSocketConnection};
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use crate::models::live::{
     LiveClientEvent, LiveForkConfig, LiveServerEvent, LiveSessionConfig, LiveSessionCreated,
     LiveTransport,
@@ -125,7 +125,7 @@ impl LiveApi {
         session_id: &str,
         session: &LiveSessionConfig,
     ) -> Result<()> {
-        let mut session = serde_json::to_value(session)?;
+        let mut session = serde_json::to_value(session).map_err(OpenAIError::Json)?;
         session["type"] = json!("live");
         self.control(session_id, "accept", Some(json!({"session": session})))
             .await

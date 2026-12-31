@@ -127,3 +127,49 @@ async fn a_reply_that_does_not_fit_stays_out_of_the_error() {
         assert!(!format!("{error:?}").contains("MARKER"), "{error:?}");
     }
 }
+
+/// Refuses every value, and repeats it in the error
+#[derive(Debug)]
+struct Picky;
+
+impl<'de> serde::Deserialize<'de> for Picky {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        Err(serde::de::Error::custom(format!("can't use {value}")))
+    }
+}
+
+impl serde::Serialize for Picky {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("Picky can't be sent"))
+    }
+}
+
+#[tokio::test]
+async fn a_type_with_errors_of_its_own_cannot_repeat_the_reply() {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/thing"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "MARKER"})))
+        .mount(&server)
+        .await;
+    let http = HttpClient::builder("test-key")
+        .base_url(server.uri())
+        .build()
+        .unwrap();
+    let error = http.get::<Picky>("/v1/thing").await.unwrap_err();
+    assert!(
+        error.to_string().starts_with(
+            "Parse error: Failed to parse response: the JSON doesn't fit the expected type"
+        ),
+        "{error}"
+    );
+    assert!(!format!("{error:?}").contains("MARKER"), "{error:?}");
+
+    // What the crate refuses to send is no reply, so its error stays as it is.
+    let request = http.request(reqwest::Method::POST, "/v1/thing");
+    let error = request.json(&Picky).unwrap_err();
+    assert!(
+        error.to_string().ends_with("Picky can't be sent"),
+        "{error}"
+    );
+}

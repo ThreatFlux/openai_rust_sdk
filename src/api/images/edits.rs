@@ -81,7 +81,10 @@ impl ImageEditFiles {
 /// Build the form of an edit
 fn edit_form(request: &ImageEditRequest, files: ImageEditFiles, stream: bool) -> Result<Form> {
     request.validate().map_err(OpenAIError::invalid_request)?;
-    let mut form = add_json_fields(Form::new(), &request.to_payload()?);
+    let mut form = add_json_fields(
+        Form::new(),
+        &request.to_payload().map_err(OpenAIError::Json)?,
+    );
     if stream {
         form = form.text("stream", "true");
     }
@@ -106,7 +109,10 @@ impl ImagesApi {
         request.validate().map_err(OpenAIError::invalid_request)?;
         let response = self
             .http_client
-            .post_stream("/v1/images/generations", &streamed(request.to_payload()?))
+            .post_stream(
+                "/v1/images/generations",
+                &streamed(request.to_payload().map_err(OpenAIError::Json)?),
+            )
             .await?;
         decode_events(response)
     }
@@ -162,7 +168,7 @@ impl ImagesApi {
         request.validate().map_err(OpenAIError::invalid_request)?;
         self.http_client
             .request(Method::POST, EDITS)
-            .json(&request.to_payload()?)?
+            .json(&request.to_payload().map_err(OpenAIError::Json)?)?
             .send()
             .await
     }
@@ -176,7 +182,7 @@ impl ImagesApi {
         let response = self
             .http_client
             .request(Method::POST, EDITS)
-            .json(&streamed(request.to_payload()?))?
+            .json(&streamed(request.to_payload().map_err(OpenAIError::Json)?))?
             .send_raw()
             .await?;
         Ok(ApiResponse {

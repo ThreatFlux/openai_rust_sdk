@@ -97,7 +97,8 @@ async fn process_completed_batch(
     println!("🏁 Batch completed.");
     println!("\n📥 Step 5: Downloading and saving batch results...");
 
-    let output_dir = std::env::current_dir()?.join("batch_output");
+    // A new directory, which holds only the files of this run and stays when the example ends
+    let output_dir = common::new_dir(std::env::current_dir()?.join("batch_output"))?;
     let (result_count, error_count) = batch_api
         .download_all_batch_files(batch_id, &output_dir)
         .await?;
@@ -148,15 +149,18 @@ async fn extract_yara_rules_and_generate_report(
         .generate_batch_report(&results_file, error_file_path, &report_file)
         .await?;
 
-    display_batch_statistics(&report, yara_count);
+    println!(
+        "   📊 Generated comprehensive report: {}",
+        report_file.display()
+    );
+    display_batch_statistics(&report);
     display_yara_files(&yara_dir, yara_count)?;
 
     Ok(report)
 }
 
 /// Display batch processing statistics
-fn display_batch_statistics(report: &BatchReport, _yara_count: usize) {
-    println!("   📊 Generated comprehensive report: batch_report.md");
+fn display_batch_statistics(report: &BatchReport) {
     println!("\n📈 Quick Statistics:");
     println!("   ✅ Total responses: {}", report.total_responses);
     println!(

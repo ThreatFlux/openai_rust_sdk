@@ -44,7 +44,7 @@ use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::rest::path;
 use crate::api::websocket::{EventConnection, WebSocketConnection};
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use crate::models::realtime::{
     RealtimeCall, RealtimeClientEvent, RealtimeClientSecretRequest, RealtimeClientSecretResponse,
     RealtimeServerEvent, RealtimeSessionConfig, RealtimeSessionParams, RealtimeSessionRequest,
@@ -192,7 +192,8 @@ impl RealtimeApi {
             .post(self.http_client.build_simple_url("/v1/realtime/calls"))
             .headers(self.request_headers()?);
         let request = if let Some(session) = session {
-            let session = serde_json::to_string(&RealtimeSessionParams::from(session.clone()))?;
+            let session = serde_json::to_string(&RealtimeSessionParams::from(session.clone()))
+                .map_err(OpenAIError::Json)?;
             let form = Form::new()
                 .part("sdp", text_part(sdp_offer, "application/sdp")?)
                 .part("session", text_part(&session, "application/json")?);
@@ -224,8 +225,12 @@ impl RealtimeApi {
     /// Accept an incoming SIP call. The call ID is in the `realtime.call.incoming` webhook.
     pub async fn accept_call(&self, call_id: &str, session: &RealtimeSessionConfig) -> Result<()> {
         let session = RealtimeSessionParams::from(session.clone());
-        self.control_call(call_id, "accept", Some(&serde_json::to_value(session)?))
-            .await
+        self.control_call(
+            call_id,
+            "accept",
+            Some(&serde_json::to_value(session).map_err(OpenAIError::Json)?),
+        )
+        .await
     }
 
     /// Reject an incoming SIP call, with a SIP status code or else `603` (Decline)

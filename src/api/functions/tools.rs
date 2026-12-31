@@ -82,7 +82,8 @@ impl FunctionsApi {
                     "description": "Sunny"
                 });
 
-                Ok(FunctionCallOutput::from_json(&call.call_id, &result)?)
+                Ok(FunctionCallOutput::from_json(&call.call_id, &result)
+                    .map_err(OpenAIError::Json)?)
             }
             "get_time" => {
                 let result = json!({
@@ -90,7 +91,8 @@ impl FunctionsApi {
                     "timezone": "UTC"
                 });
 
-                Ok(FunctionCallOutput::from_json(&call.call_id, &result)?)
+                Ok(FunctionCallOutput::from_json(&call.call_id, &result)
+                    .map_err(OpenAIError::Json)?)
             }
             _ => Err(OpenAIError::invalid_request(format!(
                 "Unknown function: {}",

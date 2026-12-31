@@ -4,7 +4,7 @@ use super::endpoints::{Endpoints, include_query};
 use super::{DeleteResponseAck, ResponseInputItemList, ResponsesEnvelopeStream};
 use crate::api::base::HttpClient;
 use crate::api::common::{ApiClientConstructors, StandardListParams};
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
     CompactResponseRequest, CompactedResponse, CreateResponseRequest, InputTokenCountResponse,
     ResponseCreateOptions, ResponseInclude, ResponseObject, RetrieveResponseOptions,
@@ -60,7 +60,7 @@ impl BetaResponsesApi {
         request: &CreateResponseRequest,
         options: &ResponseCreateOptions,
     ) -> Result<ResponseObject> {
-        let body = options.to_payload(request)?;
+        let body = options.to_payload(request).map_err(OpenAIError::Json)?;
         self.endpoints.create(&body).await
     }
 
@@ -70,7 +70,9 @@ impl BetaResponsesApi {
         request: &CreateResponseRequest,
         options: &ResponseCreateOptions,
     ) -> Result<ResponsesEnvelopeStream> {
-        let body = options.to_streaming_payload(request)?;
+        let body = options
+            .to_streaming_payload(request)
+            .map_err(OpenAIError::Json)?;
         self.endpoints.create_stream(&body).await
     }
 
@@ -112,7 +114,7 @@ impl BetaResponsesApi {
         &self,
         request: &CompactResponseRequest,
     ) -> Result<CompactedResponse> {
-        let body = request.to_payload()?;
+        let body = request.to_payload().map_err(OpenAIError::Json)?;
         self.endpoints.post(&["compact"], &body).await
     }
 

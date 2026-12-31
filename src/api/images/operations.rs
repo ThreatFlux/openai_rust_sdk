@@ -30,7 +30,10 @@ impl ImagesApi {
         request.validate().map_err(OpenAIError::invalid_request)?;
 
         self.http_client
-            .post("/v1/images/generations", &request.to_payload()?)
+            .post(
+                "/v1/images/generations",
+                &request.to_payload().map_err(OpenAIError::Json)?,
+            )
             .await
     }
 

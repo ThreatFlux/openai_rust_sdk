@@ -2,7 +2,7 @@
 
 use crate::api::base::client::HttpClient;
 use crate::api::base::options::Delivery;
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use reqwest::Method;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::de::DeserializeOwned;
@@ -91,7 +91,7 @@ impl ApiRequest<'_> {
     ///
     /// Returns an error if the body can't be serialized.
     pub fn json<B: serde::Serialize + ?Sized>(mut self, body: &B) -> Result<Self> {
-        self.body = Some(serde_json::to_value(body)?);
+        self.body = Some(serde_json::to_value(body).map_err(OpenAIError::Json)?);
         Ok(self)
     }
 

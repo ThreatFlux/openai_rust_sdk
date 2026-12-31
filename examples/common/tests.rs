@@ -306,5 +306,12 @@ fn a_saved_result_overwrites_no_file() {
     let plain = plain.to_str().unwrap();
     assert_eq!(new_file(plain).unwrap(), Path::new(plain));
     assert_eq!(new_file(plain).unwrap(), directory.path().join("report-2"));
-    assert!(new_file(directory.path().join("no/file").to_str().unwrap()).is_err());
+    assert!(new_file(directory.path().join("no/file")).is_err());
+
+    let output = directory.path().join("output");
+    assert_eq!(new_dir(&output).unwrap(), output);
+    std::fs::write(output.join("yours"), "yours").unwrap();
+    let second = new_dir(&output).unwrap();
+    assert_eq!(second, directory.path().join("output-2"));
+    assert_eq!(std::fs::read_dir(second).unwrap().count(), 0);
 }

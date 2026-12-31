@@ -119,7 +119,7 @@ impl ResponsesCreate {
     /// Returns an error if the request asks for background mode, which the API doesn't
     /// support over a WebSocket.
     pub fn new(request: &CreateResponseRequest) -> Result<Self> {
-        Self::from_json(request.to_payload()?)
+        Self::from_json(request.to_payload().map_err(OpenAIError::Json)?)
     }
 
     /// Create a response from a request with further options
@@ -131,7 +131,7 @@ impl ResponsesCreate {
         request: &CreateResponseRequest,
         options: &ResponseCreateOptions,
     ) -> Result<Self> {
-        Self::from_json(options.to_payload(request)?)
+        Self::from_json(options.to_payload(request).map_err(OpenAIError::Json)?)
     }
 
     /// Create a response from the JSON body of a request, for input that the typed request

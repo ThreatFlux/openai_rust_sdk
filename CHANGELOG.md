@@ -255,8 +255,9 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `mean_embedding` and `weighted_mean_embedding` don't panic for embeddings of different lengths.
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
-- Errors about JSON that doesn't fit name the field and the position, but no longer repeat the
-  reply or a value of it. `JsonSchema::validate` names the place instead of the value.
+- Errors about JSON that doesn't fit no longer repeat the reply or a value of it. They say what
+  was expected, with the name of a missing field, and the line and column unless the JSON was
+  parsed before. `JsonSchema::validate` names the place in the data instead of the value.
 - The examples end with a nonzero exit status when a step failed or an answer isn't whole, and
   they name `OPENAI_API_KEY` when it isn't set. `files_demo`, `vector_stores_demo` and
   `code_interpreter_demo` first delete what they created at OpenAI, and say so if that fails.
@@ -264,7 +265,7 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   temporary directory, which they delete. The results of `images_demo` and `realtime_speech` and
   the report that `code_interpreter_demo` downloads stay in the current directory, with a number
   in the name if there is such a file already. `batch_processing_demo` and
-  `batch_file_processing` name every file after its batch, so only the same batch replaces them.
+  `batch_file_processing` keep the files of each run in a new directory there, which stays too.
 - `enhanced_tools_demo` takes the ID of a vector store from `VECTOR_STORE_ID`. Without it, the two
   steps that need one are skipped, which doesn't count as a failure.
 

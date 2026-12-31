@@ -97,7 +97,12 @@ impl TryFrom<&CreateResponseRequest> for CompactResponseRequest {
                 "Compaction accepts explicit input or previous_response_id; conversation and prompt are unsupported",
             ));
         }
-        let tools = match request.to_payload()?.get_mut("tools").map(Value::take) {
+        let tools = match request
+            .to_payload()
+            .map_err(OpenAIError::Json)?
+            .get_mut("tools")
+            .map(Value::take)
+        {
             Some(Value::Array(tools)) => Some(tools.into()),
             _ => None,
         };
@@ -240,7 +245,8 @@ impl CreateResponseRequest {
             ));
         }
         plain_instructions(self.instructions.as_ref())?;
-        let Value::Object(mut payload) = options.to_payload(self)? else {
+        let Value::Object(mut payload) = options.to_payload(self).map_err(OpenAIError::Json)?
+        else {
             unreachable!()
         };
         payload.retain(|key, _| is_count_field(key));

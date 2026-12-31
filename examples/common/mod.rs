@@ -217,15 +217,29 @@ pub fn batch_outcome(report: &BatchReport, counts: &BatchRequestCounts) -> Strin
 /// Create an empty file for a result that stays on the disk. If the name is taken, the new file has
 /// a number in its name, such as `speech-2.wav`, so no file of yours is overwritten.
 #[allow(dead_code)]
-pub fn new_file(name: &str) -> std::io::Result<PathBuf> {
-    let name = Path::new(name);
+pub fn new_file(name: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    new_path(name.as_ref(), |path| File::create_new(path).map(drop))
+}
+
+/// Create a directory for results that stay on the disk, with a number like that of a [`new_file`]
+/// if the name is taken. So it holds only what this run puts there.
+#[allow(dead_code)]
+pub fn new_dir(name: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    new_path(name.as_ref(), |path| std::fs::create_dir(path))
+}
+
+/// Create something under the first free name
+fn new_path(
+    name: &Path,
+    create: impl Fn(&Path) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
     let stem = name.file_stem().unwrap_or_default().to_string_lossy();
     let extension = name.extension().unwrap_or_default();
     let mut path = name.to_path_buf();
     let mut number = 1;
     loop {
-        match File::create_new(&path) {
-            Ok(_) => return Ok(path),
+        match create(&path) {
+            Ok(()) => return Ok(path),
             Err(error) if error.kind() == ErrorKind::AlreadyExists && number < 1000 => {
                 number += 1;
                 path = name.with_file_name(format!("{stem}-{number}."));

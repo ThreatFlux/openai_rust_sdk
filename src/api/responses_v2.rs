@@ -7,7 +7,7 @@ use crate::api::base::HttpClient;
 use crate::api::common::{
     ApiClientConstructors, ListQueryParams, StandardListParams, build_list_query_params,
 };
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
     CompactResponseRequest, CompactedResponse, CreateResponseRequest, InputTokenCountResponse,
     ResponseCreateOptions, ResponseInclude, ResponseItem, ResponseObject, ResponseStatus,
@@ -46,7 +46,9 @@ impl ApiClientConstructors for ResponsesApiV2 {
 impl ResponsesApiV2 {
     /// Create a new response
     pub async fn create_response(&self, request: &CreateResponseRequest) -> Result<ResponseObject> {
-        self.endpoints.create(&request.to_payload()?).await
+        self.endpoints
+            .create(&request.to_payload().map_err(OpenAIError::Json)?)
+            .await
     }
 
     /// Create a response with current options without changing the legacy request layout.
@@ -55,7 +57,7 @@ impl ResponsesApiV2 {
         request: &CreateResponseRequest,
         options: &ResponseCreateOptions,
     ) -> Result<ResponseObject> {
-        let body = options.to_payload(request)?;
+        let body = options.to_payload(request).map_err(OpenAIError::Json)?;
         self.endpoints.create(&body).await
     }
 
@@ -88,7 +90,9 @@ impl ResponsesApiV2 {
         request: &CreateResponseRequest,
         options: &ResponseCreateOptions,
     ) -> Result<ResponsesEnvelopeStream> {
-        let body = options.to_streaming_payload(request)?;
+        let body = options
+            .to_streaming_payload(request)
+            .map_err(OpenAIError::Json)?;
         self.endpoints.create_stream(&body).await
     }
 
@@ -175,7 +179,9 @@ impl ResponsesApiV2 {
         &self,
         request: &CreateResponseRequest,
     ) -> Result<ResponseObject> {
-        let body = CompactResponseRequest::try_from(request)?.to_payload()?;
+        let body = CompactResponseRequest::try_from(request)?
+            .to_payload()
+            .map_err(OpenAIError::Json)?;
         let mut reply: ResponseObject = self.endpoints.post(&["compact"], &body).await?;
         if reply.object == "response.compaction" {
             // It has no status, because it is always finished.
@@ -190,7 +196,10 @@ impl ResponsesApiV2 {
         request: &CompactResponseRequest,
     ) -> Result<CompactedResponse> {
         self.endpoints
-            .post(&["compact"], &request.to_payload()?)
+            .post(
+                &["compact"],
+                &request.to_payload().map_err(OpenAIError::Json)?,
+            )
             .await
     }
 

@@ -129,7 +129,8 @@ impl ConversationsApi {
         conversation_id: impl AsRef<str>,
         request: &CreateConversationItemRequest,
     ) -> Result<ConversationItem> {
-        let item = ConversationInputItem::Raw(serde_json::to_value(request)?);
+        let item =
+            ConversationInputItem::Raw(serde_json::to_value(request).map_err(OpenAIError::Json)?);
         self.create_conversation_items(conversation_id, &[item], &[])
             .await?
             .data

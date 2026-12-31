@@ -87,7 +87,10 @@ impl FunctionsApi {
 
         let raw: Value = self
             .http_client
-            .post("/v1/responses", &modern.to_payload()?)
+            .post(
+                "/v1/responses",
+                &modern.to_payload().map_err(OpenAIError::Json)?,
+            )
             .await?;
         let response: ResponseObject = serde_json::from_value(raw.clone())?;
         ensure_answered(&response)?;

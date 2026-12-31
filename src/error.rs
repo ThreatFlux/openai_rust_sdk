@@ -7,8 +7,9 @@ pub enum OpenAIError {
     #[error("HTTP request failed: {0}")]
     Request(#[from] reqwest::Error),
 
-    /// JSON serialization/deserialization failed. If the crate reads the JSON, this names the
-    /// field and the position, but doesn't repeat the value.
+    /// JSON serialization/deserialization failed. If the crate reads the JSON, this says what
+    /// doesn't fit, but doesn't repeat the value. It has the name of a missing field, and the line
+    /// and column unless the JSON was parsed before.
     #[error("JSON serialization/deserialization failed: {0}")]
     Json(#[source] serde_json::Error),
 
@@ -126,29 +127,89 @@ pub(crate) fn redact(text: String) -> String {
 }
 
 /// The text of a JSON error without the value that it found, because that is part of a reply.
-/// The expected type, the names of missing fields and the position stay.
+/// The expected type, the name of a missing field and the position stay, where the error has them.
 pub(crate) fn json_problem(error: &serde_json::Error) -> String {
     let text = error.to_string();
+    if !error.is_data() {
+        return text;
+    }
+    let place = if error.line() == 0 {
+        String::new()
+    } else {
+        format!(" at line {} column {}", error.line(), error.column())
+    };
+    let known = data_problem(text.strip_suffix(&place).unwrap_or(&text));
+    let problem = known.unwrap_or_else(|| "the JSON doesn't fit the expected type".to_string());
+    problem + &place
+}
+
+/// The kinds of values that serde's own errors name
+const VALUE_KINDS: [&str; 17] = [
+    "null",
+    "boolean",
+    "integer",
+    "floating point",
+    "character",
+    "string",
+    "byte array",
+    "unit value",
+    "Option value",
+    "newtype struct",
+    "sequence",
+    "map",
+    "enum",
+    "unit variant",
+    "newtype variant",
+    "tuple variant",
+    "struct variant",
+];
+
+/// What is wrong with a value, if the text has the form of one of serde's own errors. A type can
+/// also have errors with a text of its own, which may repeat the value.
+fn data_problem(text: &str) -> Option<String> {
+    let is_name = |name: &str| {
+        let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '$');
+        !name.is_empty() && name.chars().all(part)
+    };
     // The value may hold any words, also those after it, so they are searched from the end.
     let cut = |start: &str, ends: &[&str]| {
         let rest = text.strip_prefix(start)?;
         let end = ends.iter().filter_map(|end| rest.rfind(end)).max()?;
         Some(rest.split_at(end))
     };
-    for start in ["invalid type: ", "invalid value: "] {
-        if let Some((value, expected)) = cut(start, &[", expected "]) {
+
+    for start in ["missing field `", "duplicate field `"] {
+        let name = text
+            .strip_prefix(start)
+            .and_then(|rest| rest.strip_suffix('`'));
+        if name.is_some_and(is_name) {
+            return Some(text.to_string());
+        }
+    }
+    let untagged = text.strip_prefix("data did not match any variant of untagged enum ");
+    let length = cut("invalid length ", &[", expected "]);
+    if untagged.is_some_and(is_name) || length.is_some_and(|(n, _)| n.parse::<usize>().is_ok()) {
+        return Some(text.to_string());
+    }
+    for start in ["invalid type", "invalid value"] {
+        if let Some((value, expected)) = cut(&format!("{start}: "), &[", expected "]) {
             // For example "string \"text\"", "integer `5`" or "null"
-            let kind = value.split(['"', '`']).next().unwrap_or_default();
-            return format!("{start}{}{expected}", kind.trim_end());
+            let kind = value
+                .split(['"', '`'])
+                .next()
+                .unwrap_or_default()
+                .trim_end();
+            let kind = VALUE_KINDS.contains(&kind).then(|| format!(": {kind}"));
+            return Some(format!("{start}{}{expected}", kind.unwrap_or_default()));
         }
     }
-    for start in ["unknown variant", "unknown field"] {
-        let found = cut(&format!("{start} `"), &["`, expected ", "`, there are no "]);
-        if let Some((_, expected)) = found {
-            return format!("{start}{}", &expected[1..]);
-        }
-    }
-    text
+    ["unknown variant", "unknown field"]
+        .iter()
+        .find_map(|start| {
+            let ends = ["`, expected ", "`, there are no "];
+            let (_, expected) = cut(&format!("{start} `"), &ends)?;
+            Some(format!("{start}{}", &expected[1..]))
+        })
 }
 
 /// A JSON error whose text is that of [`json_problem`]
@@ -279,6 +340,57 @@ mod tests {
             };
             assert_eq!(error.to_string(), expected);
             assert_eq!((error.line(), error.column()), place);
+        }
+    }
+
+    #[test]
+    fn unfamiliar_json_errors_leave_out_their_text() {
+        #[derive(Debug, serde::Deserialize)]
+        #[allow(dead_code)]
+        struct Custom {
+            #[serde(deserialize_with = "refuse")]
+            text: String,
+        }
+        fn refuse<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+            let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+            Err(serde::de::Error::custom(text))
+        }
+        for (text, expected) in [
+            ("can't use MARKER", "the JSON doesn't fit the expected type"),
+            (
+                "missing field `id` in MARKER",
+                "the JSON doesn't fit the expected type",
+            ),
+            (
+                "invalid length MARKER, expected 1",
+                "the JSON doesn't fit the expected type",
+            ),
+            (
+                "invalid value: MARKER, expected a day",
+                "invalid value, expected a day",
+            ),
+            ("duplicate field `id`", "duplicate field `id`"),
+            (
+                "invalid length 3, expected 2 items",
+                "invalid length 3, expected 2 items",
+            ),
+        ] {
+            let json = serde_json::json!({ "text": text });
+            let parsed = serde_json::from_value::<Custom>(json.clone()).unwrap_err();
+            assert_eq!(super::json_problem(&parsed), expected);
+
+            let error = serde_json::from_str::<Custom>(&json.to_string()).unwrap_err();
+            let place = format!(" at line 1 column {}", error.column());
+            let error = super::OpenAIError::from(error);
+            assert!(
+                error
+                    .to_string()
+                    .ends_with(&(expected.to_string() + &place))
+            );
+            assert!(
+                !format!("{error} {error:?}").contains("MARKER"),
+                "{error:?}"
+            );
         }
     }
 

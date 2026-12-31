@@ -10,7 +10,8 @@ use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
 use openai_rust_sdk::models::shared_traits::StatusEnum;
 use openai_rust_sdk::models::vector_stores::{
     ChunkingStrategy, ListVectorStoreFilesParams, VectorStoreFile, VectorStoreFileBatch,
-    VectorStoreFileBatchRequest, VectorStoreFileRequest, VectorStoreFileStatus,
+    VectorStoreFileBatchRequest, VectorStoreFileBatchStatus, VectorStoreFileRequest,
+    VectorStoreFileStatus,
 };
 use std::time::Duration;
 use tokio::time;
@@ -197,21 +198,50 @@ fn print_batch(batch: &VectorStoreFileBatch, submitted: usize) {
     if !batch.status.is_terminal() {
         return;
     }
-    let (complete, rate) = batch_result(batch, submitted);
-    if complete {
-        println!("✅ Batch processing completed!");
+    let outcome = batch_outcome(batch, submitted);
+    if outcome.complete {
+        println!("{}", outcome.line);
     } else {
-        print_problem("⚠️ Batch processing ended, but not every file was added.");
+        print_problem(outcome.line);
     }
-    println!("   Success rate: {rate:.1}%\n");
+    println!("   Success rate: {:.1}%\n", outcome.rate);
 }
 
-/// Whether a batch that ended added every submitted file, and what percentage of them it added
-fn batch_result(batch: &VectorStoreFileBatch, submitted: usize) -> (bool, f64) {
+/// How a batch ended
+#[derive(Debug, PartialEq)]
+struct BatchOutcome {
+    /// Whether it completed with every submitted file
+    complete: bool,
+    /// The percentage of the submitted files that were added
+    rate: f64,
+    /// Both in words
+    line: &'static str,
+}
+
+/// Compare a batch that ended with the submitted files. It can be cancelled after all are added.
+fn batch_outcome(batch: &VectorStoreFileBatch, submitted: usize) -> BatchOutcome {
     let completed = batch.file_counts.completed;
     let expected = expected_files(submitted, &batch.file_counts);
-    let rate = f64::from(completed) * 100.0 / expected.max(1) as f64;
-    (batch.is_completed() && completed as usize == expected, rate)
+    let whole = completed as usize == expected;
+    let line = match (&batch.status, whole) {
+        (VectorStoreFileBatchStatus::Completed, true) => "✅ Batch processing completed!",
+        (VectorStoreFileBatchStatus::Completed, false) => {
+            "⚠️ Batch processing ended, but not every file was added."
+        }
+        (VectorStoreFileBatchStatus::Cancelled, true) => {
+            "⚠️ The batch was cancelled, but every file was added before that."
+        }
+        (VectorStoreFileBatchStatus::Cancelled, false) => {
+            "⚠️ The batch was cancelled, and not every file was added."
+        }
+        (_, true) => "⚠️ The batch failed, but every file was added.",
+        (_, false) => "⚠️ The batch failed, and not every file was added.",
+    };
+    BatchOutcome {
+        complete: batch.is_completed() && whole,
+        rate: f64::from(completed) * 100.0 / expected.max(1) as f64,
+        line,
+    }
 }
 
 /// Demo 7: Listing and Filtering Files
@@ -284,13 +314,41 @@ mod tests {
             let batch = serde_json::from_value(batch).unwrap();
             let before = problems();
             print_batch(&batch, 2);
-            let (complete, rate) = batch_result(&batch, 2);
-            (complete, rate as u32, problems() - before)
+            let outcome = batch_outcome(&batch, 2);
+            assert_eq!(outcome.complete, outcome.line.starts_with('✅'));
+            (outcome.rate as u32, problems() - before, outcome.line)
         };
-        assert_eq!(result("completed", 2, 2), (true, 100, 0));
-        assert_eq!(result("completed", 1, 1), (false, 50, 1));
-        assert_eq!(result("completed", 0, 0), (false, 0, 1));
-        assert_eq!(result("cancelled", 2, 2), (false, 100, 1));
-        assert_eq!(result("in_progress", 0, 0).2, 0);
+        let short = "⚠️ Batch processing ended, but not every file was added.";
+        for ((status, completed, total), expected) in [
+            (
+                ("completed", 2, 2),
+                (100, 0, "✅ Batch processing completed!"),
+            ),
+            (("completed", 1, 1), (50, 1, short)),
+            (("completed", 0, 0), (0, 1, short)),
+            (
+                ("cancelled", 2, 2),
+                (
+                    100,
+                    1,
+                    "⚠️ The batch was cancelled, but every file was added before that.",
+                ),
+            ),
+            (
+                ("cancelled", 1, 2),
+                (
+                    50,
+                    1,
+                    "⚠️ The batch was cancelled, and not every file was added.",
+                ),
+            ),
+            (
+                ("failed", 0, 2),
+                (0, 1, "⚠️ The batch failed, and not every file was added."),
+            ),
+        ] {
+            assert_eq!(result(status, completed, total), expected);
+        }
+        assert_eq!(result("in_progress", 0, 0).1, 0);
     }
 }

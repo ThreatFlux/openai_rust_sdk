@@ -43,7 +43,10 @@ fn generate_batch_job(directory: &std::path::Path) -> std::path::PathBuf {
     let generator = BatchJobGenerator::new(Some("gpt-6-luna".to_string()));
     let batch_file = directory.join("test_batch.jsonl");
     generator.generate_test_suite(&batch_file, "basic").unwrap();
-    println!("✓ Generated batch file: {}", batch_file.display());
+    println!(
+        "✓ Generated batch file: {} (temporary, deleted when this example ends)",
+        batch_file.display()
+    );
     batch_file
 }
 
@@ -57,7 +60,7 @@ fn has_api_key() -> bool {
 /// Say what to do with an API key
 fn print_production_flow(batch_file: &std::path::Path) {
     println!("\n✓ OPENAI_API_KEY found. In production, you would:");
-    println!("  1. Upload the batch file using OpenAI Files API");
+    println!("  1. Save the batch file elsewhere and upload it using OpenAI Files API");
     println!("  2. Create batch job with the file ID");
     println!("  3. Wait for batch completion (up to 24 hours)");
     println!("  4. Download results and validate with yara-x");

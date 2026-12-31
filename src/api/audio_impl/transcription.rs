@@ -28,9 +28,9 @@ fn transcription_form(
     RequestValidator::validate_temperature(request.temperature)?;
     request.validate().map_err(OpenAIError::invalid_request)?;
 
-    let mut fields = serde_json::to_value(request)?;
+    let mut fields = serde_json::to_value(request).map_err(OpenAIError::Json)?;
     if let Some(format) = format {
-        fields["response_format"] = serde_json::to_value(format)?;
+        fields["response_format"] = serde_json::to_value(format).map_err(OpenAIError::Json)?;
     }
     if let Some(temperature) = request.temperature {
         // As text, since widening the f32 to JSON's f64 changes its digits.

@@ -387,7 +387,7 @@ impl RealtimeSession {
             ));
         }
         self.data_channel
-            .send_text(&serde_json::to_string(event)?)
+            .send_text(&serde_json::to_string(event).map_err(OpenAIError::Json)?)
             .await
             .map_err(crate::streaming_err!("Failed to send event: {}"))
     }

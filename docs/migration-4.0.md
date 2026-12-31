@@ -59,7 +59,7 @@ transcript of what was said.
 | Transcription and translation errors were `ApiError` with raw JSON | They are `Api { status_code, message }` |
 | IDs went into the path of a request as given | They are escaped, and an empty ID, `.` or `..` is an `InvalidRequest` error. Files, uploads, Batch, vector stores, containers, conversations, skills, models and administration do this. Containers refuse every ID with other characters than letters, digits, `-` and `_`. |
 | A reply that the crate couldn't use, such as one without choices, was an `InvalidRequest` | It is a `ParseError`. `InvalidRequest` is for what the crate refuses to send. |
-| The error for a reply that didn't fit held the whole reply | It names the field and the position. `HttpClient::get_text` returns the text of a reply. `JsonSchema::validate` leaves out the value too, and names its place. |
+| The error for a reply that didn't fit held the whole reply | It says what was expected, with the name of a missing field, and the line and column where the error has them. `HttpClient::get_text` returns the text of a reply. `JsonSchema::validate` leaves out the value too, and names its place in the data. |
 | `BatchApi::wait_for_completion` returned `RequestError` at its deadline | It returns `Timeout`, as the other polling helpers do |
 | `wait_for_vector_store_ready` waited on for a store that was cancelled or had expired | It returns the store. Check `is_ready()`. |
 | `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page, and return an error if the list breaks off or starts over |

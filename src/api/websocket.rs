@@ -90,7 +90,7 @@ impl WebSocketSender {
     ///
     /// Returns an error if the value can't be serialized or the connection is closed.
     pub async fn send<T: Serialize + Sync + ?Sized>(&mut self, value: &T) -> Result<()> {
-        let text = serde_json::to_string(value)?;
+        let text = serde_json::to_string(value).map_err(OpenAIError::Json)?;
         self.sink
             .send(Message::text(text))
             .await
@@ -346,7 +346,7 @@ impl<C: Serialize + Sync> EventSender<C> {
     ///
     /// Returns an error if the event can't be serialized or the connection is closed.
     pub async fn send_with_id(&mut self, event_id: &str, event: &C) -> Result<()> {
-        let mut event = serde_json::to_value(event)?;
+        let mut event = serde_json::to_value(event).map_err(OpenAIError::Json)?;
         if let Some(fields) = event.as_object_mut() {
             fields.insert("event_id".to_string(), event_id.into());
         }
