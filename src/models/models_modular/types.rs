@@ -159,7 +159,7 @@ pub struct ModelRequirements {
     /// Supported completion types
     pub completion_types: Vec<super::enums::CompletionType>,
 
-    /// Minimum max tokens requirement
+    /// Minimum max tokens requirement. It leaves out models without a known limit.
     pub min_max_tokens: Option<u32>,
 
     /// Requires function calling support

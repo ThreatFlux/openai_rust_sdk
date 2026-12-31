@@ -156,6 +156,40 @@ mod tests {
     }
 
     #[test]
+    fn a_minimum_leaves_out_models_without_a_known_limit() {
+        let model = |id: &str| -> Model {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "object": "model", "created": 1, "owned_by": "openai"
+            }))
+            .unwrap()
+        };
+        let models = ListModelsResponse {
+            object: "list".to_string(),
+            data: vec![model("gpt-6.2-sol"), model("gpt-6-luna")],
+            first_id: None,
+            last_id: None,
+            has_more: false,
+        };
+        let known = models.data[0].capabilities().max_tokens.unwrap();
+        assert_eq!(models.data[1].capabilities().max_tokens, None);
+
+        let ids = |min_max_tokens| -> Vec<&str> {
+            let requirements = ModelRequirements {
+                min_max_tokens,
+                ..Default::default()
+            };
+            let suitable = models.find_suitable_models(&requirements);
+            suitable
+                .into_iter()
+                .map(|model| model.id.as_str())
+                .collect()
+        };
+        assert_eq!(ids(None), ["gpt-6.2-sol", "gpt-6-luna"]);
+        assert_eq!(ids(Some(known)), ["gpt-6.2-sol"]);
+        assert_eq!(ids(Some(known + 1)).len(), 0);
+    }
+
+    #[test]
     fn test_cost_estimation() {
         let caps = ModelCapabilities::from_model_id("gpt-6.2-sol");
         let cost = caps.estimate_monthly_cost(1_000_000, 500_000);

@@ -328,6 +328,10 @@ impl OpenAIClient {
     /// has no calls or `max_iterations` rounds (10 if absent) are over. If calls are left then,
     /// the last result holds them.
     ///
+    /// A reply that was cut off also ends the conversation, without running its calls, because
+    /// they may be partial. [`FunctionResponseResult::is_incomplete`] is true for the last result
+    /// then.
+    ///
     /// Only the built-in demo functions `get_weather` and `get_time` can be executed; a call of
     /// any other function is an error. For your own functions, loop over
     /// [`create_function_response`](Self::create_function_response) and
@@ -348,7 +352,7 @@ impl OpenAIClient {
         let config = FunctionConfig::new().with_tools(tools);
         let mut result = self.create_function_response(&request, &config).await?;
         for _ in 0..max_iterations {
-            if result.function_calls.is_empty() {
+            if result.function_calls.is_empty() || result.is_incomplete() {
                 break;
             }
             let outputs = self.execute_function_calls(&result.function_calls).await?;

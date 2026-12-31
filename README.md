@@ -185,8 +185,9 @@ The `yara` feature supports a security-oriented
 - `OPENAI_BASE_URL` is optional and must be an API origin such as
   `https://proxy.example.com`—do not append `/v1` or a trailing slash.
 - The bearer API key is sent to the configured base URL. Only use endpoints you trust.
-- Retries and timeouts are off by default. `HttpClient::builder` turns them on, and also sets
-  organization and project headers or your own `reqwest::Client`.
+- The shared HTTP client has no retries or timeouts by default. `HttpClient::builder` turns them on,
+  and also sets organization and project headers or your own `reqwest::Client`. `FunctionsApi` has a
+  two-minute timeout unless you give it your own client.
 - OpenAI-compatible endpoints vary; a custom base URL does not guarantee support for every model,
   request field, stream event, or platform API.
 

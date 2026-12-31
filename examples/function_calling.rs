@@ -89,6 +89,11 @@ async fn basic_function_calling(client: &OpenAIClient) -> Result<(), Box<dyn std
     println!("Response content: {:?}", response.content);
     println!("Function calls made: {}", response.function_calls.len());
 
+    if response.is_incomplete() {
+        println!("The answer was cut off, so its calls aren't run.\n");
+        return Ok(());
+    }
+
     for call in &response.function_calls {
         println!("- Function: {} (ID: {})", call.name, call.call_id);
         println!("  Arguments: {}", call.arguments);
@@ -170,6 +175,11 @@ async fn execute_parallel_function_flow(
 
     println!("Response: {:?}", response.content);
     println!("Function calls: {}", response.function_calls.len());
+
+    if response.is_incomplete() {
+        println!("The answer was cut off, so its calls aren't run.");
+        return Ok(());
+    }
 
     // Execute all function calls
     let mut results = Vec::new();
@@ -362,6 +372,10 @@ fn display_conversation_results(
                 println!("  - {}: {}", call.name, call.arguments);
             }
         }
+
+        if result.is_incomplete() {
+            println!("The answer was cut off, so its calls weren't run.");
+        }
     }
 }
 
@@ -466,6 +480,11 @@ async fn handle_weather_response(
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(content) = &response.content {
         println!("Assistant: {content}");
+    }
+
+    if response.is_incomplete() {
+        println!("⚠️ The answer was cut off, so its calls aren't run.");
+        return Ok(());
     }
 
     let all_results = execute_weather_function_calls(&response.function_calls);

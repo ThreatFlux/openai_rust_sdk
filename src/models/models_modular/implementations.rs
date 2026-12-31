@@ -162,15 +162,15 @@ impl ListModelsResponse {
         wanted.is_empty() || wanted.iter().any(|ct| caps.completion_types.contains(ct))
     }
 
-    /// Check if model meets minimum max tokens requirement
+    /// Check if model meets minimum max tokens requirement.
+    /// A model without a known limit meets none.
     fn check_max_tokens_requirement(
         caps: &ModelCapabilities,
         requirements: &ModelRequirements,
     ) -> bool {
-        match (requirements.min_max_tokens, caps.max_tokens) {
-            (Some(required), Some(available)) => available >= required,
-            _ => true,
-        }
+        requirements
+            .min_max_tokens
+            .is_none_or(|required| caps.has_max_tokens(required))
     }
 
     /// Check if model supports function calling when required

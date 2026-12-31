@@ -30,6 +30,11 @@ const FACTS: &[Facts] = &[Facts {
 }];
 
 impl ModelCapabilities {
+    /// Whether the known token limit is at least this high. An unknown limit isn't.
+    pub(crate) fn has_max_tokens(&self, minimum: u32) -> bool {
+        self.max_tokens.is_some_and(|tokens| tokens >= minimum)
+    }
+
     /// Capabilities with nothing known but how the model is classified
     const fn bare(
         family: ModelFamily,

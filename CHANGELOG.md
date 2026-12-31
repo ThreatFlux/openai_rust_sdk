@@ -141,9 +141,13 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `generate_and_save_images` writes no file when an image of the reply is unusable,
   and `download_image` follows the client's timeout and retry policy.
 - `find_suitable_models` accepts every kind of model when the requirements name no
-  completion type.
+  completion type, and leaves out models without a known limit when they set
+  `min_max_tokens`.
+- `function_conversation` doesn't run the calls of an answer that was cut off.
+  `FunctionResponseResult::is_incomplete` tells whether one was.
 - `WebhookVerifier::unwrap` accepts deliveries without `object`.
-- Timestamps beyond the range of the system clock no longer panic when formatted.
+- `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
+  debug output, and no longer panics for a time beyond the range of the system clock.
 
 ### Deprecated
 

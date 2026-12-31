@@ -116,17 +116,13 @@ impl ModelUtils {
 
     /// Filter models by a minimum context window size
     ///
-    /// Returns models that have at least the specified number of maximum tokens.
+    /// Returns models that have at least the specified number of maximum tokens. Models without a
+    /// known limit are left out.
     #[must_use]
     pub fn filter_by_min_context(models: &[Model], min_tokens: u32) -> Vec<&Model> {
         models
             .iter()
-            .filter(|model| {
-                model
-                    .capabilities()
-                    .max_tokens
-                    .is_some_and(|tokens| tokens >= min_tokens)
-            })
+            .filter(|model| model.capabilities().has_max_tokens(min_tokens))
             .collect()
     }
 

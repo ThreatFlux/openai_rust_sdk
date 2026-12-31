@@ -225,6 +225,14 @@ async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::er
     let response = api.create_response(&function_request).await?;
     println!("✅ Function + Web Search Response:");
     println!("{}", response.output_text());
+    let message = response.choices.first().map(|choice| &choice.message);
+    for call in message
+        .iter()
+        .filter_map(|m| m.function_calls.as_ref())
+        .flatten()
+    {
+        println!("🔧 Call {} with {}", call.name, call.arguments);
+    }
 
     Ok(())
 }

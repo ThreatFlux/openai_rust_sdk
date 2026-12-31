@@ -21,7 +21,7 @@ pub fn create_user_validation_schema() -> Value {
 pub fn create_validation_test_cases() -> Vec<(&'static str, Value)> {
     vec![
         (
-            "Invalid email format",
+            "Invalid email format, which the local check ignores",
             json!({"email": "not-an-email", "age": 25, "category": "student"}),
         ),
         (

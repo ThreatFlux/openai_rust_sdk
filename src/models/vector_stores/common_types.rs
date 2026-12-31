@@ -225,13 +225,14 @@ pub mod utils {
     // Generate the bytes to human readable function
     crate::impl_bytes_to_human_readable!();
 
-    /// Format Unix timestamp as a human-readable string
+    /// Format a Unix timestamp as a UTC time such as `2026-12-29T14:00:00Z`.
+    /// A number that is no valid time stays as it is.
     #[must_use]
     pub fn format_timestamp(timestamp: u64) -> String {
-        // The clock can't hold every value that a reply can
-        std::time::UNIX_EPOCH
-            .checked_add(std::time::Duration::from_secs(timestamp))
-            .map_or_else(|| timestamp.to_string(), |time| format!("{time:?}"))
+        i64::try_from(timestamp)
+            .ok()
+            .and_then(|seconds| jiff::Timestamp::from_second(seconds).ok())
+            .map_or_else(|| timestamp.to_string(), |time| time.to_string())
     }
 
     /// Check if a timestamp is within the given number of seconds from now

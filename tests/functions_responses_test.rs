@@ -664,6 +664,7 @@ async fn a_function_conversation_answers_every_reply_in_turn() {
     let results = ask(None).await.unwrap();
     assert_eq!(results.len(), 3);
     assert_eq!(results[2].content.as_deref(), Some("Rome is warmer"));
+    assert!(!results.iter().any(|result| result.is_incomplete()));
     first.assert_calls_async(1).await;
     for round in &rounds {
         round.assert_calls_async(1).await;
@@ -675,6 +676,45 @@ async fn a_function_conversation_answers_every_reply_in_turn() {
     assert_eq!(results[1].function_calls[0].call_id, "call_2");
     assert!(ask(Some(0)).await.unwrap().is_empty());
     first.assert_calls_async(2).await;
+}
+
+#[tokio::test]
+async fn a_function_conversation_does_not_run_the_calls_of_a_cut_off_answer() {
+    // The arguments are partial, which `get_time` wouldn't notice.
+    let call = json!({"type": "function_call", "id": "fc_1", "call_id": "call_1",
+        "name": "get_time", "arguments": "{\"timezone\":\"Eur", "status": "incomplete"});
+    let mut replies = Vec::new();
+    for reason in ["max_output_tokens", "content_filter"] {
+        let mut reply = response("resp_1", "incomplete", json!([call]));
+        reply["incomplete_details"] = json!({"reason": reason});
+        replies.push(("gpt-6-luna", RESPONSES, reply));
+    }
+    for reason in ["length", "content_filter"] {
+        let mut reply = completion(json!({"role": "assistant", "content": null, "tool_calls": [
+            {"id": "call_1", "type": "function",
+                "function": {"name": "get_time", "arguments": "{\"timezone\":\"Eur"}}]}));
+        reply["choices"][0]["finish_reason"] = json!(reason);
+        replies.push(("gpt-4.1", CHAT, reply));
+    }
+    for (model, path, reply) in replies {
+        let server = MockServer::start_async().await;
+        let any = server
+            .mock_async(|when, then| {
+                when.method(POST);
+                then.status(200).json_body(reply);
+            })
+            .await;
+        let time = Tool::function(FunctionTool::simple("get_time", "Time"));
+        let results = OpenAIClient::with_base_url("test-key", server.base_url())
+            .unwrap()
+            .function_conversation(model, vec![Message::user("Time?")], vec![time], None)
+            .await
+            .unwrap();
+        any.assert_calls_async(1).await;
+        assert_eq!(results.len(), 1, "{path}");
+        assert!(results[0].is_incomplete(), "{path}");
+        assert_eq!(results[0].function_calls[0].call_id, "call_1", "{path}");
+    }
 }
 
 #[tokio::test]

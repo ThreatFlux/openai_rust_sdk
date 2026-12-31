@@ -12,12 +12,25 @@ pub struct FunctionResponseResult {
     pub refusal: Option<String>,
     /// Calls of functions and custom tools. The arguments of a custom tool are its raw input text.
     ///
-    /// If the answer was cut off, the last call may be, too: `response` then has the
-    /// `finish_reason` `length`, or the `status` `incomplete`.
+    /// If the answer was cut off, the last call may be, too. Check
+    /// [`is_incomplete`](Self::is_incomplete) before you run any.
     pub function_calls: Vec<FunctionCall>,
     /// The raw reply: a chat completion, or a response object for models that call functions
     /// through `/v1/responses`
     pub response: Value,
+}
+
+impl FunctionResponseResult {
+    /// Whether the answer was cut off by a token limit or a content filter.
+    ///
+    /// Its calls may be partial then, so they shouldn't be run.
+    #[must_use]
+    pub fn is_incomplete(&self) -> bool {
+        let stopped = &self.response["choices"][0]["finish_reason"];
+        self.response["status"] == "incomplete"
+            || stopped == "length"
+            || stopped == "content_filter"
+    }
 }
 
 impl FunctionsApi {
