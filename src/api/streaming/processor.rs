@@ -3,6 +3,7 @@
 use crate::api::legacy_responses::ensure_answered;
 use crate::api::responses_v2::ResponsesEventStream;
 use crate::error::{OpenAIError, Result};
+use crate::models::functions::FunctionCall;
 use crate::models::responses_v2::{
     ResponseObject, ResponseStreamEvent, finished_call_of, function_call_of, is_cut_off,
     to_legacy_response,
@@ -67,6 +68,18 @@ struct StreamedCalls {
     finished: HashSet<String>,
 }
 
+impl StreamedCalls {
+    /// Report a finished call. A second one with its ID is an error, because whoever runs each
+    /// finished call would run one twice.
+    fn finish(&mut self, call: FunctionCall) -> Result<FunctionStreamEvent> {
+        if self.finished.insert(call.call_id.clone()) {
+            Ok(FunctionStreamEvent::FunctionCallCompleted { call })
+        } else {
+            Err(OpenAIError::parsing("two tool calls have the same ID"))
+        }
+    }
+}
+
 /// The error for a stream without an end
 pub(super) fn ended_early() -> OpenAIError {
     OpenAIError::streaming("the stream ended before the answer was complete")
@@ -107,13 +120,7 @@ fn function_event(
         }),
         ResponseStreamEvent::OutputItemDone { item, .. } if !is_cut_off(&item) => {
             let call = finished_call_of(&item).map_err(OpenAIError::parsing)?;
-            // Whoever runs each finished call would run one twice.
-            if let Some(call) = &call
-                && !calls.finished.insert(call.call_id.clone())
-            {
-                return Err(OpenAIError::parsing("two tool calls have the same ID"));
-            }
-            call.map(|call| FunctionStreamEvent::FunctionCallCompleted { call })
+            call.map(|call| calls.finish(call)).transpose()?
         }
         ResponseStreamEvent::ResponseCompleted { response, .. }
         | ResponseStreamEvent::ResponseIncomplete { response, .. } => {
