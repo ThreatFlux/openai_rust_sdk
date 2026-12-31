@@ -27,7 +27,7 @@ use tokio::time::{Duration, sleep};
 
 /// Initialize the batch processing environment and API
 fn initialize_batch_environment()
--> Result<(String, BatchJobGenerator, std::path::PathBuf), Box<dyn std::error::Error>> {
+-> Result<(String, BatchJobGenerator, tempfile::TempDir), Box<dyn std::error::Error>> {
     let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
         "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
     })?;
@@ -42,9 +42,8 @@ fn initialize_batch_environment()
 
     let batch_generator = BatchJobGenerator::with_model(model)?;
     let temp_dir = tempfile::tempdir()?;
-    let batch_file = temp_dir.path().join("yara_batch_demo.jsonl");
 
-    Ok((api_key, batch_generator, batch_file))
+    Ok((api_key, batch_generator, temp_dir))
 }
 
 /// Generate and upload the batch file to OpenAI
@@ -275,16 +274,18 @@ fn display_completion_summary() {
     println!("💡 Key takeaways:");
     println!("   • Batch API offers 50% cost savings vs real-time API");
     println!("   • Higher rate limits for bulk processing");
-    println!("   • 24-hour completion guarantee");
+    println!("   • 24-hour completion window; unfinished batches expire");
     println!("   • Automatic file download and processing");
-    println!("   • YARA rule extraction and validation");
+    println!("   • YARA rule extraction");
     println!("   • Comprehensive reporting and analytics");
     println!("   • Perfect for large-scale cybersecurity workflows");
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (api_key, batch_generator, batch_file) = initialize_batch_environment()?;
+    // The directory is deleted when `temp_dir` is dropped.
+    let (api_key, batch_generator, temp_dir) = initialize_batch_environment()?;
+    let batch_file = temp_dir.path().join("yara_batch_demo.jsonl");
     let batch_api = BatchApi::new(api_key)?;
 
     let file_upload =

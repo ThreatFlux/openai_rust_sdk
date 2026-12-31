@@ -31,8 +31,8 @@ Responses, typed streaming, modern tools, and a broad platform surface.
 
 ## Why this SDK?
 
-- **Responses first:** create, stream, resume, cancel, compact, and count tokens with strongly
-  typed requests and events, over HTTP or a WebSocket.
+- **Responses first:** create, stream, resume, cancel, compact, and count tokens over HTTP, or
+  create and steer responses over a WebSocket, with strongly typed requests and events.
 - **Modern tools:** function calling, web and file search, MCP, image generation, computer use,
   shell, apply-patch, and custom tools.
 - **Voice:** Realtime and Live sessions, phone calls, transcription, and text to speech.
@@ -132,7 +132,7 @@ operations but does not yet mirror every endpoint or event in the current OpenAI
 | --- | --- | --- |
 | Responses and Conversations | Supported | [Quick start](examples/quickstart.rs), [Responses example](examples/responses_api.rs) |
 | Typed streaming and tools | Supported | [Streaming](examples/responses_api.rs), [MCP](examples/responses_mcp_tool.rs), [response formats](examples/response_format_demo.rs) |
-| Realtime and text to speech | Supported over WebSocket, partial over WebRTC | [Speech](examples/realtime_speech.rs), [WebRTC](examples/realtime_audio_demo.rs) |
+| Realtime and text to speech | Supported, with [limits over WebRTC](docs/api-coverage.md) | [Speech](examples/realtime_speech.rs), [WebRTC](examples/realtime_audio_demo.rs) |
 | Live | Supported | [Live example](examples/live_demo.rs) |
 | Agents, vaults, and ChatKit (beta) | Supported | [API coverage](docs/api-coverage.md) |
 | Decisions and content provenance | Supported | [API coverage](docs/api-coverage.md) |
@@ -140,7 +140,8 @@ operations but does not yet mirror every endpoint or event in the current OpenAI
 | Audio and Images | Supported | [Audio](examples/audio_demo.rs), [Images](examples/images_demo.rs) |
 | Containers, Skills, and Webhooks | Supported | [Code interpreter](examples/code_interpreter_demo.rs), [webhook verification](examples/webhook_verification.rs) |
 | Administration | Supported | [API coverage](docs/api-coverage.md) |
-| Assistants, Threads, Runs, Videos, Evals, and self-serve fine-tuning | Closed by OpenAI | [Migration guidance](https://developers.openai.com/api/docs/guides/migrate-to-responses) |
+| Assistants, Threads, and Runs | Closed by OpenAI | [Migrate to Responses](https://developers.openai.com/api/docs/guides/migrate-to-responses) |
+| Videos, Evals, and self-serve fine-tuning | Closed by OpenAI | [Dates and alternatives](docs/api-coverage.md) |
 
 See [API coverage](docs/api-coverage.md) for endpoint-level notes, lifecycle information, and
 known gaps. [GPT-5 and GPT-6 helpers](docs/gpt5-helpers.md) describes the `GPT5Api` convenience
@@ -159,7 +160,7 @@ client and the model constants.
 | Manage API files | [`files_demo.rs`](examples/files_demo.rs) | `cargo run --example files_demo` |
 
 Examples that make network requests require `OPENAI_API_KEY`. The `quickstart` and
-`response_format_demo` examples also require `OPENAI_MODEL`, and `responses_mcp_tool` needs an MCP
+`response_format_demo` examples need both that key and `OPENAI_MODEL`, and `responses_mcp_tool` needs an MCP
 server at `MCP_SERVER_URL` (default `http://localhost:8989`). Some examples exercise partial or
 legacy APIs; read their source and the [coverage matrix](docs/api-coverage.md) before using them in
 production.

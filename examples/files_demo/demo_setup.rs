@@ -1,8 +1,6 @@
 //! Demo setup and initialization functions
 
-use crate::files_demo::utilities::{
-    DemoFiles, SAMPLE_BATCH_DATA, SAMPLE_DOCUMENT, SAMPLE_FINE_TUNE_DATA,
-};
+use crate::files_demo::utilities::{DemoFiles, SAMPLE_BATCH_DATA, SAMPLE_DOCUMENT};
 use openai_rust_sdk::api::{common::ApiClientConstructors, files::FilesApi};
 use std::env;
 use tokio::fs;
@@ -28,23 +26,17 @@ pub fn initialize_demo() -> Result<(FilesApi, DemoFiles), Box<dyn std::error::Er
 pub async fn create_sample_files(
     demo_files: &mut DemoFiles,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Create fine-tuning data file
-    let fine_tune_path = "demo_fine_tune_data.jsonl";
-    fs::write(fine_tune_path, SAMPLE_FINE_TUNE_DATA).await?;
-    demo_files.add_local(fine_tune_path.to_string());
-    println!("   ✅ Created fine-tuning data file: {}", fine_tune_path);
-
     // Create batch processing file
     let batch_path = "demo_batch_data.jsonl";
     fs::write(batch_path, SAMPLE_BATCH_DATA).await?;
     demo_files.add_local(batch_path.to_string());
     println!("   ✅ Created batch processing file: {}", batch_path);
 
-    // Create assistants document
+    // Create file search document
     let doc_path = "demo_document.md";
     fs::write(doc_path, SAMPLE_DOCUMENT).await?;
     demo_files.add_local(doc_path.to_string());
-    println!("   ✅ Created assistants document: {}", doc_path);
+    println!("   ✅ Created file search document: {}", doc_path);
 
     // Create a simple text file
     let text_path = "demo_text.txt";

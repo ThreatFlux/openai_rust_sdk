@@ -300,6 +300,6 @@ fn print_completion_summary() {
     println!("✅ Schema building functional");
     println!("\n📋 Next Steps:");
     println!("   1. Set OPENAI_API_KEY environment variable");
-    println!("   2. Run: cargo run --example api_integration_test");
+    println!("   2. Run: cargo run --example api_integration_test --features yara");
     println!("   3. Enjoy using the OpenAI SDK!");
 }

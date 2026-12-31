@@ -5,7 +5,7 @@
 //! - Retrieving specific model details
 //! - Grouping models by family
 //! - Filtering models by completion type
-//! - Showing available (non-deprecated) models
+//! - Showing available models (not shut down)
 //! - Finding latest models from each family
 
 use crate::helpers::*;
@@ -132,10 +132,10 @@ pub async fn demo_filter_by_completion_type(
     Ok(())
 }
 
-/// Demo: Show available (non-deprecated) models
+/// Demo: Show available models (not shut down)
 #[allow(dead_code)]
 pub async fn demo_available_models(api: &ModelsApi) -> Result<(), Box<dyn std::error::Error>> {
-    println!("\n✅ Example 5: Available (Non-Deprecated) Models");
+    println!("\n✅ Example 5: Available Models (Not Shut Down)");
     println!("───────────────────────────────────────────");
 
     let available_models = api.list_available_models().await?;

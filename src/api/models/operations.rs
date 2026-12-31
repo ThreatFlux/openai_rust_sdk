@@ -31,7 +31,7 @@ impl ModelsApi {
             .collect())
     }
 
-    /// Get only available (non-deprecated) models
+    /// Get only the available models, which OpenAI hasn't shut down
     pub async fn list_available_models(&self) -> Result<Vec<Model>> {
         let response = self.list_models().await?;
         Ok(response.available_models().into_iter().cloned().collect())

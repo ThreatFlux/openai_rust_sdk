@@ -1,7 +1,7 @@
 #![allow(clippy::pedantic, clippy::nursery)]
 //! Test GPT-5 API capabilities (simplified)
 //!
-//! This example tests the actual GPT-5 API methods
+//! This example calls the `GPT5Api` methods with GPT-6 models
 
 use openai_rust_sdk::{
     api::gpt5::GPT5Api,
@@ -217,16 +217,13 @@ fn print_summary() {
     println!("{}", "=".repeat(60));
 
     println!("\n📈 Summary:");
-    println!("   All GPT-5 API methods are properly structured.");
-    println!("   The API will work when GPT-5 models are available.");
-    println!("\n   Current status: GPT-5 not yet released");
-    println!("   Expected: 404 or model not found errors");
+    println!("   Every `GPT5Api` helper was called once, with GPT-6 models.");
 }
 
 fn check_error(e: &openai_rust_sdk::error::OpenAIError) {
     if e.to_string().contains("401") {
         println!("   Note: Invalid API key");
     } else if e.to_string().contains("404") || e.to_string().contains("model") {
-        println!("   Note: GPT-5 model not available yet (expected)");
+        println!("   Note: Your project may not have access to this model");
     }
 }

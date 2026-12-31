@@ -5,17 +5,12 @@ use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
 use std::path::Path;
 use tokio::fs;
 
-/// Sample training data for fine-tuning demo
-pub const SAMPLE_FINE_TUNE_DATA: &str = r#"{"messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "What is machine learning?"}, {"role": "assistant", "content": "Machine learning is a subset of artificial intelligence that enables computers to learn and make decisions from data without being explicitly programmed."}], "tools": []}
-{"messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "Explain neural networks."}, {"role": "assistant", "content": "Neural networks are computational models inspired by biological neural networks. They consist of interconnected nodes (neurons) that process information through weighted connections."}], "tools": []}
-{"messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "What is deep learning?"}, {"role": "assistant", "content": "Deep learning is a subset of machine learning that uses artificial neural networks with multiple layers (deep networks) to model and understand complex patterns in data."}], "tools": []}"#;
-
 /// Sample batch processing data
-pub const SAMPLE_BATCH_DATA: &str = r#"{"custom_id": "request-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "Hello, world!"}], "max_tokens": 50}}
-{"custom_id": "request-2", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "What is AI?"}], "max_tokens": 100}}
-{"custom_id": "request-3", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "Explain quantum computing."}], "max_tokens": 150}}"#;
+pub const SAMPLE_BATCH_DATA: &str = r#"{"custom_id": "request-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "Hello, world!"}], "max_completion_tokens": 50}}
+{"custom_id": "request-2", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "What is AI?"}], "max_completion_tokens": 100}}
+{"custom_id": "request-3", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "gpt-6-luna", "messages": [{"role": "user", "content": "Explain quantum computing."}], "max_completion_tokens": 150}}"#;
 
-/// Sample document for assistants
+/// Sample document for file search
 pub const SAMPLE_DOCUMENT: &str = r"# OpenAI API Documentation
 
 ## Overview
@@ -37,10 +32,10 @@ Authorization: Bearer YOUR_API_KEY
 - Paid tier: Varies by model and subscription
 
 ## Models Available
-- GPT-4: Most capable model for complex tasks
-- GPT-3.5 Turbo: Fast and efficient for most use cases
-- DALL-E 3: Advanced image generation
-- Whisper: Speech-to-text conversion
+- GPT-6.2 Sol: Complex tasks
+- GPT-6 Luna: Fast and efficient for most use cases
+- GPT Image 2.6: Image generation
+- GPT Transcribe: Speech-to-text conversion
 
 ## Best Practices
 1. Use appropriate models for your use case

@@ -1,5 +1,8 @@
 //! # OpenAI Assistants API Client
 //!
+//! **Closed:** OpenAI shut this API down on August 26, 2026, and every call fails. Use
+//! `ResponsesApiV2` and `ConversationsApi` instead.
+//!
 //! This module provides a complete implementation of OpenAI's Assistants API, which allows you to
 //! build AI assistants within your applications. Assistants can call models and use tools.
 //!

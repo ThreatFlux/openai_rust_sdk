@@ -1,5 +1,8 @@
 //! # OpenAI Runs & Run Steps API Client
 //!
+//! **Closed:** OpenAI shut this API down on August 26, 2026, and every call fails. Use
+//! `ResponsesApiV2` instead.
+//!
 //! This module provides a complete implementation of OpenAI's Runs API, which allows you to
 //! execute assistants on threads with tool calling capabilities and step-by-step execution tracking.
 //!

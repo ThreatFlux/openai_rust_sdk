@@ -1,11 +1,10 @@
 #![allow(clippy::pedantic, clippy::nursery)]
 //! Test GPT-5 API capabilities
 //!
-//! This example demonstrates all GPT-5 features including:
+//! This example calls the `GPT5Api` helpers with GPT-6 models:
 //! - Reasoning with different effort levels
-//! - Text configuration (verbosity, length)
+//! - Text verbosity
 //! - Multi-turn conversations
-//! - Enhanced tools and function calling
 
 use openai_rust_sdk::{
     api::gpt5::GPT5Api,
@@ -45,7 +44,7 @@ async fn demo_basic_request(gpt5_api: &GPT5Api) {
             if e.to_string().contains("401") {
                 println!("   Note: Invalid API key");
             } else if e.to_string().contains("model") {
-                println!("   Note: GPT-5 model may not be available yet");
+                println!("   Note: Your project may not have access to this model");
             }
         }
     }
@@ -364,8 +363,7 @@ async fn main() -> Result<()> {
 
     println!("\n{}", "=".repeat(60));
     println!("✅ GPT-5 API testing complete!");
-    println!("\nNote: Some tests may fail if GPT-5 models are not yet available.");
-    println!("Currently testing with model identifiers that may change.");
+    println!("\nNote: A test fails if your project has no access to its model.");
 
     Ok(())
 }

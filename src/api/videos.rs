@@ -1,5 +1,8 @@
 //! # Videos (Sora) API
 //!
+//! **Closed:** OpenAI shut this API down on September 24, 2026, without a replacement, and every
+//! call fails.
+//!
 //! Client for the OpenAI Videos API (Sora), which allows you to generate,
 //! retrieve, list, and delete AI-generated videos.
 

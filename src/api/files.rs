@@ -5,7 +5,7 @@
 //!
 //! ## Features
 //!
-//! - **File Upload**: Upload files with different purposes (fine-tuning, assistants, batch, etc.)
+//! - **File Upload**: Upload files with different purposes (batch input, file search, model input, etc.)
 //! - **File Management**: List, retrieve, and delete files
 //! - **File Content**: Download file content and metadata
 //! - **Purpose Filtering**: Filter files by their intended use
@@ -13,12 +13,10 @@
 //!
 //! ## Supported File Purposes
 //!
-//! - `fine-tune`: Training data for custom models
-//! - `assistants`: Documents for Assistants API retrieval
 //! - `batch`: Input files for Batch API processing
-//! - `user_data`: General purpose file storage
-//! - `evals`: Eval data sets
-//! - `vision`: Image files for analysis
+//! - `user_data`: Files for any use, such as model input
+//! - `assistants`: Documents for file search
+//! - `fine-tune`, `vision` and `evals`: Data for fine-tuning and evals, which OpenAI has closed
 //!
 //! ## Example
 //!
@@ -30,10 +28,10 @@
 //! # tokio_test::block_on(async {
 //! let api = FilesApi::new("your-api-key")?;
 //!
-//! // Upload a file for fine-tuning
+//! // Upload the input of a batch
 //! let upload_request = FileUploadRequest::from_file_path(
-//!     Path::new("training_data.jsonl"),
-//!     FilePurpose::FineTune
+//!     Path::new("batch_input.jsonl"),
+//!     FilePurpose::Batch
 //! ).await?;
 //! let file = api.upload_file(upload_request).await?;
 //! println!("Uploaded file: {}", file.id);

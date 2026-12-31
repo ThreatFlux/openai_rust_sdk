@@ -31,7 +31,7 @@ pub fn create_strict_schema() -> Value {
                 "format": "date-time"
             }
         },
-        "required": ["status", "data"],
+        "required": ["status", "data", "timestamp"],
         "additionalProperties": false
     })
 }
@@ -165,11 +165,6 @@ pub async fn demo_type_safe_responses(
 
 /// Run all validation demonstrations
 pub async fn run_validation_demos(client: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
-    // Example 4: Strict Mode Schema Enforcement
-    println!("🔒 Example 4: Strict Mode Enforcement");
-    println!("-------------------------------------");
-    demo_strict_mode_enforcement(client).await?;
-
     // Example 5: Type-Safe Structured Responses
     println!("\n🎯 Example 5: Type-Safe Responses");
     println!("---------------------------------");

@@ -12,7 +12,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   instead of `whisper-1`, and `gpt-6-luna` instead of `gpt-4` for
   `BatchJobGenerator::new(None)`.
 - `GPT5Api` calls `POST /v1/responses`. `FunctionsApi` does so for GPT-6 and for
-  GPT-5.4 and later, which refuse function calls in Chat Completions.
+  GPT-5.4 and later, which take function calls in Chat Completions only without
+  reasoning, or not at all.
 - Realtime types follow the GA API and live in `models::realtime`. A WebRTC
   session is prepared with `create_session` and connected with `connect_webrtc`.
 - Container, conversation item, skill, hosted tool, admin, vector store, file,
@@ -158,6 +159,11 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   helpers for images and audio.
 - Constants and constructors for retired models. Each note names the shutdown
   date and the replacement.
+
+## [3.0.1] to [3.0.5] - 2026-11-22 to 2026-12-29
+
+- Update dependencies, the Rust toolchain, container images and CI. The API
+  didn't change.
 
 ## [3.0.0] - 2026-11-18
 

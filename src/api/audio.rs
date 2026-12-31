@@ -1,5 +1,8 @@
 //! # Audio API
 //!
+//! OpenAI ends text-to-speech on January 6, 2027 (use `RealtimeSpeech`) and translation on
+//! February 26, 2027.
+//!
 //! This module provides access to OpenAI's Audio API for text-to-speech,
 //! speech-to-text transcription, and translation.
 //!

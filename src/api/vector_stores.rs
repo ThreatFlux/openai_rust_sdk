@@ -15,7 +15,7 @@
 //!
 //! - **Automatic Processing**: Files are automatically chunked and embedded when added
 //! - **Batch Operations**: Upload multiple files simultaneously for efficiency
-//! - **Retrieval Integration**: Vector stores integrate seamlessly with Assistants API
+//! - **Retrieval Integration**: The `file_search` tool of the Responses API searches them
 //! - **Flexible Configuration**: Support for custom chunking and expiration policies
 //!
 //! ## Example

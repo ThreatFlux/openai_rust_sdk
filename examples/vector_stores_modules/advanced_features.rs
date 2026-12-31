@@ -21,7 +21,7 @@ pub async fn demo_advanced_features(
     let advanced_request = VectorStoreRequest::builder()
         .name("Advanced Feature Demo")
         .file_ids(file_ids.to_vec())
-        .expires_after(ExpirationPolicy::new_with_anchor("created_at", 30))
+        .expires_after(ExpirationPolicy::new_days(30))
         .chunking_strategy(ChunkingStrategy::static_chunking(1024, 128))
         .metadata({
             let mut meta = HashMap::new();
@@ -37,7 +37,7 @@ pub async fn demo_advanced_features(
         .await?;
     println!("✅ Created advanced vector store: {}", advanced_store.id);
     println!("   Features enabled:");
-    println!("   - Custom expiration policy (30 days from creation)");
+    println!("   - Custom expiration policy (30 days without activity)");
     println!("   - Large chunk size (1024 tokens, 128 overlap)");
     println!("   - Rich metadata (3 entries)");
     println!("   - Pre-loaded with {} files\n", file_ids.len());

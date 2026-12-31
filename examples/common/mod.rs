@@ -5,6 +5,13 @@
 
 use std::env;
 
+/// The key in the environment, unless it's blank
+fn api_key() -> Option<String> {
+    env::var("OPENAI_API_KEY")
+        .ok()
+        .filter(|key| !key.trim().is_empty())
+}
+
 /// Get the OpenAI API key from the environment variable
 ///
 /// # Returns
@@ -25,7 +32,7 @@ use std::env;
 /// ```
 #[allow(dead_code)]
 pub fn get_api_key() -> String {
-    env::var("OPENAI_API_KEY").expect(
+    api_key().expect(
         "OPENAI_API_KEY environment variable must be set. \
         Please set it with: export OPENAI_API_KEY=your_api_key_here",
     )
@@ -47,7 +54,7 @@ pub fn get_api_key() -> String {
 /// displaying the custom error message
 #[allow(dead_code)]
 pub fn get_api_key_with_message(error_message: &str) -> String {
-    env::var("OPENAI_API_KEY").expect(error_message)
+    api_key().expect(error_message)
 }
 
 /// Try to get the OpenAI API key from the environment variable
@@ -72,7 +79,7 @@ pub fn get_api_key_with_message(error_message: &str) -> String {
 /// ```
 #[allow(dead_code)]
 pub fn try_get_api_key() -> Result<String, String> {
-    env::var("OPENAI_API_KEY").map_err(|_| {
+    api_key().ok_or_else(|| {
         "OPENAI_API_KEY environment variable not set. \
         Please set it with: export OPENAI_API_KEY=your_api_key_here"
             .to_string()

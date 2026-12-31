@@ -40,16 +40,6 @@ async fn upload_demo_files(
     files_api: &FilesApi,
     demo_files: &mut DemoFiles,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Upload fine-tuning file
-    upload_file_with_logging(
-        files_api,
-        "demo_fine_tune_data.jsonl",
-        FilePurpose::FineTune,
-        "fine-tuning data",
-        demo_files,
-    )
-    .await?;
-
     // Upload batch file
     upload_file_with_logging(
         files_api,
@@ -60,12 +50,12 @@ async fn upload_demo_files(
     )
     .await?;
 
-    // Upload assistants document
+    // Upload a document for file search
     upload_file_with_logging(
         files_api,
         "demo_document.md",
         FilePurpose::Assistants,
-        "assistants document",
+        "file search document",
         demo_files,
     )
     .await?;
@@ -128,9 +118,9 @@ fn print_file_samples(files: &[openai_rust_sdk::models::files::File]) {
 
 async fn list_files_by_purposes(files_api: &FilesApi) {
     let purposes = [
-        FilePurpose::FineTune,
-        FilePurpose::Assistants,
         FilePurpose::Batch,
+        FilePurpose::Assistants,
+        FilePurpose::UserData,
     ];
 
     for purpose in &purposes {

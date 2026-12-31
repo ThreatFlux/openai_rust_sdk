@@ -238,7 +238,8 @@ fn show_reasoning_levels() {
     println!("   - None: No reasoning, where the model allows it (GPT-6 Luna and Terra)");
     println!("   - Low: Balance of speed and quality");
     println!("   - Medium: Default, good for most tasks");
-    println!("   - High: Most thorough reasoning for complex problems\n");
+    println!("   - High: More thorough reasoning for complex problems");
+    println!("   - XHigh and Max: The most reasoning, where the model supports them\n");
 }
 
 fn show_verbosity_control() {
@@ -276,7 +277,7 @@ fn show_coding_settings() {
     println!("   Coding:");
     println!("     - Model: {}", models::GPT_6_2_SOL);
     println!("     - Reasoning: Medium");
-    println!("     - Verbosity: Medium-High\n");
+    println!("     - Verbosity: Medium\n");
 }
 
 fn show_quick_answer_settings() {

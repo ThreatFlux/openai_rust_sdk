@@ -1,5 +1,8 @@
 //! # OpenAI Fine-tuning API Client
 //!
+//! **Closed:** OpenAI ended self-serve fine-tuning on December 15, 2026, and job calls return HTTP
+//! 410. Fine-tuned models that already exist still answer.
+//!
 //! This module provides a complete implementation of OpenAI's Fine-tuning API, which allows you to
 //! create custom models tailored to your specific use case by training on your own data.
 //!

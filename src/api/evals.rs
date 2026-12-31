@@ -1,5 +1,8 @@
 //! # Evals API
 //!
+//! **Closed:** OpenAI shut this API down on November 30, 2026, and every call fails. It points to
+//! Promptfoo instead.
+//!
 //! Client for the OpenAI Evals API, which allows you to create, manage,
 //! and run evaluations for measuring model performance.
 

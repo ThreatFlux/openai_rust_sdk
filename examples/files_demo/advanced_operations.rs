@@ -36,7 +36,7 @@ async fn file_statistics_demo(files_api: &FilesApi) -> Result<(), Box<dyn std::e
 
             for (purpose, (count, size)) in &stats {
                 println!(
-                    "         • {}: {} files, {} bytes",
+                    "         • {}: {} files, {}",
                     purpose,
                     count,
                     human_readable_size(*size)

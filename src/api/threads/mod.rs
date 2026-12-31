@@ -1,5 +1,8 @@
 //! # OpenAI Threads & Messages API Client
 //!
+//! **Closed:** OpenAI shut this API down on August 26, 2026, and every call fails. Use
+//! `ConversationsApi` instead.
+//!
 //! This module provides a complete implementation of OpenAI's Threads API, which allows you to
 //! create conversation threads and manage messages within those threads.
 //!

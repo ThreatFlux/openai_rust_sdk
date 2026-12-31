@@ -51,9 +51,9 @@
 //! Responses and Conversations are the modern integration path. OpenAI has closed the
 //! Assistants API (August 26, 2026), the Videos API (September 24, 2026), the Evals API
 //! (November 30, 2026), and self-serve fine-tuning (December 15, 2026). Their clients remain as
-//! deprecated items so that existing code still compiles, but calls to them fail. See OpenAI's
-//! [migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses) and
-//! [deprecations page](https://developers.openai.com/api/docs/deprecations).
+//! deprecated items so that existing code still compiles, but calls to them fail. For Assistants,
+//! see OpenAI's [migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses).
+//! For the others, see its [deprecations page](https://developers.openai.com/api/docs/deprecations).
 //!
 //! ## Cargo features
 //!

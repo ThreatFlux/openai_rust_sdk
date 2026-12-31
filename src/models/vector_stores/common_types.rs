@@ -43,7 +43,8 @@ impl ExpirationPolicy {
     ///
     /// # Arguments
     ///
-    /// * `anchor` - The anchor timestamp ("`last_active_at`" or "`created_at`")
+    /// * `anchor` - The anchor timestamp. The API takes only `last_active_at` today, which
+    ///   [`new_days`](Self::new_days) sets.
     /// * `days` - Number of days after the anchor when the vector store expires
     pub fn new_with_anchor(anchor: impl Into<String>, days: u32) -> Self {
         Self {

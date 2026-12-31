@@ -17,7 +17,7 @@
 //! - **File Listing**: List and filter files by purpose
 //! - **File Management**: Retrieve file metadata and content
 //! - **File Operations**: Download and delete files
-//! - **Bulk Operations**: Upload multiple files and bulk delete
+//! - **Bulk Operations**: Upload several files in parallel
 //! - **Error Handling**: Proper error handling for file operations
 //!
 //! ## Usage

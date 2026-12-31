@@ -207,7 +207,8 @@ async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::er
                     "description": "City and country"
                 }
             },
-            "required": ["location"]
+            "required": ["location"],
+            "additionalProperties": false
         }))
         .strict(true)
         .build();

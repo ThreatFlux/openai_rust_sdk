@@ -8,7 +8,8 @@
 //! # Prompt Caching Demo
 //!
 //! This example demonstrates how to optimize prompts for caching to reduce
-//! latency by up to 80% and costs by up to 75%.
+//! latency and costs. Cached input tokens have a lower price, which depends on the
+//! model.
 //!
 //! Prompt caching works automatically for prompts ≥1024 tokens and caches
 //! in 128-token increments. Cache hits require exact prefix matches.
@@ -174,10 +175,6 @@ async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error
                 "  ✅ Cached tokens: {} ({:.1}% hit rate)",
                 cached,
                 response.cache_hit_rate()
-            );
-            println!(
-                "  💰 Cost savings: ~{:.1}%",
-                if cached > 0 { 75.0 } else { 0.0 }
             );
         }
 
@@ -469,8 +466,8 @@ fn print_summary() {
     println!("7. ✅ Monitor cache metrics to optimize performance");
     println!();
     println!("💡 Benefits achieved:");
-    println!("   • Latency reduction: Up to 80%");
-    println!("   • Cost reduction: Up to 75%");
+    println!("   • Lower latency for the cached prefix");
+    println!("   • Lower price for cached input tokens");
     println!("   • No additional fees or code changes required");
 }
 

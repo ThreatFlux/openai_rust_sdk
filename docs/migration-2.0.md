@@ -7,7 +7,8 @@ upgrades change types exposed by the SDK's public Realtime API. The MSRV remains
 
 Version 4.0 replaces the Realtime types again and removes `RealtimeSession::new`
 and its `set_*` and `handle_*` methods. If you upgrade straight to 4.x, follow
-the [4.0 migration guide](migration-4.0.md) for Realtime.
+the [4.0 migration guide](migration-4.0.md) for Realtime. It also changes the
+container file type and removes the container helpers that this page mentions.
 
 ## Align direct WebRTC dependencies
 

@@ -30,7 +30,9 @@ async fn demo_basic_embeddings(api: &EmbeddingsApi) -> Result<(), Box<dyn std::e
     let text = "OpenAI embeddings transform text into high-dimensional vectors.";
     println!("Input text: \"{text}\"");
 
-    let embedding = api.embed_text(EmbeddingModels::ADA_002, text).await?;
+    let embedding = api
+        .embed_text(EmbeddingModels::EMBEDDING_3_SMALL, text)
+        .await?;
     println!("✅ Created embedding with {} dimensions", embedding.len());
     println!("First 10 values: {:?}", &embedding[..10]);
 
@@ -51,7 +53,7 @@ async fn demo_batch_embeddings(api: &EmbeddingsApi) -> Result<(), Box<dyn std::e
 
     println!("Creating embeddings for {} texts...", texts.len());
     let embeddings = api
-        .embed_texts(EmbeddingModels::ADA_002, texts.clone())
+        .embed_texts(EmbeddingModels::EMBEDDING_3_SMALL, texts.clone())
         .await?;
 
     for (i, text) in texts.iter().enumerate() {
@@ -77,12 +79,14 @@ async fn demo_similarity_comparison(api: &EmbeddingsApi) -> Result<(), Box<dyn s
 
     println!("Base text: \"{base_text}\"");
 
-    let base_embedding = api.embed_text(EmbeddingModels::ADA_002, base_text).await?;
+    let base_embedding = api
+        .embed_text(EmbeddingModels::EMBEDDING_3_SMALL, base_text)
+        .await?;
     let similar_embedding = api
-        .embed_text(EmbeddingModels::ADA_002, similar_text)
+        .embed_text(EmbeddingModels::EMBEDDING_3_SMALL, similar_text)
         .await?;
     let different_embedding = api
-        .embed_text(EmbeddingModels::ADA_002, different_text)
+        .embed_text(EmbeddingModels::EMBEDDING_3_SMALL, different_text)
         .await?;
 
     let similarity_1 = EmbeddingsApi::cosine_similarity(&base_embedding, &similar_embedding);
@@ -119,7 +123,7 @@ async fn demo_semantic_search(api: &EmbeddingsApi) -> Result<(), Box<dyn std::er
     println!("\nSearching through {} documents...", documents.len());
 
     let (best_index, best_score) = api
-        .find_most_similar(EmbeddingModels::ADA_002, query, documents.clone())
+        .find_most_similar(EmbeddingModels::EMBEDDING_3_SMALL, query, documents.clone())
         .await?;
 
     println!("\n✅ Most relevant document:");
@@ -138,9 +142,11 @@ async fn display_top_results(
     query: &str,
     documents: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let query_embedding = api.embed_text(EmbeddingModels::ADA_002, query).await?;
+    let query_embedding = api
+        .embed_text(EmbeddingModels::EMBEDDING_3_SMALL, query)
+        .await?;
     let doc_embeddings = api
-        .embed_texts(EmbeddingModels::ADA_002, documents.to_vec())
+        .embed_texts(EmbeddingModels::EMBEDDING_3_SMALL, documents.to_vec())
         .await?;
 
     let mut similarities: Vec<(usize, f32)> = doc_embeddings
@@ -212,7 +218,7 @@ async fn demo_embedding_utilities(api: &EmbeddingsApi) -> Result<(), Box<dyn std
     ];
 
     let part_embeddings = api
-        .embed_texts(EmbeddingModels::ADA_002, doc_parts.clone())
+        .embed_texts(EmbeddingModels::EMBEDDING_3_SMALL, doc_parts.clone())
         .await?;
     let mean_embedding = EmbeddingUtils::mean_embedding(&part_embeddings);
 
@@ -240,7 +246,7 @@ async fn demo_base64_encoding(api: &EmbeddingsApi) -> Result<(), Box<dyn std::er
     println!("\n🔐 Example 7: Base64 Encoding Format");
     println!("─────────────────────────────────────");
 
-    let request = EmbeddingBuilder::new(EmbeddingModels::ADA_002, "Test text")
+    let request = EmbeddingBuilder::new(EmbeddingModels::EMBEDDING_3_SMALL, "Test text")
         .base64_format()
         .build();
 
@@ -295,7 +301,7 @@ async fn demo_text_clustering(api: &EmbeddingsApi) -> Result<(), Box<dyn std::er
     }
 
     let item_embeddings = api
-        .embed_texts(EmbeddingModels::ADA_002, items.clone())
+        .embed_texts(EmbeddingModels::EMBEDDING_3_SMALL, items.clone())
         .await?;
 
     let clusters = perform_clustering(&item_embeddings, 0.8);
