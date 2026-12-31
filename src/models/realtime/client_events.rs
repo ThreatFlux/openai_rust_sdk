@@ -3,6 +3,7 @@
 use super::items::RealtimeItem;
 use super::responses::RealtimeResponseParams;
 use super::session::RealtimeSessionParams;
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use base64::Engine as _;
 use serde_json::Value;
@@ -84,7 +85,7 @@ pub enum RealtimeClientEvent {
     },
     /// An event this SDK doesn't model, as JSON with its `type`
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl RealtimeClientEvent {

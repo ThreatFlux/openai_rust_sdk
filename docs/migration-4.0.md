@@ -121,10 +121,15 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 `EnhancedTool::Raw` sends a tool that the crate doesn't know: `EnhancedTool::Raw(json.into())`. It
 holds an `Unmodeled<Value>`, which you can read like the JSON value inside, but whose `Debug` output
 leaves the values out, because they can include a credential. So do the `Other` variants and the
-`extra` fields of other types that take credentials, such as MCP tools.
+`extra` fields of other types that take credentials, such as MCP tools, and `ShellToolConfig`'s
+`environment`.
 
 ## Responses
 
+- `StreamOptions` has only `include_obfuscation` and `extra`, because the API has no other option. To
+  go on with a stream, use `RetrieveResponseOptions::with_starting_after`.
+- `ConversationObject` has a required `id` and no `metadata`. Create a conversation with metadata
+  through `ConversationsApi`, then refer to it with `ConversationObject::new(id)`.
 - `FunctionCallArgumentsDone.name` is an `Option`. The name is on the output item.
 - `ResponseUsage`, the token details, `ResponseCreateOptions`,
   `CompactResponseRequest`, `PromptCacheOptions` and `ReasoningConfig` have new
@@ -182,6 +187,9 @@ leaves the values out, because they can include a credential. So do the `Other` 
 - `FilePurpose::Responses` is refused. Use `UserData`.
 - `ChunkingStrategy`, `BatchStatus`, `UploadStatus` and the vector store statuses
   have an `Other` variant.
+- `ListFilesParams` has no `before`, because the API doesn't take it.
+- `VectorStoreFileBatchRequest` has the new field `files`, an alternative to `file_ids` for files
+  with their own settings. A batch with both, or without any file, is refused before it is sent.
 - `ModerationInput::Items` carries text and images.
 - The fields of `CategoryScores` are `Option<f64>`, and `None` if the reply has no score for
   the category. `extra` holds categories that the crate doesn't know, also in

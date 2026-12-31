@@ -374,3 +374,89 @@ async fn convenience_methods_send_valid_tools() {
         .unwrap();
     mock.assert_async().await;
 }
+
+#[test]
+fn an_mcp_tool_reaches_its_server_in_one_way() {
+    use openai_rust_sdk::models::live::LiveMcpTool;
+    use openai_rust_sdk::models::realtime::RealtimeMcpTool;
+
+    let tool = McpTool::server("crm", "https://example.com").with_tunnel_id("tunnel_1");
+    assert_eq!(tool.server_url, None);
+    let tool = tool.with_connector_id(McpConnector::OutlookEmail);
+    assert_eq!(
+        wire(EnhancedTool::Mcp(tool.clone())),
+        json!({"type": "mcp", "server_label": "crm", "connector_id": "connector_outlookemail"})
+    );
+    let tool = tool.with_server_url("https://example.com");
+    assert!(tool.connector_id.is_none());
+
+    let expected = json!({"server_label": "crm", "tunnel_id": "tunnel_1"});
+    let tool = RealtimeMcpTool::server("crm", "https://example.com")
+        .with_connector_id("connector_gmail")
+        .with_tunnel_id("tunnel_1");
+    assert_eq!(serde_json::to_value(tool).unwrap(), expected);
+    let tool = LiveMcpTool::new()
+        .with_server_label("crm")
+        .with_server_url("https://example.com")
+        .with_connector_id("connector_gmail")
+        .with_tunnel_id("tunnel_1");
+    assert_eq!(serde_json::to_value(tool).unwrap(), expected);
+}
+
+#[test]
+fn credentials_in_requests_kept_as_json_stay_out_of_debug_output() {
+    use openai_rust_sdk::api::responses_websocket::{ResponsesClientEvent, ResponsesCreate};
+    use openai_rust_sdk::models::agents::{FileInput, SetupCommand};
+    use openai_rust_sdk::models::containers::ContainerDomainSecret;
+    use openai_rust_sdk::models::realtime::RealtimeSessionParams;
+    use openai_rust_sdk::models::responses_v2::CompactResponseRequest;
+
+    let shell = ShellEnvironment::ContainerAuto(ShellContainer::new().with_network_policy(
+        ContainerNetworkPolicy::Allowlist {
+            allowed_domains: vec!["example.com".into()],
+            domain_secrets: Some(vec![ContainerDomainSecret::new(
+                "example.com",
+                "KEY",
+                "hidden",
+            )]),
+        },
+    ));
+    let mcp = ToolBuilder::mcp("crm", "https://example.com").authorization("hidden");
+    let request =
+        CreateResponseRequest::new_text("gpt-6.3-astra", "Hello").with_enhanced_tools(vec![
+            mcp.build(),
+            EnhancedTool::Shell(ShellToolConfig::new(shell)),
+        ]);
+    let json = request.to_payload().unwrap();
+    let create = ResponsesCreate::new(&request).unwrap();
+    let compact = CompactResponseRequest::try_from(&request).unwrap();
+    let file = FileInput::Inline {
+        data: "hidden".into(),
+        path: "/workspace/a".into(),
+    };
+    // Each is sent with the credential, but printed without it.
+    let printed = [
+        (json.to_string(), format!("{request:?}")),
+        (
+            serde_json::to_string(&create).unwrap(),
+            format!("{create:?}"),
+        ),
+        (
+            compact.to_payload().unwrap().to_string(),
+            format!("{compact:?}"),
+        ),
+        (serde_json::to_string(&file).unwrap(), format!("{file:?}")),
+    ];
+    for (sent, debug) in printed {
+        assert!(sent.contains("hidden"), "{sent}");
+        assert!(!debug.contains("hidden"), "{debug}");
+    }
+    let raw = json!({"type": "future", "authorization": "hidden"});
+    for debug in [
+        format!("{:?}", SetupCommand::new("curl -H hidden")),
+        format!("{:?}", RealtimeSessionParams::from(raw.clone())),
+        format!("{:?}", ResponsesClientEvent::Other(raw.into())),
+    ] {
+        assert!(!debug.contains("hidden"), "{debug}");
+    }
+}

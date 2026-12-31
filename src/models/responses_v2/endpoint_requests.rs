@@ -7,7 +7,7 @@ use super::{
 };
 use crate::error::{OpenAIError, Result};
 use crate::models::gpt5::PromptCacheOptions;
-use crate::models::shapes::setters;
+use crate::models::shapes::{Unmodeled, setters};
 use crate::{De, Ser};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -44,7 +44,7 @@ pub struct CompactResponseRequest {
     pub safety_identifier: Option<String>,
     /// Tool definitions of the conversation, as sent to response creation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tools: Option<Vec<Value>>,
+    pub tools: Option<Unmodeled<Vec<Value>>>,
     /// Reasoning configuration of the conversation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<ReasoningConfig>,
@@ -56,7 +56,7 @@ pub struct CompactResponseRequest {
 setters! {
     CompactResponseRequest {
         with_safety_identifier(safety_identifier: into String);
-        with_tools(tools: Vec<Value>);
+        with_tools(tools: into Unmodeled<Vec<Value>>);
         with_reasoning(reasoning: ReasoningConfig);
         with_image(image: ResponseImageOptions);
     }
@@ -98,7 +98,7 @@ impl TryFrom<&CreateResponseRequest> for CompactResponseRequest {
             ));
         }
         let tools = match request.to_payload()?.get_mut("tools").map(Value::take) {
-            Some(Value::Array(tools)) => Some(tools),
+            Some(Value::Array(tools)) => Some(tools.into()),
             _ => None,
         };
         // Compaction doesn't have the options that only concern the creation of a response.

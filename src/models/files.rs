@@ -488,8 +488,6 @@ pub struct ListFilesParams {
     pub limit: Option<u32>,
     /// Pagination cursor - list files after this ID
     pub after: Option<String>,
-    /// Pagination cursor - list files before this ID  
-    pub before: Option<String>,
     /// Sort order for the results
     pub order: Option<SortOrder>,
 }
@@ -539,13 +537,6 @@ impl ListFilesParams {
         self
     }
 
-    /// Set the before cursor for pagination
-    #[must_use]
-    pub fn with_before(mut self, before: String) -> Self {
-        self.before = Some(before);
-        self
-    }
-
     /// Set the sort order
     #[must_use]
     pub fn with_order(mut self, order: SortOrder) -> Self {
@@ -568,10 +559,6 @@ impl ListFilesParams {
 
         if let Some(after) = &self.after {
             params.push(("after".to_string(), after.clone()));
-        }
-
-        if let Some(before) = &self.before {
-            params.push(("before".to_string(), before.clone()));
         }
 
         if let Some(order) = &self.order {

@@ -2,7 +2,7 @@
 
 use crate::models::decisions::DecisionQuestion;
 use crate::models::live::{LiveTool, LiveToolChoice};
-use crate::models::shapes::{Change, setters, string_enum};
+use crate::models::shapes::{Change, Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -504,7 +504,7 @@ pub enum LiveDelegation {
     Decisions(LiveDecisionsDelegation),
     /// A target this SDK doesn't model, kept as raw JSON.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Changes to the delegation of a running session.

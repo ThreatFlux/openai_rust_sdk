@@ -389,6 +389,12 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
             "tool_calls",
         ),
         chat(
+            json!({"content": null, "tool_calls": call(),
+                "function_call": {"name": "f", "arguments": "{}"}}),
+            "tool_calls",
+        ),
+        chat(json!({"content": rule, "tool_calls": call()}), "stop"),
+        chat(
             json!({"content": null, "tool_calls": [],
                 "function_call": {"name": "f", "arguments": "{}"}}),
             "function_call",
@@ -485,7 +491,7 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         ("content_filter", 1),
         ("empty", 21),
         ("incomplete", 5),
-        ("invalid_tool_calls", 13),
+        ("invalid_tool_calls", 15),
         ("length", 1),
         ("max_output_tokens", 1),
         ("refusal", 2),

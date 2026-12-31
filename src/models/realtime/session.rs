@@ -4,7 +4,7 @@ use super::audio::{
     RealtimeAudio, RealtimeAudioFormat, RealtimeTranscription, RealtimeTurnDetection, RealtimeVoice,
 };
 use super::tools::{RealtimeModality, RealtimeReasoningEffort, RealtimeTool, RealtimeToolChoice};
-use crate::models::shapes::Change;
+use crate::models::shapes::{Change, Unmodeled};
 use crate::models::wire::{object, settings};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
@@ -281,7 +281,7 @@ pub enum RealtimeSessionParams {
     Transcription(Box<RealtimeTranscriptionSessionConfig>),
     /// A session as raw JSON
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl From<RealtimeSessionConfig> for RealtimeSessionParams {
@@ -298,7 +298,7 @@ impl From<RealtimeTranscriptionSessionConfig> for RealtimeSessionParams {
 
 impl From<Value> for RealtimeSessionParams {
     fn from(config: Value) -> Self {
-        Self::Other(config)
+        Self::Other(config.into())
     }
 }
 

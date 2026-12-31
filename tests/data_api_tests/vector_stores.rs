@@ -164,3 +164,46 @@ async fn a_missing_store_does_not_exist() {
     let api = Api::new_with_base_url("test-key".to_string(), server.uri()).unwrap();
     assert!(!api.vector_store_exists("vs_1").await.unwrap());
 }
+
+#[tokio::test]
+async fn a_file_batch_has_either_ids_or_files() {
+    let file = |id: &str| VectorStoreFileRequest::new(id);
+    let mixed = VectorStoreFileBatchRequest::with_files(vec![
+        file("file_1").with_attribute("team", "support"),
+    ])
+    .add_file_id("file_2");
+    assert_eq!(mixed.file_count(), 2);
+    check!("POST /v1/vector_stores/{vector_store_id}/file_batches",
+        json!({"files": [{"file_id": "file_1", "attributes": {"team": "support"}},
+            {"file_id": "file_2"}]}),
+        api => api.create_vector_store_file_batch_with_request(STORE, mixed));
+
+    let server = MockServer::start().await;
+    let api = Api::new_with_base_url("test-key", &server.uri()).unwrap();
+    let ids = |ids: &[&str]| VectorStoreFileBatchRequest::new(strings(ids));
+    let mut both = ids(&["file_1"]);
+    both.files.push(file("file_2"));
+    for (request, message) in [
+        (both, "not both"),
+        (ids(&[]), "no files"),
+        // The API would ignore settings for all files here.
+        (
+            VectorStoreFileBatchRequest::with_files(vec![file("file_1")])
+                .with_chunking_strategy(ChunkingStrategy::auto()),
+            "each of the files",
+        ),
+        (
+            VectorStoreFileBatchRequest::with_files(vec![file("file_1")])
+                .with_attribute("team", "support"),
+            "each of the files",
+        ),
+    ] {
+        let sent = api.create_vector_store_file_batch_with_request(STORE, request);
+        let error = sent.await.unwrap_err();
+        assert!(matches!(error, OpenAIError::InvalidRequest(_)), "{error:?}");
+        assert!(error.to_string().contains(message), "{error}");
+    }
+    let sent = api.create_vector_store_file_batch(STORE, Vec::new()).await;
+    assert!(sent.is_err());
+    assert!(server.received_requests().await.unwrap().is_empty());
+}

@@ -465,28 +465,24 @@ fn test_list_files_params() {
     assert!(params.purpose.is_none());
     assert!(params.limit.is_none());
     assert!(params.after.is_none());
-    assert!(params.before.is_none());
     assert!(params.order.is_none());
 
     let params = ListFilesParams::new()
         .with_purpose(FilePurpose::FineTune)
         .with_limit(20)
         .with_after("file-123".to_string())
-        .with_before("file-456".to_string())
         .with_order(SortOrder::Desc);
 
     assert_eq!(params.purpose, Some(FilePurpose::FineTune));
     assert_eq!(params.limit, Some(20));
     assert_eq!(params.after, Some("file-123".to_string()));
-    assert_eq!(params.before, Some("file-456".to_string()));
     assert_eq!(params.order, Some(SortOrder::Desc));
 
     let query_params = params.to_query_params();
-    assert_eq!(query_params.len(), 5);
+    assert_eq!(query_params.len(), 4);
     assert!(query_params.contains(&("purpose".to_string(), "fine-tune".to_string())));
     assert!(query_params.contains(&("limit".to_string(), "20".to_string())));
     assert!(query_params.contains(&("after".to_string(), "file-123".to_string())));
-    assert!(query_params.contains(&("before".to_string(), "file-456".to_string())));
     assert!(query_params.contains(&("order".to_string(), "desc".to_string())));
 }
 

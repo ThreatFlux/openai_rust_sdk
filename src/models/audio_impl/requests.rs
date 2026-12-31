@@ -244,6 +244,10 @@ impl AudioTranscriptionRequest {
         if speakers > 4 || speakers != count(&self.known_speaker_references) {
             return Err("up to 4 known speakers each need a name and a reference".to_string());
         }
+        let verbose = self.response_format == Some(TranscriptionFormat::VerboseJson);
+        if self.timestamp_granularities.is_some() && !verbose {
+            return Err("timestamps need the verbose_json format".to_string());
+        }
         Ok(())
     }
 
@@ -273,28 +277,36 @@ impl AudioTranscriptionRequest {
         self
     }
 
-    /// Enable word-level timestamps
-    #[must_use]
-    pub fn with_word_timestamps(mut self) -> Self {
-        self.timestamp_granularities = Some(vec![TimestampGranularity::Word]);
+    /// Ask for these timestamps, in the format they need unless another one is set
+    fn with_timestamps(mut self, granularities: Vec<TimestampGranularity>) -> Self {
+        self.timestamp_granularities = Some(granularities);
+        self.response_format
+            .get_or_insert(TranscriptionFormat::VerboseJson);
         self
     }
 
-    /// Enable segment-level timestamps
+    /// Enable word-level timestamps, which need the `verbose_json` format. It is set too, unless
+    /// you chose a format.
     #[must_use]
-    pub fn with_segment_timestamps(mut self) -> Self {
-        self.timestamp_granularities = Some(vec![TimestampGranularity::Segment]);
-        self
+    pub fn with_word_timestamps(self) -> Self {
+        self.with_timestamps(vec![TimestampGranularity::Word])
     }
 
-    /// Enable both word and segment timestamps
+    /// Enable segment-level timestamps, in the same format
+    /// as [`with_word_timestamps`](Self::with_word_timestamps)
     #[must_use]
-    pub fn with_all_timestamps(mut self) -> Self {
-        self.timestamp_granularities = Some(vec![
+    pub fn with_segment_timestamps(self) -> Self {
+        self.with_timestamps(vec![TimestampGranularity::Segment])
+    }
+
+    /// Enable both word and segment timestamps, in the same format
+    /// as [`with_word_timestamps`](Self::with_word_timestamps)
+    #[must_use]
+    pub fn with_all_timestamps(self) -> Self {
+        self.with_timestamps(vec![
             TimestampGranularity::Word,
             TimestampGranularity::Segment,
-        ]);
-        self
+        ])
     }
 }
 

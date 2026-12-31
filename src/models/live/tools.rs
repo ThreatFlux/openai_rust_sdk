@@ -205,14 +205,14 @@ impl LiveMcpTool {
 setters! {
     LiveMcpTool {
         with_server_label(server_label: into String);
-        with_server_url(server_url: into String);
+        with_server_url(server_url: into String) [clears connector_id tunnel_id];
         with_server_description(server_description: into String);
         with_authorization(authorization: into Secret);
         with_headers(headers: HashMap<String, Secret>);
         with_allowed_tools(allowed_tools: LiveAllowedTools);
         with_require_approval(require_approval: LiveRequireApproval);
-        with_connector_id(connector_id: into String);
-        with_tunnel_id(tunnel_id: into String);
+        with_connector_id(connector_id: into String) [clears server_url tunnel_id];
+        with_tunnel_id(tunnel_id: into String) [clears server_url connector_id];
         with_allowed_callers(allowed_callers: Vec<LiveToolCaller>);
         with_defer_loading(defer_loading: bool);
     }

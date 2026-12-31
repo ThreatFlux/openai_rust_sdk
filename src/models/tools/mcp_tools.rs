@@ -29,8 +29,11 @@ string_enum! {
 }
 
 tool_config! {
-    /// The tools of an MCP server. Set exactly one of `server_url`, `connector_id` and
-    /// `tunnel_id`; [`McpTool::server`], [`McpTool::connector`] and [`McpTool::tunnel`] do.
+    /// The tools of an MCP server.
+    ///
+    /// Set exactly one of `server_url`, `connector_id` and `tunnel_id`; [`McpTool::server`],
+    /// [`McpTool::connector`] and [`McpTool::tunnel`] do, and the method that sets one of them
+    /// clears the others.
     McpTool {
         required {
             /// Label that names the server in tool calls
@@ -38,9 +41,9 @@ tool_config! {
         }
         text {
             /// URL of the server
-            server_url: String => with_server_url,
+            server_url: String => with_server_url [clears connector_id tunnel_id],
             /// ID of a Secure MCP Tunnel
-            tunnel_id: String => with_tunnel_id,
+            tunnel_id: String => with_tunnel_id [clears server_url connector_id],
             /// What the server offers
             server_description: String => with_server_description,
             /// OAuth access token for the server or connector
@@ -50,7 +53,7 @@ tool_config! {
         }
         value {
             /// Service to connect to
-            connector_id: McpConnector => with_connector_id,
+            connector_id: McpConnector => with_connector_id [clears server_url tunnel_id],
             /// HTTP headers to send to the server
             headers: HashMap<String, Secret> => with_headers,
             /// Which calls need approval. The API defaults to all.

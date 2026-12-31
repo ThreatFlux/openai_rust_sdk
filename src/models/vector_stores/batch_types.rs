@@ -63,7 +63,8 @@ impl VectorStoreFileBatch {
     }
 }
 
-/// Request to create a vector store file batch
+/// Request to create a vector store file batch: either `file_ids`, with settings for all of them,
+/// or `files`, each with its own settings
 #[derive(Debug, Clone, Ser, De)]
 pub struct VectorStoreFileBatchRequest {
     /// A list of file IDs to be added to the vector store
@@ -72,7 +73,7 @@ pub struct VectorStoreFileBatchRequest {
     /// Files with their own attributes or chunking strategy, instead of `file_ids`
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<VectorStoreFileRequest>,
-    /// The chunking strategy used to chunk the file(s)
+    /// The chunking strategy for every file of `file_ids`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chunking_strategy: Option<ChunkingStrategy>,
     /// Attributes for every file of `file_ids`
@@ -121,10 +122,31 @@ impl VectorStoreFileBatchRequest {
         }
     }
 
-    /// Add a file ID to the batch request
+    /// Add a file to the batch request. It joins `files` if there are any, and else `file_ids`,
+    /// because the API takes only one of the two.
+    #[must_use]
     pub fn add_file_id(mut self, file_id: impl Into<String>) -> Self {
-        self.file_ids.push(file_id.into());
+        if self.files.is_empty() {
+            self.file_ids.push(file_id.into());
+        } else {
+            self.files.push(VectorStoreFileRequest::new(file_id));
+        }
         self
+    }
+
+    /// Check that the request has either `file_ids` or `files`. The settings for all files go only
+    /// with `file_ids`: the API ignores them next to `files`.
+    pub fn validate(&self) -> Result<(), String> {
+        let has_settings = self.chunking_strategy.is_some() || self.attributes.is_some();
+        let problem = match (self.file_ids.is_empty(), self.files.is_empty()) {
+            (true, true) => "The batch has no files",
+            (false, false) => "Set either file_ids or files, not both",
+            (true, false) if has_settings => {
+                "Set the chunking strategy and attributes on each of the files instead"
+            }
+            _ => return Ok(()),
+        };
+        Err(problem.to_string())
     }
 
     /// Get the number of files in the batch

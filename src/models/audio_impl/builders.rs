@@ -111,10 +111,11 @@ impl TranscriptionBuilder {
         self
     }
 
-    /// Enable word timestamps
+    /// Enable word timestamps, which need the `verbose_json` format. It is set too, unless you
+    /// chose a format.
     #[must_use]
     pub fn word_timestamps(mut self) -> Self {
-        self.request.timestamp_granularities = Some(vec![super::types::TimestampGranularity::Word]);
+        self.request = self.request.with_word_timestamps();
         self
     }
 

@@ -66,7 +66,7 @@ pub enum AllowedToolCaller {
 pub struct ShellToolConfig {
     /// Where commands run, see [`ShellEnvironment`].
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment: Option<Value>,
+    pub environment: Option<Unmodeled<Value>>,
     /// Invocation contexts allowed by the tool.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_callers: Option<Vec<AllowedToolCaller>>,
@@ -77,7 +77,7 @@ impl ShellToolConfig {
     #[must_use]
     pub fn new(environment: ShellEnvironment) -> Self {
         Self {
-            environment: Some(environment.into()),
+            environment: Some(Value::from(environment).into()),
             allowed_callers: None,
         }
     }

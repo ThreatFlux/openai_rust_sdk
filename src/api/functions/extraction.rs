@@ -79,12 +79,15 @@ pub(crate) fn parse_single_tool_call(call: &Value) -> Result<FunctionCall> {
 /// Read the calls in the message of a chat completion's choice.
 ///
 /// Two calls with one ID are an error, since a result couldn't tell which it answers. So is a
-/// choice that ends with calls but has none.
+/// choice that ends with calls but has none, or has something else than a list of them.
 pub(crate) fn parse_tool_calls(choice: &Value) -> Result<Vec<FunctionCall>> {
-    let calls = choice["message"]["tool_calls"].as_array();
+    let calls = match &choice["message"]["tool_calls"] {
+        Value::Null => &[],
+        Value::Array(calls) => calls.as_slice(),
+        _ => return Err(OpenAIError::parsing("the tool calls aren't a list")),
+    };
     let calls = calls
-        .into_iter()
-        .flatten()
+        .iter()
         .map(parse_single_tool_call)
         .collect::<Result<Vec<_>>>()?;
     check_calls(&calls, choice["finish_reason"].as_str())?;

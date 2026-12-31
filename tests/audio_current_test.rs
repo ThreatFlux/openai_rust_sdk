@@ -535,3 +535,31 @@ async fn voice_ids_stay_one_path_segment() {
         assert!(api.update_voice_consent(id, "name").await.is_err());
     }
 }
+
+#[tokio::test]
+async fn timestamps_come_with_the_format_that_they_need() {
+    let request = || AudioTranscriptionRequest::new("a.mp3", "whisper-1");
+    for request in [
+        request().with_word_timestamps(),
+        request().with_segment_timestamps(),
+        request().with_all_timestamps(),
+    ] {
+        assert_eq!(
+            request.response_format,
+            Some(TranscriptionFormat::VerboseJson)
+        );
+        request.validate().unwrap();
+    }
+
+    let server = MockServer::start().await;
+    let request = request()
+        .with_format(TranscriptionFormat::Text)
+        .with_word_timestamps();
+    assert_eq!(request.response_format, Some(TranscriptionFormat::Text));
+    let error = api(&server)
+        .create_transcription(&request, b"audio".to_vec())
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("verbose_json"), "{error}");
+    assert!(server.received_requests().await.unwrap().is_empty());
+}

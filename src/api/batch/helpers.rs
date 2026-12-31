@@ -282,8 +282,12 @@ fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
     let reason = choice["finish_reason"].as_str();
     let reason = ended_early(reason).then(|| reason.unwrap_or("incomplete").to_string());
     // The older form of a call, which has no ID. It counts only without calls of the newer form.
-    let has_function_call = is_filled(&message["function_call"]["name"])
-        && message["tool_calls"].as_array().is_none_or(Vec::is_empty);
+    let has_no_calls = match &message["tool_calls"] {
+        Value::Null => true,
+        Value::Array(calls) => calls.is_empty(),
+        _ => false,
+    };
+    let has_function_call = has_no_calls && is_filled(&message["function_call"]["name"]);
     let calls = parse_tool_calls(choice);
     let reason = reason.or_else(|| (calls.is_err() && !has_function_call).then(invalid_calls));
     let has_other = calls.is_ok_and(|calls| !calls.is_empty())

@@ -129,7 +129,13 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   a parser of the crate's own.
 - Debug output of administration replies no longer shows new API keys and signing
   secrets. Types that take or hold a credential, such as MCP tools and vault
-  credentials, print only the names of fields that the crate doesn't know.
+  credentials, print only the names of fields that the crate doesn't know. So do requests kept as
+  JSON, and setup commands and inline files of agent environments aren't shown at all.
+- Builder methods no longer leave two settings in a request that the API doesn't take together:
+  `previous_response_id` and `conversation`, and the `server_url`, `connector_id` and `tunnel_id`
+  of an MCP tool. The last one set counts.
+- Methods that ask for timestamps of a transcription set the `verbose_json` format that they need.
+  Timestamps with another format are an error before the request is sent.
 - IDs are escaped in the paths of files, uploads, Batch, vector stores, containers,
   models and administration, and an empty ID, `.` or `..` is refused. Before,
   `delete_project_user("..", user)` removed the user from the organization.
@@ -151,6 +157,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   `FunctionsApi` doesn't count them as pending.
   `is_incomplete` of `FunctionResponseResult` and `ResponseResult` tells whether one
   was, also at the end of a function stream.
+- A vector store file batch with both `file_ids` and `files`, with neither, or with `files` and
+  settings for the whole batch, which the API ignores then, is an error before it is sent.
 - `submit_function_results` and `submit_function_results_to` refuse results that don't answer
   every call of the reply, each once, before they send anything. They settle only the reply
   that they answer, even if another one has calls with the same IDs.

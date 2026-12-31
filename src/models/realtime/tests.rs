@@ -253,7 +253,7 @@ fn response_events_match_the_published_shape() {
             json!({"type": "response.cancel"}),
         ),
         (
-            RealtimeClientEvent::Other(json!({"type": "future.event"})),
+            RealtimeClientEvent::Other(json!({"type": "future.event"}).into()),
             json!({"type": "future.event"}),
         ),
     ]);
@@ -381,4 +381,13 @@ fn client_secrets_stay_out_of_debug_output() {
     let debug = format!("{secret:?} {session:?} {transcription:?}");
     assert!(!debug.contains("hidden"));
     assert!(debug.contains("expires_at: 1"));
+}
+
+#[test]
+fn a_default_expiration_has_its_anchor() {
+    let expiration = ClientSecretExpiration {
+        seconds: Some(600),
+        ..Default::default()
+    };
+    assert_eq!(expiration, ClientSecretExpiration::seconds(600));
 }

@@ -216,7 +216,7 @@ pub enum SessionInputEvent {
     ToolResult(ToolResult),
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Answer to an MCP approval request.

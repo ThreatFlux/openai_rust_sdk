@@ -40,6 +40,7 @@ use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
     CreateResponseRequest, ResponseCreateOptions, ResponseStreamEnvelope, nest_error,
 };
+use crate::models::shapes::Unmodeled;
 use crate::models::typed_events::decode_payload;
 use crate::models::wire::{open_enum, reply};
 use base64::Engine as _;
@@ -105,7 +106,7 @@ pub struct ResponsesCreate {
     pub generate: Option<bool>,
     /// Fields of the request, as for `POST /v1/responses`
     #[serde(flatten)]
-    pub request: Map<String, Value>,
+    pub request: Unmodeled<Map<String, Value>>,
 }
 
 impl ResponsesCreate {
@@ -159,7 +160,7 @@ impl ResponsesCreate {
         Ok(Self {
             stream_id: serde_json::from_value(stream_id)?,
             generate: serde_json::from_value(generate)?,
-            request,
+            request: request.into(),
         })
     }
 
@@ -310,7 +311,7 @@ pub enum ResponsesClientEvent {
     },
     /// An event this SDK doesn't model, as JSON with its `type`
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl From<ResponsesCreate> for ResponsesClientEvent {

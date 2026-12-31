@@ -1102,6 +1102,8 @@ async fn calls_that_cannot_be_answered_are_errors() {
         ),
         chat(Value::Null, "tool_calls"),
         chat(json!([]), "tool_calls"),
+        chat(chat_call("call_1", "Oslo"), "tool_calls"),
+        chat(chat_call("call_1", "Oslo"), "stop"),
         chat(Value::Null, "function_call"),
         ("gpt-4.1", CHAT, json!({"error": {"message": "overloaded"}})),
     ]);

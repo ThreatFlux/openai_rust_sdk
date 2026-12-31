@@ -4,7 +4,7 @@ use super::agent::{SessionAgent, SessionAgentConfig};
 use super::environments::{Environment, EnvironmentConfig};
 use super::input::InputMessage;
 use super::turns::ErrorDetail;
-use crate::models::shapes::{setters, string_enum};
+use crate::models::shapes::{Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -53,7 +53,7 @@ pub enum AutomationTargetConfig {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Create a session for each invocation.

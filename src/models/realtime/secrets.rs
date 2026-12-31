@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 /// Expiration configuration for an ephemeral Realtime client secret.
-#[derive(Debug, Clone, PartialEq, Eq, Ser, De, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
 pub struct ClientSecretExpiration {
     /// The expiration anchor. Currently this must be `created_at`.
     #[serde(default = "default_created_at")]
@@ -22,6 +22,15 @@ pub struct ClientSecretExpiration {
     /// Lifetime in seconds, between 10 and 7200.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seconds: Option<u64>,
+}
+
+impl Default for ClientSecretExpiration {
+    fn default() -> Self {
+        Self {
+            anchor: default_created_at(),
+            seconds: None,
+        }
+    }
 }
 
 impl ClientSecretExpiration {

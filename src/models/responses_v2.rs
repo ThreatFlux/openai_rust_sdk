@@ -476,45 +476,44 @@ pub enum Truncation {
 /// Streaming options controlling the SSE payload
 #[derive(Debug, Clone, Ser, De, Default)]
 pub struct StreamOptions {
-    /// Whether to include usage metrics mid-stream
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub include_usage: Option<bool>,
-    /// Filter for event types to be delivered
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_types: Option<Vec<String>>,
     /// Enable or disable stream obfuscation
     #[serde(skip_serializing_if = "Option::is_none")]
     pub include_obfuscation: Option<bool>,
-    /// Continue streaming after a particular event sequence number
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub starting_after: Option<u64>,
     /// Catch-all for forward compatibility
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
 
-/// Reference to an existing or inline conversation definition
+/// The conversation that a response belongs to
 #[derive(Debug, Clone, Ser, De)]
 #[serde(untagged)]
 pub enum ConversationReference {
     /// Reference a previously created conversation by ID
     Id(String),
-    /// Supply conversation metadata inline
+    /// The same reference as an object
     Object(ConversationObject),
 }
 
-/// Structured conversation descriptor used inline with response requests
-#[derive(Debug, Clone, Ser, De, Default)]
+/// Reference to an existing conversation. Create one, with metadata if you like, through the
+/// Conversations API.
+#[derive(Debug, Clone, Ser, De)]
 pub struct ConversationObject {
-    /// Optional conversation identifier
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    /// Optional metadata map
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, String>>,
+    /// ID of the conversation
+    pub id: String,
     /// Additional conversation fields
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
+}
+
+impl ConversationObject {
+    /// Refer to a conversation by its ID
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            extra: HashMap::new(),
+        }
+    }
 }
 
 /// Complete request payload builder for the Responses API
@@ -653,23 +652,29 @@ impl CreateResponseRequest {
         self
     }
 
-    /// Attach a conversation reference by ID
+    /// Attach a conversation reference by ID. It replaces a previous response, because the API
+    /// takes only one of the two.
     #[must_use]
     pub fn with_conversation_id(mut self, conversation_id: impl Into<String>) -> Self {
+        self.previous_response_id = None;
         self.conversation = Some(ConversationReference::Id(conversation_id.into()));
         self
     }
 
-    /// Attach a conversation object with metadata to the request
+    /// Attach a conversation reference as an object. It replaces a previous response, because the
+    /// API takes only one of the two.
     #[must_use]
     pub fn with_conversation_object(mut self, conversation: ConversationObject) -> Self {
+        self.previous_response_id = None;
         self.conversation = Some(ConversationReference::Object(conversation));
         self
     }
 
-    /// Set the previous response identifier for continuation
+    /// Set the previous response identifier for continuation. It replaces a conversation, because
+    /// the API takes only one of the two.
     #[must_use]
     pub fn with_previous_response_id(mut self, response_id: impl Into<String>) -> Self {
+        self.conversation = None;
         self.previous_response_id = Some(response_id.into());
         self
     }
@@ -710,7 +715,7 @@ impl CreateResponseRequest {
         self
     }
 
-    /// Configure streaming event selection, usage, and continuation.
+    /// Set options of the stream
     #[must_use]
     pub fn with_stream_options(mut self, options: StreamOptions) -> Self {
         self.stream_options = Some(options);
@@ -1527,19 +1532,8 @@ mod tests {
         };
 
         let stream_options = StreamOptions {
-            include_usage: Some(true),
-            event_types: Some(vec!["response.output_text.delta".into()]),
             include_obfuscation: Some(false),
-            starting_after: Some(42),
             ..Default::default()
-        };
-
-        let mut conversation_meta = HashMap::new();
-        conversation_meta.insert("topic".into(), "demo".into());
-        let conversation = ConversationObject {
-            id: Some("conv_42".into()),
-            metadata: Some(conversation_meta),
-            extra: HashMap::new(),
         };
 
         let messages = vec![Message {
@@ -1550,8 +1544,8 @@ mod tests {
         let builder = SchemaBuilder::object();
 
         let mut request = CreateResponseRequest::new_messages("gpt-tool", messages)
-            .with_conversation_object(conversation)
             .with_previous_response_id("resp_prev")
+            .with_conversation_object(ConversationObject::new("conv_42"))
             .with_tools(vec![function_tool])
             .with_enhanced_tools(vec![EnhancedTool::WebSearchPreview])
             .with_tool_choice(ToolChoice::Required)
@@ -1568,10 +1562,12 @@ mod tests {
 
         let payload = request.to_payload().unwrap();
         let map = payload.as_object().expect("payload map");
-        assert_eq!(
-            map["previous_response_id"],
-            Value::String("resp_prev".into())
-        );
+        // The API takes only one of the two, so the last one set counts.
+        assert!(!map.contains_key("previous_response_id"));
+        let again = request.clone().with_previous_response_id("resp_prev");
+        let again = again.to_payload().unwrap();
+        assert_eq!(again["previous_response_id"], "resp_prev");
+        assert!(again.get("conversation").is_none());
         let tools = map["tools"].as_array().unwrap();
         assert_eq!(tools.len(), 2);
         assert_eq!(tools[0]["name"], Value::String("test_fn".into()));
@@ -1582,10 +1578,8 @@ mod tests {
         assert_eq!(tools[1], json!({"type":"web_search_preview"}));
         assert!(map.contains_key("tool_choice"));
         let stream_map = map["stream_options"].as_object().unwrap();
-        assert!(stream_map["include_usage"].as_bool().unwrap());
-        assert_eq!(stream_map["starting_after"], Value::Number(42.into()));
-        let conversation_map = map["conversation"].as_object().unwrap();
-        assert_eq!(conversation_map["id"], Value::String("conv_42".into()));
+        assert_eq!(stream_map["include_obfuscation"], false);
+        assert_eq!(map["conversation"], json!({"id": "conv_42"}));
         assert!(map["metadata"].as_object().unwrap().get("env").is_some());
     }
 

@@ -110,16 +110,19 @@ pub enum RealtimeMcpApproval {
 }
 
 settings! {
-    /// Tools of a remote MCP server. Set one of `server_url`, `connector_id` and `tunnel_id`.
+    /// Tools of a remote MCP server.
+    ///
+    /// Set one of `server_url`, `connector_id` and `tunnel_id`; the method that sets one clears
+    /// the others.
     @secret RealtimeMcpTool {
         /// Label that identifies the server in tool calls. Required.
         server_label: String => with_server_label,
         /// URL of the server
-        server_url: String => with_server_url,
+        server_url: String => with_server_url [clears connector_id tunnel_id],
         /// A service connector, such as `connector_gmail`
-        connector_id: String => with_connector_id,
+        connector_id: String => with_connector_id [clears server_url tunnel_id],
         /// A Secure MCP Tunnel
-        tunnel_id: String => with_tunnel_id,
+        tunnel_id: String => with_tunnel_id [clears server_url connector_id],
         /// OAuth access token for the server
         authorization: Secret => with_authorization,
         /// Context about the server for the model

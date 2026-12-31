@@ -98,23 +98,23 @@ setters! {
 #[non_exhaustive]
 pub struct SetupCommand {
     /// The shell command to execute.
-    pub command: String,
+    pub command: Secret,
     /// The absolute working directory. Defaults to `/workspace`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl SetupCommand {
     /// Create it from the required fields.
     #[must_use]
-    pub fn new(command: impl Into<String>) -> Self {
+    pub fn new(command: impl Into<Secret>) -> Self {
         Self {
             command: command.into(),
             cwd: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -363,13 +363,13 @@ pub enum FileInput {
     #[serde(rename = "inline")]
     Inline {
         /// The standard-base64-encoded file contents.
-        data: String,
+        data: Secret,
         /// The absolute destination path inside `/workspace`.
         path: String,
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// A file that was put into an environment at its creation.

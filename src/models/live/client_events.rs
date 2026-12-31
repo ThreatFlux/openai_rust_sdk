@@ -2,6 +2,7 @@
 
 use crate::Ser;
 use crate::models::live::{LiveDecisionItem, LiveForkConfig, LiveSessionConfig, LiveSessionUpdate};
+use crate::models::shapes::Unmodeled;
 use serde_json::Value;
 
 /// Context to add to a running session.
@@ -182,7 +183,7 @@ pub enum LiveClientEvent {
     },
     /// An event this SDK doesn't model, sent as raw JSON.
     #[serde(untagged)]
-    Raw(Value),
+    Raw(Unmodeled<Value>),
 }
 
 impl LiveClientEvent {

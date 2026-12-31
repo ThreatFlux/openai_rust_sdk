@@ -453,8 +453,8 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileBatch> {
         let vector_store_id = vector_store_id.into();
         let request = VectorStoreFileBatchRequest::new(file_ids);
-        let path = path(&["vector_stores", &vector_store_id, "file_batches"])?;
-        self.http_client.post(&path, &request).await
+        self.create_vector_store_file_batch_with_request(vector_store_id, request)
+            .await
     }
 
     /// Creates a vector store file batch with custom request
@@ -467,6 +467,11 @@ impl VectorStoresApi {
     /// # Returns
     ///
     /// Returns a `VectorStoreFileBatch` object representing the batch operation
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, a request that
+    /// [`validate`](VectorStoreFileBatchRequest::validate) refuses is an error. It isn't sent.
     ///
     /// # Example
     ///
@@ -489,6 +494,7 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         request: VectorStoreFileBatchRequest,
     ) -> Result<VectorStoreFileBatch> {
+        request.validate().map_err(OpenAIError::InvalidRequest)?;
         let vector_store_id = vector_store_id.into();
         let path = path(&["vector_stores", &vector_store_id, "file_batches"])?;
         self.http_client.post(&path, &request).await
