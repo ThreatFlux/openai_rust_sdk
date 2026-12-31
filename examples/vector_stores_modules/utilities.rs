@@ -130,13 +130,10 @@ pub async fn cleanup_resources(
     uploaded_file_ids: &[String],
     basic_store: &openai_rust_sdk::models::vector_stores::VectorStore,
     expiring_store: &openai_rust_sdk::models::vector_stores::VectorStore,
-    advanced_store: &openai_rust_sdk::models::vector_stores::VectorStore,
+    advanced_store: Option<&openai_rust_sdk::models::vector_stores::VectorStore>,
 ) -> Result<()> {
-    let store_ids = vec![
-        basic_store.id.as_str(),
-        expiring_store.id.as_str(),
-        advanced_store.id.as_str(),
-    ];
+    let mut store_ids = vec![basic_store.id.as_str(), expiring_store.id.as_str()];
+    store_ids.extend(advanced_store.map(|store| store.id.as_str()));
     demo_cleanup(files_api, vector_stores_api, uploaded_file_ids, &store_ids).await
 }
 

@@ -88,7 +88,10 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
                 // Without audio, none stops playing either.
                 if !event.response.is_completed() {
                     let failure = event.response.failure();
-                    println!("The response is not complete: {}", common::show(failure));
+                    common::print_problem(format_args!(
+                        "⚠️ The response is not complete: {}",
+                        common::show(failure)
+                    ));
                     return Ok(());
                 }
                 done = true;
@@ -143,14 +146,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     api.connect_webrtc(&session).await?;
     println!("Connected, call {}", common::show(session.call_id()));
-    demo_conversation(&session).await?;
+    // An error of the conversation must not leave the call open.
+    let conversation = demo_conversation(&session).await;
 
     let stats = session.get_stats();
     println!(
         "Packets sent: {}, received: {}, lost: {}",
         stats.audio_packets_sent, stats.audio_packets_received, stats.audio_packets_lost
     );
-    api.close_session(&session.id).await?;
+    let closed = api.close_session(&session.id).await;
+    conversation?;
+    closed?;
     println!("Heard {:.2} s of audio", listener.await?.as_secs_f64());
     Ok(common::finish()?)
 }

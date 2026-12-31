@@ -116,7 +116,10 @@ pub fn validate_example_data(
     if validation.is_valid {
         println!("✅ Complex schema validation: true");
     } else {
-        println!("❌ Complex schema validation: {:?}", validation.errors);
+        crate::common::print_problem(format_args!(
+            "❌ Complex schema validation: {:?}",
+            validation.errors
+        ));
     }
 
     Ok(())

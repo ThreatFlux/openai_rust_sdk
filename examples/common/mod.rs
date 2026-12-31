@@ -215,6 +215,10 @@ pub fn batch_outcome(report: &BatchReport, counts: &BatchRequestCounts) -> Strin
 /// Calls that failed or gave no whole answer
 static PROBLEMS: AtomicUsize = AtomicUsize::new(0);
 
+/// Held by the tests that change `PROBLEMS`
+#[cfg(test)]
+pub static PROBLEMS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// How many calls failed or gave no whole answer, by the functions below
 #[allow(dead_code)]
 pub fn problems() -> usize {
@@ -348,14 +352,16 @@ pub fn answer_start(response: &ResponseResult, limit: usize) -> String {
 /// Like [`checked_answer`], for a reply of the function calling methods
 #[allow(dead_code)]
 pub fn function_answer(response: &FunctionResponseResult) -> String {
-    let has_answer = response.content.is_some() || !response.function_calls.is_empty();
+    let text = response.content.as_deref();
+    let text = text.filter(|text| !text.trim().is_empty());
+    let has_answer = text.is_some() || !response.function_calls.is_empty();
     if response.refusal.is_some() || response.is_incomplete() || !has_answer {
         count_problem();
     }
     if let Some(refusal) = &response.refusal {
         return format!("(refused: {refusal})");
     }
-    let text = response.content.as_deref().unwrap_or("(no text)");
+    let text = text.unwrap_or("(no text)");
     let note = if response.is_incomplete() {
         " (cut off)"
     } else {

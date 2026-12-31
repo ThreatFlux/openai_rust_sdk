@@ -324,11 +324,15 @@ async fn download_file_demo(
             demo_files.add_local(download_path.clone());
 
             // Verify the download by reading the file
-            if let Ok(content) = fs::read_to_string(&download_path).await {
-                println!(
+            match fs::read_to_string(&download_path).await {
+                Ok(content) => println!(
                     "      ✅ Downloaded file contains {} characters",
                     content.chars().count()
-                );
+                ),
+                Err(e) => print_problem(format_args!(
+                    "      ❌ Failed to read the downloaded file: {}",
+                    e
+                )),
             }
         }
         Err(e) => {

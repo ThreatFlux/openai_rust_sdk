@@ -199,6 +199,17 @@ fn print_cache_stats(samples: &[Sample]) {
     }
 }
 
+/// Say so if an answer isn't whole. The demo shows only the figures of its answers, which hold
+/// for an answer that was cut off too.
+fn check_answer(response: &ResponseResult) {
+    if !common::is_whole(response) {
+        common::print_problem(format_args!(
+            "  ⚠️ This answer isn't whole: {}",
+            common::answer_start(response, 60)
+        ));
+    }
+}
+
 /// Demonstrates basic prompt caching with repeated requests
 async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error::Error>> {
     println!("📊 Example 1: Basic Prompt Caching");
@@ -216,7 +227,7 @@ async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error
                 Message::user("What are the key principles of effective data visualization?"),
             ],
         )
-        .with_max_tokens(1000);
+        .with_max_tokens(2000);
 
         let response = api.create_response(&request).await?;
         let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -232,6 +243,7 @@ async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error
         println!("  ⏱️  Latency: {latency_ms:.0}ms");
         println!("  📝 Prompt tokens: {}", common::show_tokens(prompt_tokens));
         println!("  💾 Cached: {}", show_cache(&response));
+        check_answer(&response);
 
         // Small delay between requests
         if i < 5 {
@@ -276,7 +288,7 @@ async fn demo_cache_key_routing(api: &ResponsesApi) -> Result<(), Box<dyn std::e
                 Message::user(question),
             ],
         )
-        .with_max_tokens(150)
+        .with_max_tokens(2000)
         .with_prompt_cache_key(cache_key);
 
         let response = api.create_response(&request).await?;
@@ -288,6 +300,7 @@ async fn demo_cache_key_routing(api: &ResponsesApi) -> Result<(), Box<dyn std::e
         );
         println!("  ⏱️  Latency: {:.2}ms", start.elapsed().as_millis());
         println!("  💾 Cached: {}", show_cache(&response));
+        check_answer(&response);
         println!();
 
         sleep(Duration::from_millis(200)).await;
@@ -309,6 +322,7 @@ async fn test_structured_request(
         start.elapsed().as_millis(),
         show_cache(&response)
     );
+    check_answer(&response);
     Ok(())
 }
 
@@ -369,7 +383,7 @@ fn create_well_structured_request(query: &str) -> ResponseRequest {
             Message::user(format!("Current timestamp: 2024-03-20 14:23:45. {}", query)),
         ],
     )
-    .with_max_tokens(150)
+    .with_max_tokens(2000)
     .with_prompt_cache_key("structured-v1")
 }
 
@@ -383,7 +397,7 @@ fn create_poorly_structured_request(timestamp: &str, query: &str) -> ResponseReq
             Message::user(query),
         ],
     )
-    .with_max_tokens(150)
+    .with_max_tokens(2000)
 }
 
 /// Demonstrates cache persistence timing
@@ -399,7 +413,7 @@ async fn demo_cache_persistence(api: &ResponsesApi) -> Result<(), Box<dyn std::e
             Message::user("Explain the concept of cache persistence"),
         ],
     )
-    .with_max_tokens(100)
+    .with_max_tokens(2000)
     .with_prompt_cache_key("persistence-test");
 
     // Initial request
@@ -410,6 +424,7 @@ async fn demo_cache_persistence(api: &ResponsesApi) -> Result<(), Box<dyn std::e
         start.elapsed().as_millis(),
         show_cache(&response)
     );
+    check_answer(&response);
 
     // Test at different intervals
     let intervals = vec![
@@ -433,6 +448,7 @@ async fn demo_cache_persistence(api: &ResponsesApi) -> Result<(), Box<dyn std::e
             start.elapsed().as_millis(),
             show_cache(&response)
         );
+        check_answer(&response);
     }
 
     Ok(())
@@ -456,7 +472,7 @@ async fn demo_conversation_caching(api: &ResponsesApi) -> Result<(), Box<dyn std
         conversation.push(Message::user(question));
         let start = Instant::now();
         let request = ResponseRequest::new_messages("gpt-6-luna", conversation.clone())
-            .with_max_tokens(1000)
+            .with_max_tokens(2000)
             .with_prompt_cache_key("conversation-ml");
 
         let response = api.create_response(&request).await?;

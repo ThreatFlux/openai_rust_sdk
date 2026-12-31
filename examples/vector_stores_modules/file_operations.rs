@@ -76,7 +76,11 @@ pub async fn demo_individual_file_add(
             .create_vector_store_file(store_id, file_request)
             .await?;
 
-        println!("✅ Added file to vector store: {}", vector_store_file.id);
+        if vector_store_file.status == VectorStoreFileStatus::Failed {
+            print_problem(format_args!("❌ File failed: {}", vector_store_file.id));
+        } else {
+            println!("✅ Added file to vector store: {}", vector_store_file.id);
+        }
         println!("   File ID: {first_file_id}");
         println!("   Status: {:?}", vector_store_file.status);
         println!("   Usage: {} bytes\n", vector_store_file.usage_bytes);
@@ -159,7 +163,7 @@ pub async fn demo_monitor_batch_processing(
 
         attempts += 1;
         if attempts >= MAX_ATTEMPTS {
-            println!("⏰ Timeout waiting for batch to complete\n");
+            print_problem("⏰ Timeout waiting for batch to complete\n");
             break;
         }
 

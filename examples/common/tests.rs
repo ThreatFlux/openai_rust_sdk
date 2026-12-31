@@ -6,8 +6,6 @@ use std::env;
 use std::sync::Mutex;
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
-/// Held by the tests that change `PROBLEMS`
-static PROBLEMS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[test]
 fn missing_values_are_not_shown_as_zero() {
@@ -120,6 +118,7 @@ fn function_answers_say_what_is_wrong() {
     let whole = || json!({"choices": [{"finish_reason": "stop"}]});
     assert_eq!(shown(Some("Hi"), None, whole()), "Hi");
     assert_eq!(shown(None, None, whole()), "(no text)");
+    assert_eq!(shown(Some(" \n"), None, whole()), "(no text)");
     assert_eq!(shown(None, Some("no"), whole()), "(refused: no)");
     assert_eq!(shown(Some("Hi"), None, json!({})), "Hi (cut off)");
     let cut_off = json!({"status": "incomplete", "output": []});

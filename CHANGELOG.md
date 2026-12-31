@@ -256,7 +256,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
 - The examples end with an error when a step failed or an answer isn't whole, and they name
-  `OPENAI_API_KEY` when it isn't set.
+  `OPENAI_API_KEY` when it isn't set. `enhanced_tools_demo` takes the ID of a vector store from
+  `VECTOR_STORE_ID`, and skips the two steps that need one without it.
 
 ### Deprecated
 

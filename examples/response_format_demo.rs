@@ -75,7 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Demonstrate the schema examples library
     demonstrate_example_schemas()?;
 
-    println!("\n✅ All examples completed successfully!");
+    common::print_end("✅ All examples completed successfully!");
     println!("\nℹ️  This demo uses modular structure:");
     println!("   - Basic demos: JSON mode & simple validation");
     println!("   - Schema builders: Complex schema construction");
@@ -83,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("   - Error handling: Validation failure cases");
     println!("   - Schema examples: Reusable schema library");
 
-    Ok(())
+    Ok(common::finish()?)
 }
 
 // Tests are now moved to individual modules

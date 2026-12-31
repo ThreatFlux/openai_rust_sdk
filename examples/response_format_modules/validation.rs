@@ -157,7 +157,10 @@ pub async fn demo_type_safe_responses(
     if validation.is_valid {
         println!("✅ Schema validation passed, safe to parse");
     } else {
-        println!("❌ Schema validation failed: {:?}", validation.errors);
+        crate::common::print_problem(format_args!(
+            "❌ Schema validation failed: {:?}",
+            validation.errors
+        ));
     }
 
     Ok(())

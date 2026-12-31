@@ -163,6 +163,8 @@ async fn demo_multi_turn_conversation(api: &GPT5Api) -> Result<(), Box<dyn std::
             )
             .await?;
         println!("Follow-up: {}\n", common::checked_answer(&followup));
+    } else {
+        common::print_problem("⚠️ The reply has no ID, so there is no follow-up.\n");
     }
     Ok(())
 }

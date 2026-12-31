@@ -61,7 +61,6 @@ async fn demo_auto_mode(client: &OpenAIClient) -> Result<(), Box<dyn std::error:
 
 async fn demo_explicit_mode(
     containers_api: &ContainersApi,
-    client: &OpenAIClient,
 ) -> Result<openai_rust_sdk::models::containers::Container, Box<dyn std::error::Error>> {
     println!("\n🎯 Example 2: Explicit Mode (Manual container management)");
     println!("────────────────────────────────────────────────────────");
@@ -78,9 +77,6 @@ async fn demo_explicit_mode(
         "   Memory limit: {}",
         common::show(container.memory_limit.as_ref())
     );
-
-    upload_sample_data(containers_api, &container.id).await?;
-    analyze_with_container(client, &container.id).await?;
 
     Ok(container)
 }
@@ -315,9 +311,12 @@ async fn run_all_demos(
     client: &OpenAIClient,
 ) -> Result<(), Box<dyn std::error::Error>> {
     demo_auto_mode(client).await?;
-    let container = demo_explicit_mode(containers_api, client).await?;
-    run_container_demos(containers_api, client, &container.id).await?;
-    demo_cleanup(containers_api, &container.id).await?;
+    let container = demo_explicit_mode(containers_api).await?;
+    // Delete the container even if a step fails.
+    let demos = run_container_demos(containers_api, client, &container.id).await;
+    let cleanup = demo_cleanup(containers_api, &container.id).await;
+    demos?;
+    cleanup?;
     print_demo_summary();
     Ok(())
 }
@@ -327,6 +326,8 @@ async fn run_container_demos(
     client: &OpenAIClient,
     container_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    upload_sample_data(containers_api, container_id).await?;
+    analyze_with_container(client, container_id).await?;
     demo_file_management(containers_api, container_id).await?;
     demo_container_lifecycle(containers_api, container_id).await?;
     demo_multi_step_analysis(client, container_id).await?;

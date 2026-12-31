@@ -12,13 +12,16 @@
 //! Usage:
 //! ```bash
 //! export OPENAI_API_KEY=your_api_key_here
+//! # Optional, for the two steps that search your files
+//! export VECTOR_STORE_ID=the_id_of_one_of_your_vector_stores
 //! cargo run --example enhanced_tools_demo
 //! ```
 
 use openai_rust_sdk::{
+    Result as ApiResult,
     client::OpenAIClient,
     models::{
-        responses::ResponseRequest,
+        responses::{ResponseRequest, ResponseResult},
         responses_v2::CreateResponseRequest,
         tools::{McpApproval, ToolBuilder, WebSearchContextSize},
     },
@@ -33,18 +36,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("🛠️ Enhanced Tools Demo");
     println!("======================");
 
-    run_all_demos(&api).await?;
+    run_all_demos(&api).await;
     print_summary();
 
     Ok(common::finish()?)
 }
 
-async fn run_all_demos(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn run_all_demos(api: &OpenAIClient) {
     // Use macro to reduce cyclomatic complexity by eliminating branching
     macro_rules! run_demos {
         ($($demo_fn:ident),*) => {
             $(
-                $demo_fn(api).await?;
+                $demo_fn(api).await;
             )*
         };
     }
@@ -61,8 +64,27 @@ async fn run_all_demos(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Err
         demo_code_interpreter,
         demo_tool_choice_control
     );
+}
 
-    Ok(())
+/// Print the reply of a step. A step that failed is counted, and the next one runs.
+fn print_reply(name: &str, result: ApiResult<ResponseResult>) {
+    match result {
+        Ok(response) => {
+            println!("{} {name} Response:", common::mark(&response));
+            println!("{}", common::checked_answer(&response));
+        }
+        Err(e) => common::print_failure(name, &e),
+    }
+}
+
+/// The vector store to search. Without one, say how to set it.
+fn vector_store_id() -> Option<String> {
+    let id = std::env::var("VECTOR_STORE_ID").ok();
+    let id = id.filter(|id| !id.trim().is_empty());
+    if id.is_none() {
+        println!("⏭️ Skipped: set VECTOR_STORE_ID to the ID of a vector store with your files.");
+    }
+    id
 }
 
 fn setup_api() -> Result<OpenAIClient, Box<dyn std::error::Error>> {
@@ -71,7 +93,7 @@ fn setup_api() -> Result<OpenAIClient, Box<dyn std::error::Error>> {
     OpenAIClient::new(api_key).map_err(Into::into)
 }
 
-async fn demo_basic_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_basic_web_search(api: &OpenAIClient) {
     println!("\n📡 Example 1: Web Search Tool");
     println!("─────────────────────────────");
 
@@ -83,14 +105,10 @@ async fn demo_basic_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std::er
     .with_max_tokens(2000);
 
     println!("🔍 Searching the web for quantum computing updates...");
-    let response = api.create_response(&web_search_request).await?;
-    println!("{} Web Search Response:", common::mark(&response));
-    println!("{}", common::checked_answer(&response));
-
-    Ok(())
+    print_reply("Web Search", api.create_response(&web_search_request).await);
 }
 
-async fn demo_advanced_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_advanced_web_search(api: &OpenAIClient) {
     println!("\n🌐 Example 2: Advanced Web Search with Filters");
     println!("───────────────────────────────────────────────");
 
@@ -107,19 +125,20 @@ async fn demo_advanced_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std:
     .with_max_tokens(2000);
 
     println!("🔬 Searching academic sources for transformer research...");
-    let response = api.create_response(&filtered_search_request).await?;
-    println!("{} Filtered Search Response:", common::mark(&response));
-    println!("{}", common::checked_answer(&response));
-
-    Ok(())
+    print_reply(
+        "Filtered Search",
+        api.create_response(&filtered_search_request).await,
+    );
 }
 
-async fn demo_file_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_file_search(api: &OpenAIClient) {
     println!("\n📂 Example 3: File Search with Vector Stores");
     println!("─────────────────────────────────────────────");
 
-    let vector_store_ids = vec!["vs_example123".to_string()];
-    let file_search_tool = ToolBuilder::file_search(vector_store_ids)
+    let Some(vector_store_id) = vector_store_id() else {
+        return;
+    };
+    let file_search_tool = ToolBuilder::file_search(vec![vector_store_id])
         .max_num_results(10)
         .build();
 
@@ -131,22 +150,13 @@ async fn demo_file_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::
     .with_max_tokens(2000);
 
     println!("📚 Searching uploaded files for batch processing information...");
-    match api.create_response(&file_search_request).await {
-        Ok(response) => {
-            println!("{} File Search Response:", common::mark(&response));
-            println!("{}", common::checked_answer(&response));
-        }
-        // The ID is a placeholder, so this is what happens until you use your own.
-        Err(e) if e.to_string().contains("vs_example123") => {
-            println!("⚠️ File search needs the ID of one of your vector stores: {e}");
-        }
-        Err(e) => common::print_failure("File search", &e),
-    }
-
-    Ok(())
+    print_reply(
+        "File Search",
+        api.create_response(&file_search_request).await,
+    );
 }
 
-async fn demo_mcp_server(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_mcp_server(api: &OpenAIClient) {
     println!("\n🔗 Example 4: Remote MCP Server Integration");
     println!("────────────────────────────────────────────");
 
@@ -162,41 +172,29 @@ async fn demo_mcp_server(api: &OpenAIClient) -> Result<(), Box<dyn std::error::E
     .with_max_tokens(2000);
 
     println!("🌐 Querying DeepWiki MCP server...");
-    match api.create_response(&mcp_request).await {
-        Ok(response) => {
-            println!("{} MCP Server Response:", common::mark(&response));
-            println!("{}", common::checked_answer(&response));
-        }
-        Err(e) => {
-            common::print_problem(format_args!("⚠️ MCP server query failed: {e}"));
-        }
-    }
-
-    Ok(())
+    print_reply("MCP Server", api.create_response(&mcp_request).await);
 }
 
-async fn demo_multiple_tools(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_multiple_tools(api: &OpenAIClient) {
     println!("\n🎯 Example 5: Multiple Tools Combined");
     println!("──────────────────────────────────────");
 
-    let vector_store_ids = vec!["vs_example123".to_string()];
+    let Some(vector_store_id) = vector_store_id() else {
+        return;
+    };
     let multi_tool_request = ResponseRequest::new_text(
         "gpt-6-luna",
         "Search the web for OpenAI's latest announcements and compare with any documentation we have"
     )
     .with_web_search()
-    .with_file_search(vector_store_ids)
+    .with_file_search(vec![vector_store_id])
     .with_max_tokens(2000);
 
     println!("🔄 Using multiple tools simultaneously...");
-    let response = api.create_response(&multi_tool_request).await?;
-    println!("{} Multi-Tool Response:", common::mark(&response));
-    println!("{}", common::checked_answer(&response));
-
-    Ok(())
+    print_reply("Multi-Tool", api.create_response(&multi_tool_request).await);
 }
 
-async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_function_calling(api: &OpenAIClient) {
     println!("\n⚡ Example 6: Function Calling with Enhanced Tools");
     println!("───────────────────────────────────────────────────");
 
@@ -224,7 +222,10 @@ async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::er
     .with_max_tokens(2000);
 
     println!("☁️ Checking weather and searching for patterns...");
-    let response = api.create_response(&function_request).await?;
+    let response = match api.create_response(&function_request).await {
+        Ok(response) => response,
+        Err(e) => return common::print_failure("Function + Web Search", &e),
+    };
     println!(
         "{} Function + Web Search Response:",
         common::mark(&response)
@@ -232,7 +233,7 @@ async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::er
     println!("{}", common::checked_answer(&response));
     if response.is_incomplete() {
         println!("⚠️ Any function call may be cut off too, so none is listed.");
-        return Ok(());
+        return;
     }
     let message = response.choices.first().map(|choice| &choice.message);
     for call in message
@@ -242,11 +243,9 @@ async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::er
     {
         println!("🔧 Call {} with {}", call.name, call.arguments);
     }
-
-    Ok(())
 }
 
-async fn demo_image_generation(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_image_generation(api: &OpenAIClient) {
     println!("\n🎨 Example 7: Image Generation Tool");
     println!("────────────────────────────────────");
 
@@ -291,11 +290,9 @@ async fn demo_image_generation(api: &OpenAIClient) -> Result<(), Box<dyn std::er
             ));
         }
     }
-
-    Ok(())
 }
 
-async fn demo_code_interpreter(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_code_interpreter(api: &OpenAIClient) {
     println!("\n💻 Example 8: Code Interpreter Tool");
     println!("────────────────────────────────────");
 
@@ -309,20 +306,10 @@ async fn demo_code_interpreter(api: &OpenAIClient) -> Result<(), Box<dyn std::er
     .with_max_tokens(2000);
 
     println!("🧮 Running code interpreter...");
-    match api.create_response(&code_request).await {
-        Ok(response) => {
-            println!("{} Code Interpreter Response:", common::mark(&response));
-            println!("{}", common::checked_answer(&response));
-        }
-        Err(e) => {
-            common::print_problem(format_args!("⚠️ Code interpreter not available: {e}"));
-        }
-    }
-
-    Ok(())
+    print_reply("Code Interpreter", api.create_response(&code_request).await);
 }
 
-async fn demo_tool_choice_control(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
+async fn demo_tool_choice_control(api: &OpenAIClient) {
     println!("\n🎛️ Example 9: Tool Choice Control");
     println!("──────────────────────────────────");
 
@@ -337,11 +324,10 @@ async fn demo_tool_choice_control(api: &OpenAIClient) -> Result<(), Box<dyn std:
     .with_max_tokens(2000);
 
     println!("🎯 Forcing tool usage...");
-    let response = api.create_response(&controlled_request).await?;
-    println!("{} Controlled Tool Response:", common::mark(&response));
-    println!("{}", common::checked_answer(&response));
-
-    Ok(())
+    print_reply(
+        "Controlled Tool",
+        api.create_response(&controlled_request).await,
+    );
 }
 
 fn print_summary() {

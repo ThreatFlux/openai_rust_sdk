@@ -64,10 +64,23 @@ fn run_function(call: &FunctionCall) -> FunctionCallOutput {
     FunctionCallOutput::new(&call.call_id, result.to_string())
 }
 
+/// Print a reply, and count it once if it isn't whole. A reply with only calls has no text.
+fn print_reply(label: &str, response: &FunctionResponseResult) {
+    let answer = common::function_answer(response);
+    if response.content.is_some()
+        || response.refusal.is_some()
+        || response.function_calls.is_empty()
+    {
+        println!("{label}: {answer}");
+    }
+}
+
 /// Print the answer to the function results
 fn print_final(label: &str, response: &FunctionResponseResult) {
     println!("{label}: {}", common::function_answer(response));
-    if !response.function_calls.is_empty() {
+    let is_whole = !response.is_incomplete() && response.refusal.is_none();
+    // `function_answer` has counted a reply that isn't whole.
+    if is_whole && !response.function_calls.is_empty() {
         let calls = response.function_calls.len();
         common::print_problem(format_args!(
             "⚠️ The model asked for {calls} more calls, which aren't run."
@@ -277,10 +290,15 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
         .await?;
 
     println!("Streaming function calls...");
+    let mut ended = false;
     while let Some(event) = stream.next().await {
-        if print_stream_event(event.inspect_err(|_| println!())?) {
+        ended = print_stream_event(event.inspect_err(|_| println!())?);
+        if ended {
             break;
         }
+    }
+    if !ended {
+        common::print_problem("\n⚠️ The stream ended before the answer did.");
     }
 
     println!();
@@ -401,10 +419,7 @@ fn display_conversation_results(conversation_results: &[FunctionResponseResult])
     for (i, result) in conversation_results.iter().enumerate() {
         println!("\n--- Round {} ---", i + 1);
 
-        if result.content.is_some() || result.refusal.is_some() || result.function_calls.is_empty()
-        {
-            println!("Assistant: {}", common::function_answer(result));
-        }
+        print_reply("Assistant", result);
 
         if !result.function_calls.is_empty() {
             println!("Function calls made: {}", result.function_calls.len());
@@ -415,7 +430,10 @@ fn display_conversation_results(conversation_results: &[FunctionResponseResult])
 
         if result.is_incomplete() {
             println!("The answer was cut off, so its calls weren't run.");
-        } else if i + 1 == conversation_results.len() && !result.function_calls.is_empty() {
+        } else if i + 1 == conversation_results.len()
+            && result.refusal.is_none()
+            && !result.function_calls.is_empty()
+        {
             common::print_problem("⚠️ The conversation ended before the final answer.");
         }
     }
@@ -520,12 +538,7 @@ async fn handle_weather_response(
     request: &openai_rust_sdk::models::responses::ResponseRequest,
     config: &FunctionConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if response.content.is_some()
-        || response.refusal.is_some()
-        || response.function_calls.is_empty()
-    {
-        println!("Assistant: {}", common::function_answer(&response));
-    }
+    print_reply("Assistant", &response);
 
     if response.is_incomplete() {
         println!("⚠️ The answer was cut off, so its calls aren't run.");
@@ -606,4 +619,43 @@ fn _demo_function_results() {
     );
 
     println!("Error result: {}", error_result.output);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A reply with one call and no text, which ended for this reason
+    fn reply(finish_reason: &str) -> FunctionResponseResult {
+        FunctionResponseResult {
+            content: None,
+            refusal: None,
+            function_calls: vec![FunctionCall {
+                call_id: "call_1".to_string(),
+                name: "get_time".to_string(),
+                arguments: "{}".to_string(),
+            }],
+            response: json!({"choices": [{"finish_reason": finish_reason}]}),
+        }
+    }
+
+    #[test]
+    fn a_reply_that_is_not_whole_counts_once() {
+        let _lock = common::PROBLEMS_LOCK.blocking_lock();
+        let whole = || reply("tool_calls");
+        let cut_off = || reply("length");
+        let counted = |print: &dyn Fn()| {
+            let before = common::problems();
+            print();
+            common::problems() - before
+        };
+        assert_eq!(counted(&|| print_reply("Test", &whole())), 0);
+        assert_eq!(counted(&|| print_reply("Test", &cut_off())), 1);
+        // Calls after the last round are a problem of their own, but not one more.
+        assert_eq!(counted(&|| print_final("Test", &whole())), 1);
+        assert_eq!(counted(&|| print_final("Test", &cut_off())), 1);
+        let rounds = [whole(), cut_off()];
+        assert_eq!(counted(&|| display_conversation_results(&rounds)), 1);
+        assert_eq!(counted(&|| display_conversation_results(&rounds[..1])), 1);
+    }
 }

@@ -61,15 +61,18 @@ pub async fn demo_advanced_features(
 
 /// Print how a vector store ended up once its files are processed
 fn print_processed_store(store: &VectorStore) {
-    if store.is_ready() {
-        println!("✅ Vector store is ready!");
-    } else {
-        crate::common::print_problem("⚠️ Vector store is not ready");
-    }
     let counts = &store.file_counts;
+    if !store.is_ready() {
+        crate::common::print_problem("⚠️ Vector store is not ready");
+    } else if counts.completed < counts.total {
+        // A store is ready even if some of its files failed.
+        crate::common::print_problem("⚠️ Vector store is ready, but without all of its files");
+    } else {
+        println!("✅ Vector store is ready!");
+    }
     println!("   Status: {:?}", store.status);
     println!("   Files processed: {}/{}", counts.completed, counts.total);
     if counts.failed > 0 {
-        println!("   ⚠️ Files failed: {}", counts.failed);
+        println!("   Files failed: {}", counts.failed);
     }
 }

@@ -55,7 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_validation_demos(&client).await?;
     run_error_handling_demos(&client).await?;
 
-    println!("\n✅ All examples completed successfully!");
+    common::print_end("✅ All examples completed successfully!");
 
-    Ok(())
+    Ok(common::finish()?)
 }

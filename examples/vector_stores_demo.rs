@@ -44,13 +44,14 @@ async fn main() -> Result<()> {
     let (basic_store, expiring_store) = create_demo_stores(&vector_stores_api).await?;
     let uploaded_file_ids = demo_file_upload(&files_api).await?;
 
-    let advanced_store = run_demo_workflow(
+    // Clean up even if a step fails.
+    let workflow = run_demo_workflow(
         &vector_stores_api,
         &files_api,
         &basic_store,
         &uploaded_file_ids,
     )
-    .await?;
+    .await;
 
     cleanup_resources(
         &files_api,
@@ -58,9 +59,10 @@ async fn main() -> Result<()> {
         &uploaded_file_ids,
         &basic_store,
         &expiring_store,
-        &advanced_store,
+        workflow.as_ref().ok(),
     )
     .await?;
+    workflow?;
 
     common::finish().map_err(OpenAIError::Unknown)
 }

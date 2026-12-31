@@ -70,8 +70,11 @@ pub async fn demo_simple_schema_validation(
     });
 
     let validation = spec.validate(&example_data);
-    let mark = if validation.is_valid { "✅" } else { "❌" };
-    println!("{mark} Validation result: {validation:?}");
+    if validation.is_valid {
+        println!("✅ Validation result: {validation:?}");
+    } else {
+        crate::common::print_problem(format_args!("❌ Validation result: {validation:?}"));
+    }
 
     Ok(())
 }
