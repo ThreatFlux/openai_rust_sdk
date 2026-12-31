@@ -212,8 +212,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   - Chat streams with several answers give the first one instead of a mix.
   - The methods that return only text give an error for a response that isn't finished, or has
     neither text nor a refusal.
-  - Two rules with the same custom ID are an error in `process_yara_results`, which overwrote the
-    first. Batch reports count the second line with an ID as `duplicate`, a reply without an
+  - A rule whose custom ID an earlier line has too is an error in `process_yara_results`, which
+    overwrote the first. Batch reports count the second line with an ID as `duplicate`, a reply without an
     ID as `unreadable`, and one with tool calls that can't be answered as `invalid_tool_calls`.
   - `get_batch_errors` returns an error for a batch that failed without saying why.
   - `find_most_similar` and `embed_with_dimensions` return an error for embeddings that can't be
@@ -255,9 +255,10 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `mean_embedding` and `weighted_mean_embedding` don't panic for embeddings of different lengths.
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
-- Errors about JSON that doesn't fit no longer repeat the reply or a value of it. They say what
-  was expected, with the name of a missing field, and the line and column unless the JSON was
-  parsed before. `JsonSchema::validate` names the place in the data instead of the value.
+- Errors about JSON that doesn't fit no longer repeat any of the reply. They say what kind of
+  problem it is, such as `invalid type`, with the line and column unless the JSON was parsed
+  before, and with the name of a missing field where that certainly comes from the type.
+  `JsonSchema::validate` names the place in the data instead of the value.
 - The examples end with a nonzero exit status when a step failed or an answer isn't whole, and
   they name `OPENAI_API_KEY` when it isn't set. `files_demo`, `vector_stores_demo` and
   `code_interpreter_demo` first delete what they created at OpenAI, and say so if that fails.

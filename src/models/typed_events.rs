@@ -1,6 +1,6 @@
 //! Shared shape of server-sent event enums that keep unknown events
 
-use crate::error::Result;
+use crate::error::{OpenAIError, Result, read_value};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -9,7 +9,7 @@ pub fn decode_payload<T: DeserializeOwned>(mut event: Value) -> Result<T> {
     if let Some(fields) = event.as_object_mut() {
         fields.remove("type");
     }
-    Ok(serde_json::from_value(event)?)
+    read_value(&event).map_err(OpenAIError::Json)
 }
 
 /// Define an event enum keyed on the JSON `type` field.

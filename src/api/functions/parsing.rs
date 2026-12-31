@@ -4,7 +4,7 @@ use crate::api::legacy_responses::{
 };
 use crate::api::responses::ResponsesApi;
 use crate::constants::endpoints;
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, read_value};
 use crate::models::functions::{FunctionCallOutput, Tool};
 use crate::models::gpt5::{gpt5_minor_version, is_gpt6_model};
 use crate::models::models::classification::base_model;
@@ -92,7 +92,7 @@ impl FunctionsApi {
                 &modern.to_payload().map_err(OpenAIError::Json)?,
             )
             .await?;
-        let response: ResponseObject = serde_json::from_value(raw.clone())?;
+        let response: ResponseObject = read_value(&raw).map_err(OpenAIError::Json)?;
         ensure_answered(&response)?;
         let turn = Turn::from_response(&raw)?;
         let message = to_legacy_response(&response).choices.remove(0).message;

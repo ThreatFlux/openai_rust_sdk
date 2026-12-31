@@ -1,6 +1,6 @@
 //! Events of an agent session, with their original JSON
 
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, read_value};
 use crate::models::agents::AgentSessionEvent;
 use crate::models::shapes::Unmodeled;
 use futures::{Stream, StreamExt};
@@ -42,7 +42,7 @@ impl AgentEventEnvelope {
             OpenAIError::streaming(message.unwrap_or("Agent session event has no type"))
         })?;
         Ok(Self {
-            event: serde_json::from_value(payload.clone())?,
+            event: read_value(&payload).map_err(OpenAIError::Json)?,
             event_type,
             event_id: text("event_id"),
             payload: payload.into(),

@@ -450,3 +450,37 @@ async fn rules_are_only_written_into_the_output_directory() {
     assert!(!folder.path().join("escaped.yar").exists());
     assert!(!folder.path().join("absolute.yar").exists());
 }
+
+#[tokio::test]
+async fn a_repeated_custom_id_gives_neither_a_rule_nor_a_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let results = folder.path().join("results.jsonl");
+    let output = folder.path().join("rules");
+    let api = BatchApi::new("test-key").unwrap();
+    let prose = output_line("same", "I can't write that rule.");
+    let rule = output_line("same", "```yara\nrule a { condition: true }\n```");
+    let failed = json!({"custom_id": "same", "error": {"code": "expired"}}).to_string();
+
+    for (lines, rules, successes) in [
+        ([&prose, &rule], 0, 1),
+        ([&failed, &rule], 0, 0),
+        ([&rule, &prose], 1, 1),
+    ] {
+        let content = lines.map(|line| line.trim()).join("\n");
+        std::fs::write(&results, content).unwrap();
+        let report = api
+            .generate_batch_report(&results, None, &folder.path().join("report"))
+            .await
+            .unwrap();
+        assert_eq!(report.yara_rules_found, rules);
+        assert_eq!(report.successful_responses, successes);
+        assert_eq!(report.error_types["duplicate"], 1);
+
+        let written = api.process_yara_results(&results, &output).await;
+        match rules {
+            0 => assert!(written.unwrap_err().to_string().contains("\"same\"")),
+            rules => assert_eq!(written.unwrap(), rules),
+        }
+        assert_eq!(std::fs::read_dir(&output).unwrap().count(), rules);
+    }
+}

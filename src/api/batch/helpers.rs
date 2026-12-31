@@ -36,8 +36,9 @@ impl<'a> BatchHelpers<'a> {
     ///
     /// # Errors
     ///
-    /// Two rules with the same custom ID would share a file, so they are an error. So is a custom
-    /// ID that can't name a file. Nothing is written then.
+    /// A rule whose custom ID an earlier line has too is an error, whatever that line holds. The
+    /// report counts it as a `duplicate`. So is a custom ID that can't name a file. Nothing is
+    /// written then.
     pub async fn process_yara_results(
         &self,
         results_file: &Path,
@@ -49,16 +50,21 @@ impl<'a> BatchHelpers<'a> {
         let mut rules = Vec::new();
         let mut ids = HashSet::new();
         for line in content.lines() {
-            if let Some(rule_info) = self.parse_yara_response_line(line)? {
-                check_file_name(&rule_info.custom_id)?;
-                if !ids.insert(rule_info.custom_id.clone()) {
-                    return Err(OpenAIError::FileError(format!(
-                        "Two rules have the custom ID {:?}",
-                        rule_info.custom_id
-                    )));
-                }
-                rules.push(rule_info);
+            let Some(parsed) = read_line(line) else {
+                continue;
+            };
+            let is_first = reserve_id(&mut ids, &parsed);
+            let Some(rule_info) = yara_rule(&parsed) else {
+                continue;
+            };
+            check_file_name(&rule_info.custom_id)?;
+            if !is_first {
+                return Err(OpenAIError::FileError(format!(
+                    "The custom ID {:?} of a rule is also that of an earlier line",
+                    rule_info.custom_id
+                )));
             }
+            rules.push(rule_info);
         }
         for rule_info in &rules {
             let path = output_dir.join(format!("{}.yar", rule_info.custom_id));
@@ -109,33 +115,6 @@ impl<'a> BatchHelpers<'a> {
                 e
             ))
         })
-    }
-
-    /// Parses a single response line and extracts YARA rule information
-    fn parse_yara_response_line(&self, line: &str) -> Result<Option<YaraRuleInfo>> {
-        let parsed: Value = match serde_json::from_str(line) {
-            Ok(val) => val,
-            Err(_) => return Ok(None),
-        };
-
-        let custom_id = parsed.get("custom_id").and_then(|v| v.as_str());
-        if custom_id.is_none() {
-            return Ok(None);
-        }
-
-        // The text of a failed request may be cut off or wrong.
-        if request_failed(&parsed) || unusable_answer(&parsed).is_some() {
-            return Ok(None);
-        }
-
-        let yara_content = reply_text(&parsed);
-        if let (Some(id), Some(content)) = (custom_id, yara_content)
-            && let Some(yara_rule) = YaraProcessor::extract_yara_rule(&content)
-        {
-            return Ok(Some(YaraRuleInfo::new(id.to_string(), yara_rule)));
-        }
-
-        Ok(None)
     }
 
     /// Analyzes the results file and updates the report
@@ -221,21 +200,42 @@ fn check_file_name(custom_id: &str) -> Result<()> {
     )))
 }
 
-/// Read a line of a batch file. The report counts one that can't be read, or that has the custom
-/// ID of an earlier line, as an error.
+/// Read a line of a batch file, which is a JSON object
+fn read_line(line: &str) -> Option<Value> {
+    serde_json::from_str(line).ok().filter(Value::is_object)
+}
+
+/// Remember the custom ID of a line. Returns whether no earlier line has it.
+fn reserve_id(ids: &mut HashSet<String>, line: &Value) -> bool {
+    // Errors of a batch as a whole have no ID.
+    line["custom_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .is_none_or(|id| ids.insert(id.to_string()))
+}
+
+/// The rule in the answer of a results line
+fn yara_rule(line: &Value) -> Option<YaraRuleInfo> {
+    let id = line["custom_id"].as_str()?;
+    // The text of a failed request may be cut off or wrong.
+    if request_failed(line) || unusable_answer(line).is_some() {
+        return None;
+    }
+    let rule = YaraProcessor::extract_yara_rule(&reply_text(line)?)?;
+    Some(YaraRuleInfo::new(id.to_string(), rule))
+}
+
+/// Read a line for the report, which counts one that can't be read, or that has the custom ID of
+/// an earlier line, as an error.
 fn parse_line(report: &mut BatchReport, ids: &mut HashSet<String>, line: &str) -> Option<Value> {
     if line.trim().is_empty() {
         return None;
     }
-    let parsed = serde_json::from_str(line).ok().filter(Value::is_object);
-    let Some(parsed) = parsed else {
+    let Some(parsed) = read_line(line) else {
         report.add_error_response(Some("unreadable".to_string()));
         return None;
     };
-    // Errors of a batch as a whole have no ID.
-    if let Some(id) = parsed["custom_id"].as_str().filter(|id| !id.is_empty())
-        && !ids.insert(id.to_string())
-    {
+    if !reserve_id(ids, &parsed) {
         report.add_error_response(Some("duplicate".to_string()));
         return None;
     }

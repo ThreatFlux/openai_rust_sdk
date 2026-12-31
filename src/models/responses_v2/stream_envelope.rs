@@ -2,7 +2,7 @@
 
 use super::ResponseStreamEvent;
 use super::multi_agent::agent_name;
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, read_value};
 use crate::models::shapes::Unmodeled;
 use serde_json::{Map, Value};
 
@@ -40,7 +40,7 @@ impl ResponseStreamEnvelope {
             .to_owned();
         let sequence_number = parse_sequence_number(&payload)?;
         let normalized = normalize_error(&event_type, &payload)?;
-        let event = serde_json::from_value(normalized)?;
+        let event = read_value(&normalized).map_err(OpenAIError::Json)?;
         Ok(Self {
             event,
             payload: payload.into(),

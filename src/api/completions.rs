@@ -7,7 +7,7 @@
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::rest::{Rest, endpoints};
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, read_value};
 use crate::models::completions::{Completion, CompletionRequest};
 use futures::{Stream, StreamExt};
 use reqwest::Method;
@@ -60,5 +60,5 @@ fn decode_part(data: &str) -> Result<Completion> {
     if let Some(message) = part.pointer("/error/message").and_then(Value::as_str) {
         return Err(OpenAIError::streaming(message));
     }
-    Ok(serde_json::from_value(part)?)
+    read_value(&part).map_err(OpenAIError::Json)
 }

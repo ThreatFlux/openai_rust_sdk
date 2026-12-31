@@ -110,14 +110,8 @@ async fn a_reply_that_does_not_fit_stays_out_of_the_error() {
         .unwrap();
     for (at, expected) in [
         ("/v1/missing", "missing field `id` at line 1 column 48"),
-        (
-            "/v1/type",
-            "invalid type: sequence, expected a string at line 1 column 6",
-        ),
-        (
-            "/v1/list",
-            "invalid type: string, expected struct Reply at line 1 column 8",
-        ),
+        ("/v1/type", "invalid type at line 1 column 6"),
+        ("/v1/list", "invalid type at line 1 column 8"),
     ] {
         let error = http.get::<Reply>(at).await.unwrap_err();
         assert_eq!(
@@ -135,7 +129,8 @@ struct Picky;
 impl<'de> serde::Deserialize<'de> for Picky {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
-        Err(serde::de::Error::custom(format!("can't use {value}")))
+        let text = value["say"].as_str().unwrap_or("can't use this");
+        Err(serde::de::Error::custom(format!("{text} {value}")))
     }
 }
 
@@ -148,22 +143,30 @@ impl serde::Serialize for Picky {
 #[tokio::test]
 async fn a_type_with_errors_of_its_own_cannot_repeat_the_reply() {
     let server = MockServer::start().await;
-    Mock::given(path("/v1/thing"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "MARKER"})))
-        .mount(&server)
-        .await;
     let http = HttpClient::builder("test-key")
         .base_url(server.uri())
         .build()
         .unwrap();
-    let error = http.get::<Picky>("/v1/thing").await.unwrap_err();
-    assert!(
-        error.to_string().starts_with(
-            "Parse error: Failed to parse response: the JSON doesn't fit the expected type"
-        ),
-        "{error}"
-    );
-    assert!(!format!("{error:?}").contains("MARKER"), "{error:?}");
+    for (say, expected) in [
+        ("can't use", "the JSON doesn't fit the expected type"),
+        ("missing field `MARKER`", "missing field"),
+        ("invalid value: string, expected MARKER", "invalid value"),
+        ("invalid length 3, expected MARKER", "invalid length"),
+    ] {
+        let reply = json!({"id": "MARKER", "say": say});
+        Mock::given(path("/v1/thing"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(reply))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        let error = http.get::<Picky>("/v1/thing").await.unwrap_err();
+        let expected = format!("Parse error: Failed to parse response: {expected}");
+        assert_eq!(error.to_string(), expected);
+        assert!(
+            !format!("{error} {error:?}").contains("MARKER"),
+            "{error:?}"
+        );
+    }
 
     // What the crate refuses to send is no reply, so its error stays as it is.
     let request = http.request(reqwest::Method::POST, "/v1/thing");

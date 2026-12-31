@@ -30,22 +30,11 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use crate::models::gpt5::is_reasoning_model;
 use crate::testing::prompts::PromptsRegistry;
 
 /// Model used when the legacy constructor receives none.
 const DEFAULT_MODEL: &str = "gpt-6-luna";
-
-/// Whether a model rejects `max_tokens` and sampling controls.
-///
-/// This module is also compiled into the command-line binary, so it cannot use
-/// the library's model helpers.
-fn is_reasoning_model(model: &str) -> bool {
-    let model = model.trim_start();
-    let model = model.strip_prefix("ft:").unwrap_or(model);
-    ["gpt-5", "gpt-6", "o1", "o3", "o4"]
-        .iter()
-        .any(|prefix| model.starts_with(prefix))
-}
 
 /// A single batch job request for the `OpenAI` Batch API
 #[derive(Debug, Clone, Ser, De)]
@@ -300,8 +289,14 @@ mod tests {
 
     #[test]
     fn fine_tuned_reasoning_models_are_known() {
-        assert!(is_reasoning_model("ft:gpt-5-mini:acme::1"));
-        assert!(!is_reasoning_model("ft:gpt-4.1:acme::1"));
+        for (model, reasons) in [
+            ("ft:gpt-5-mini:acme::1", true),
+            ("ft:gpt-4.1:acme::1", false),
+        ] {
+            let generator = BatchJobGenerator::with_model(model).unwrap();
+            let body = generator.create_single_request("basic", 1, "Hello").body;
+            assert_eq!(body.max_tokens.is_none(), reasons, "{model}");
+        }
     }
 
     #[test]

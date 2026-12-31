@@ -6,7 +6,7 @@ use crate::api::legacy_responses::{
     read_structured_output, reject_error_reply, reject_streaming, supported_effort, text_or_refusal,
 };
 use crate::api::shared_utilities::EnumConverter;
-use crate::error::{OpenAIError, Result, json_problem};
+use crate::error::{OpenAIError, Result, read_json, read_value};
 use crate::models::gpt5::is_reasoning_model;
 use crate::models::responses::{
     Message, MessageRole, ResponseInput, ResponseRequest, ResponseResult,
@@ -54,7 +54,7 @@ impl ResponsesApi {
             .post("/v1/chat/completions", &openai_request)
             .await?;
         reject_error_reply(&reply)?;
-        let mut result = ResponseResult::deserialize(&reply)?;
+        let mut result: ResponseResult = read_value(&reply).map_err(OpenAIError::Json)?;
         if result.choices.is_empty() {
             return Err(OpenAIError::parsing("No choices in response"));
         }
@@ -382,17 +382,14 @@ impl ResponsesApi {
         }
 
         if let Some(structured_data) = result.structured_data() {
-            serde_json::from_value(structured_data.clone()).map_err(|e| {
-                let e = json_problem(&e);
+            read_value(structured_data).map_err(|e| {
                 OpenAIError::parsing(format!("Failed to parse structured response: {e}"))
             })
         } else if result.has_valid_structured_data() {
             // Try parsing from content if no structured data but validation passed
             let content = result.output_text();
-            serde_json::from_str(&content).map_err(|e| {
-                let e = json_problem(&e);
-                OpenAIError::parsing(format!("Failed to parse response content: {e}"))
-            })
+            read_json(&content)
+                .map_err(|e| OpenAIError::parsing(format!("Failed to parse response content: {e}")))
         } else {
             Err(OpenAIError::parsing("No valid structured data in response"))
         }

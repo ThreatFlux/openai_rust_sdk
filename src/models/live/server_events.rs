@@ -1,6 +1,6 @@
 //! Events the server sends
 
-use crate::error::Result;
+use crate::error::{OpenAIError, Result, read_json, read_value};
 use crate::models::decisions::{DecisionInputItem, DecisionResponse};
 use crate::models::live::{LiveSession, LiveTranscriptSource};
 use crate::models::responses_v2::ResponseStreamEnvelope;
@@ -155,7 +155,7 @@ pub enum LiveServerEvent {
 impl LiveServerEvent {
     /// Parse one message of the session's connection.
     pub fn from_json(text: &str) -> Result<Self> {
-        Ok(serde_json::from_str(text)?)
+        read_json(text).map_err(OpenAIError::Json)
     }
 }
 
@@ -163,7 +163,7 @@ impl TryFrom<serde_json::Value> for LiveServerEvent {
     type Error = crate::error::OpenAIError;
 
     fn try_from(event: serde_json::Value) -> Result<Self> {
-        Ok(serde_json::from_value(event)?)
+        read_value(&event).map_err(OpenAIError::Json)
     }
 }
 

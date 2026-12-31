@@ -5,7 +5,7 @@
 
 use crate::api::base::HttpClient;
 use crate::api::base::response_handlers::{body_error, is_media_type};
-use crate::error::{OpenAIError, Result, json_problem};
+use crate::error::{OpenAIError, Result, read_json};
 use reqwest::multipart::{Form, Part};
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
@@ -304,7 +304,7 @@ impl AudioResponseHandler {
         let is_json = is_media_type(content_type, "application/json");
         let text = response.text().await.map_err(body_error)?;
         if is_json {
-            serde_json::from_str(&text).map_err(|e| OpenAIError::ParseError(json_problem(&e)))
+            read_json(&text).map_err(crate::parse_err!(to_string))
         } else {
             Ok(fallback_parser(text))
         }

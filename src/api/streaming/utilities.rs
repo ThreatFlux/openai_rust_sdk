@@ -2,7 +2,7 @@
 
 use crate::api::legacy_responses::error_text;
 use crate::api::sse::SseEvent;
-use crate::error::{OpenAIError, Result, json_problem};
+use crate::error::{OpenAIError, Result, read_value};
 use crate::models::responses::{ResponseChoice, ResponseOutput, ResponseResult, StreamChunk};
 use serde::Serialize;
 
@@ -63,10 +63,11 @@ pub fn process_stream_event(event_result: Result<SseEvent>) -> Option<Result<Str
             if let Some(message) = chunk.as_ref().ok().and_then(error_text) {
                 return Some(Err(OpenAIError::streaming(message)));
             }
-            Some(chunk.and_then(serde_json::from_value).map_err(|error| {
-                let error = json_problem(&error);
-                OpenAIError::streaming(format!("Failed to parse chunk: {error}"))
-            }))
+            Some(
+                chunk.and_then(|chunk| read_value(&chunk)).map_err(|error| {
+                    OpenAIError::streaming(format!("Failed to parse chunk: {error}"))
+                }),
+            )
         }
         Err(e) => Some(Err(OpenAIError::streaming(format!("Stream error: {e}")))),
     }

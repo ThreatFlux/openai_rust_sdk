@@ -1,3 +1,4 @@
+use crate::error::{read_json, read_value};
 use crate::models::functions::FunctionCall;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
@@ -110,13 +111,12 @@ impl ResponseResult {
     where
         T: serde::de::DeserializeOwned,
     {
-        let parsed = if let Some(data) = self.structured_data() {
-            serde_json::from_value(data.clone())
+        if let Some(data) = self.structured_data() {
+            read_value(data)
         } else {
             // Try parsing from text content if no structured data
-            serde_json::from_str(&self.output_text())
-        };
-        parsed.map_err(crate::error::without_value)
+            read_json(&self.output_text())
+        }
     }
 
     /// Check if the response has valid structured data

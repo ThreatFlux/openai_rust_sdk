@@ -215,9 +215,10 @@ Public operations return `openai_rust_sdk::Result<T>`, whose error type is
 - `Request` for a retained `reqwest::Error`.
 - `Json` and `ParseError` for serialization or response-decoding failures. `ParseError` is
   also for a reply that the SDK can't use, such as one without choices or text, or with
-  tool calls that can't be answered. If JSON doesn't fit, the error says what was
-  expected, with the name of a missing field, and the line and column unless the JSON was
-  parsed before. It doesn't repeat the reply. `HttpClient::get_text` returns the text of one.
+  tool calls that can't be answered. If JSON doesn't fit, the error says what kind of
+  problem it is, such as `invalid type`, with the line and column unless the JSON was parsed
+  before. It has the name of a missing field where that certainly comes from the type, and
+  repeats nothing of the reply. `HttpClient::get_text` returns the text of one.
 - `Api { status_code, message }` when a standard OpenAI error envelope is
   decoded.
 - `ApiError { status, message }` when a code path preserves an HTTP status and
