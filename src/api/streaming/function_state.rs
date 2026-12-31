@@ -92,14 +92,17 @@ impl FunctionStreamState {
         reason: &str,
         events: &mut Vec<FunctionStreamEvent>,
     ) -> Result<()> {
+        let is_cut_off = ended_early(Some(reason));
         let builders = std::mem::take(&mut self.calls).into_values();
         let calls = builders
-            .map(FunctionCallBuilder::build)
+            .map(|builder| builder.build(is_cut_off))
             .collect::<Option<Vec<FunctionCall>>>()
-            .ok_or_else(|| OpenAIError::streaming("a streamed tool call has no ID or name"))?;
+            .ok_or_else(|| {
+                OpenAIError::streaming("a streamed tool call has no ID, name or arguments")
+            })?;
         check_calls(&calls, Some(reason))?;
         // The last call of an answer that was stopped may be cut off. The response holds it.
-        if !ended_early(Some(reason)) {
+        if !is_cut_off {
             events.extend(
                 calls
                     .iter()
@@ -146,7 +149,10 @@ fn read_call(
     }
     start_call(builder, events);
     if let Some(arguments) = arguments {
-        builder.arguments.push_str(arguments);
+        builder
+            .arguments
+            .get_or_insert_default()
+            .push_str(arguments);
         if let Some(call_id) = builder.call_id.as_ref().filter(|_| builder.started) {
             events.push(FunctionStreamEvent::FunctionCallArgumentsDelta {
                 call_id: call_id.clone(),
@@ -166,10 +172,11 @@ fn start_call(builder: &mut FunctionCallBuilder, events: &mut Vec<FunctionStream
         call_id: call_id.clone(),
         function_name: name.clone(),
     });
-    if !builder.arguments.is_empty() {
+    let arguments = builder.arguments.as_ref();
+    if let Some(arguments) = arguments.filter(|arguments| !arguments.is_empty()) {
         events.push(FunctionStreamEvent::FunctionCallArgumentsDelta {
             call_id: call_id.clone(),
-            arguments_delta: builder.arguments.clone(),
+            arguments_delta: arguments.clone(),
         });
     }
     builder.started = true;

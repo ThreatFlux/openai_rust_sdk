@@ -510,6 +510,12 @@ fn chat_request() -> Value {
             "description": "Weather", "parameters": {"type": "object"}, "strict": null}}]})
 }
 
+fn responses_request() -> Value {
+    json!({"model": "gpt-6.1-sol", "input": "Weather?", "stream": true,
+        "tool_choice": "auto", "tools": [{"type": "function", "name": "get_weather",
+            "description": "Weather", "parameters": {"type": "object"}, "strict": false}]})
+}
+
 fn ok(lines: &[&str]) -> Vec<Result<String, String>> {
     lines.iter().map(|line| Ok((*line).to_string())).collect()
 }
@@ -574,6 +580,10 @@ async fn a_streamed_call_starts_once_and_keeps_its_id_and_name() {
 async fn streamed_calls_that_cannot_be_told_apart_are_an_error() {
     let call = |index, id| chunk(call_delta(index, Some(id), "{}"), Value::Null);
     let last = |reason: &str| chunk(json!({}), json!(reason));
+    let no_arguments = || {
+        let call = json!({"index": 0, "id": "a", "function": {"name": "get_weather"}});
+        chunk(json!({"tool_calls": [call]}), Value::Null)
+    };
     let cases = [
         (
             vec![call(0, "a"), call(0, "b"), last("tool_calls")],
@@ -585,6 +595,8 @@ async fn streamed_calls_that_cannot_be_told_apart_are_an_error() {
         ),
         (vec![last("tool_calls")], "has none"),
         (vec![last("function_call")], "has none"),
+        (vec![no_arguments(), last("tool_calls")], "or arguments"),
+        (vec![no_arguments(), last("stop")], "or arguments"),
     ];
     for (events, message) in cases {
         let events = function_events("gpt-4.1", CHAT, &chat_request(), sse(&events)).await;
@@ -592,6 +604,41 @@ async fn streamed_calls_that_cannot_be_told_apart_are_an_error() {
         let error = events.last().unwrap().as_ref().unwrap_err();
         assert!(error.contains(message), "{error}");
     }
+    // An answer can be cut off before the arguments begin.
+    let events = sse(&[no_arguments(), last("length")]);
+    let events = function_events("gpt-4.1", CHAT, &chat_request(), events).await;
+    let end = "cut length text=None calls=";
+    assert_eq!(events, ok(&["start a get_weather", end]));
+}
+
+#[tokio::test]
+async fn a_finished_item_without_a_whole_call_is_no_completed_call() {
+    let events = |fields: Value| {
+        let mut item = json!({"type": "function_call", "id": "fc_1", "status": "completed"});
+        let fields = fields.as_object().unwrap().clone();
+        item.as_object_mut().unwrap().extend(fields);
+        let done = json!({"type": "response.output_item.done", "output_index": 0,
+            "sequence_number": 1, "item": item});
+        let last = json!({"type": "response.completed", "sequence_number": 2,
+            "response": response("completed", json!([item]))});
+        sse(&[done, last])
+    };
+    let request = responses_request();
+    for fields in [
+        json!({"call_id": "call_1", "name": "get_weather"}),
+        json!({"call_id": "call_1", "name": "get_weather", "arguments": null}),
+        json!({"call_id": "call_1", "arguments": "{}"}),
+        json!({"type": "custom_tool_call", "call_id": "call_1", "name": "run_sql"}),
+    ] {
+        let events = function_events("gpt-6.1-sol", RESPONSES, &request, events(fields)).await;
+        assert_eq!(events.len(), 1, "{events:?}");
+        let error = events[0].as_ref().unwrap_err();
+        assert!(error.contains("no ID, name or arguments"), "{error}");
+    }
+    let whole = events(json!({"call_id": "call_1", "name": "get_weather", "arguments": "{}"}));
+    let events = function_events("gpt-6.1-sol", RESPONSES, &request, whole).await;
+    let end = "end tool_calls text=None calls={}";
+    assert_eq!(events, ok(&["call call_1 {}", end]));
 }
 
 #[tokio::test]
@@ -673,9 +720,7 @@ async fn chat_function_streams_report_errors_and_cut_off_calls() {
 
 #[tokio::test]
 async fn current_models_stream_function_calls_through_responses() {
-    let request = json!({"model": "gpt-6.1-sol", "input": "Weather?", "stream": true,
-        "tool_choice": "auto", "tools": [{"type": "function", "name": "get_weather",
-            "description": "Weather", "parameters": {"type": "object"}, "strict": false}]});
+    let request = responses_request();
     let item = |status: &str, arguments: &str| {
         json!({"type": "function_call", "id": "fc_1", "call_id": "call_1",
             "name": "get_weather", "arguments": arguments, "status": status})

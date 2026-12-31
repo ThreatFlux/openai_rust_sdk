@@ -4,7 +4,8 @@ use crate::api::legacy_responses::ensure_answered;
 use crate::api::responses_v2::ResponsesEventStream;
 use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
-    ResponseObject, ResponseStreamEvent, function_call_of, is_cut_off, to_legacy_response,
+    ResponseObject, ResponseStreamEvent, finished_call_of, function_call_of, is_cut_off,
+    to_legacy_response,
 };
 use futures::StreamExt;
 use std::collections::HashMap;
@@ -97,7 +98,9 @@ fn function_event(
             }
         }),
         ResponseStreamEvent::OutputItemDone { item, .. } if !is_cut_off(&item) => {
-            function_call_of(&item).map(|call| FunctionStreamEvent::FunctionCallCompleted { call })
+            finished_call_of(&item)
+                .map_err(OpenAIError::parsing)?
+                .map(|call| FunctionStreamEvent::FunctionCallCompleted { call })
         }
         ResponseStreamEvent::ResponseCompleted { response, .. }
         | ResponseStreamEvent::ResponseIncomplete { response, .. } => {

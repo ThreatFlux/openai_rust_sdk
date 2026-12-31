@@ -170,7 +170,8 @@ fn collect_legacy_text(response: &ResponseObject) -> Option<String> {
     }
 }
 
-/// The call that an output item asks for, if it is one and has an ID and a name.
+/// The call that an output item asks for, if it is one and has an ID and a name. Its arguments
+/// can still be missing, as in an item that has only begun.
 pub fn function_call_of(item: &ResponseItem) -> Option<FunctionCall> {
     let call = extract_call_from_item(item)?;
     let arguments = call.arguments_text.unwrap_or_default();
@@ -182,19 +183,26 @@ pub fn is_cut_off(item: &ResponseItem) -> bool {
     item.status.as_deref().unwrap_or("completed") != "completed"
 }
 
+/// The call of a finished output item, if it is one. The error says why it can't be answered.
+pub fn finished_call_of(item: &ResponseItem) -> Result<Option<FunctionCall>, &'static str> {
+    if !is_call_item(item) {
+        return Ok(None);
+    }
+    if is_cut_off(item) {
+        return Err("a tool call of the response isn't complete");
+    }
+    extract_call_from_item(item)
+        .filter(|call| call.arguments_text.is_some())
+        .and_then(|_| function_call_of(item))
+        .ok_or("a tool call of the response has no ID, name or arguments")
+        .map(Some)
+}
+
 /// The calls of a complete response. The error says why one can't be answered.
 pub fn read_calls(response: &ResponseObject) -> Result<Vec<FunctionCall>, &'static str> {
-    let items = response.output.iter().filter(|item| is_call_item(item));
+    let items = response.output.iter();
     items
-        .map(|item| {
-            if is_cut_off(item) {
-                return Err("a tool call of the response isn't complete");
-            }
-            extract_call_from_item(item)
-                .filter(|call| call.arguments_text.is_some())
-                .and_then(|_| function_call_of(item))
-                .ok_or("a tool call of the response has no ID, name or arguments")
-        })
+        .filter_map(|item| finished_call_of(item).transpose())
         .collect()
 }
 

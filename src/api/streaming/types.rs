@@ -89,8 +89,9 @@ pub(crate) struct FunctionCallBuilder {
     pub call_id: Option<String>,
     /// Name of the function being called
     pub name: Option<String>,
-    /// JSON arguments of a function, or the raw input of a custom tool
-    pub arguments: String,
+    /// JSON arguments of a function, or the raw input of a custom tool. `None` until a piece
+    /// has them, even if they're empty.
+    pub arguments: Option<String>,
     /// Whether the start of the call was reported
     pub started: bool,
 }
@@ -101,17 +102,16 @@ impl FunctionCallBuilder {
         Self {
             call_id: None,
             name: None,
-            arguments: String::new(),
+            arguments: None,
             started: false,
         }
     }
 
-    /// Build the final function call if complete
-    pub fn build(self) -> Option<FunctionCall> {
-        match (self.call_id, self.name) {
-            (Some(call_id), Some(name)) => Some(FunctionCall::new(call_id, name, self.arguments)),
-            _ => None,
-        }
+    /// Build the call if it has everything. If the answer was cut off, the arguments can be
+    /// missing.
+    pub fn build(self, is_cut_off: bool) -> Option<FunctionCall> {
+        let arguments = self.arguments.or_else(|| is_cut_off.then(String::new))?;
+        Some(FunctionCall::new(self.call_id?, self.name?, arguments))
     }
 }
 
