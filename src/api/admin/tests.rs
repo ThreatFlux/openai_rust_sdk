@@ -276,3 +276,15 @@ fn test_paginated_list_types() {
         serde_json::from_str(r#"{"object": "list", "data": [], "has_more": false}"#).unwrap();
     assert_eq!(proj_list.data.len(), 0);
 }
+
+#[test]
+fn a_path_gets_one_version_prefix() {
+    for path in [
+        "organization/users",
+        "/organization/users",
+        "v1/organization/users",
+        "/v1/organization/users",
+    ] {
+        assert_eq!(admin_path(path), "/v1/organization/users", "{path}");
+    }
+}

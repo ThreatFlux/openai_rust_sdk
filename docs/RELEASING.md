@@ -11,7 +11,7 @@ publishing on or off.
 GitHub Container Registry (GHCR) is the primary registry and is always published:
 
 - Image: `ghcr.io/threatflux/openai_rust_sdk`, for `linux/amd64` and `linux/arm64`.
-- Tags: the short commit SHA, `main` and `latest` on `main`, and `X.Y.Z`, `X.Y` and `X` for
+- Tags: the short and the full commit SHA, `main` and `latest` on `main`, and `X.Y.Z`, `X.Y` and `X` for
   `vX.Y.Z` tags. `X.Y` and `X` move only for the newest release of their line, and a pre-release
   gets only its exact version. The build pushes only the commit SHA tags. The others are added
   after the image has passed every check below and is signed, so a version tag never points to an

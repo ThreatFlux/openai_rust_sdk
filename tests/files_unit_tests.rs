@@ -185,6 +185,8 @@ fn test_file_upload_request_validation_invalid() {
         wrong_batch.validate().unwrap_err(),
         "Batch files must be in JSONL format"
     );
+    let upper = FileUploadRequest::new(b"{}".to_vec(), "IN.JSONL".to_string(), FilePurpose::Batch);
+    assert!(upper.validate().is_ok());
 
     // Wrong extension for vision
     let wrong_vision = FileUploadRequest::new(

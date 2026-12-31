@@ -159,7 +159,9 @@ async fn test_token_estimation() {
 
     // Test message token estimation
     let text_msg = Message::user("Hello world");
-    assert!(text_msg.estimate_tokens() > 0);
+    assert_eq!(text_msg.estimate_tokens(), 3);
+    // Characters count, however many bytes they take.
+    assert_eq!(Message::user("éééé éééé éé").estimate_tokens(), 3);
 
     let image_msg = Message::user_with_image("Analyze", "https://example.com/test.jpg");
     assert!(image_msg.estimate_tokens() > text_msg.estimate_tokens());

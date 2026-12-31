@@ -345,6 +345,27 @@ async fn compaction_and_counting_send_the_conversation_settings() {
             "tools": [{"type": "web_search_preview"}], "reasoning": {"effort": "high"},
             "prompt_cache_options": {"ttl": "30m"}})
     );
+    // Nor does it take the longer retention.
+    request.prompt_cache_options =
+        Some(PromptCacheOptions::default().with_ttl(PromptCacheTtl::TwelveHours));
+    let compaction = CompactResponseRequest::try_from(&request).unwrap();
+    let payload = compaction.to_payload().unwrap();
+    assert_eq!(payload["prompt_cache_options"], json!({}));
+}
+
+#[tokio::test]
+async fn a_compaction_is_finished() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(POST).path("/v1/responses/compact");
+            then.status(200).json_body(json!({
+                "id": "resp_1", "object": "response.compaction", "created_at": 1, "output": []}));
+        })
+        .await;
+    let request = CreateResponseRequest::new_text("gpt-6.2-sol", "Hello");
+    let reply = stable(&server).compact_response(&request).await.unwrap();
+    assert_eq!(reply.status, ResponseStatus::Completed);
 }
 
 /// Every hosted tool, audio, annotation, shell and compaction event of the spec

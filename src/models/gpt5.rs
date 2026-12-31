@@ -114,7 +114,8 @@ pub enum ReasoningEffort {
     Minimal,
     /// Favors speed and fewer tokens (default for o3-like behavior)
     Low,
-    /// Balanced reasoning (default)
+    /// Balanced reasoning. This is the default of the type. A request without an effort gets the
+    /// default of the model, which can be another one.
     #[default]
     Medium,
     /// More thorough reasoning for complex tasks
@@ -304,7 +305,7 @@ impl ReasoningConfig {
         Self::new(ReasoningEffort::Low)
     }
 
-    /// Create medium reasoning config (default)
+    /// Create medium reasoning config
     #[must_use]
     pub fn medium() -> Self {
         Self::new(ReasoningEffort::Medium)
@@ -429,7 +430,9 @@ impl GPT5ModelSelector {
     /// Get the replacement that OpenAI recommends for an older model.
     ///
     /// Dated snapshots such as `gpt-4.1-2025-04-14` map like their base model.
-    /// A model that is not on OpenAI's deprecation list maps to GPT-6.2 Sol.
+    /// A fine-tuned model maps like the model it is based on, and one that is not on OpenAI's
+    /// deprecation list to GPT-6.2 Sol. This is for text models. For audio and image models, the
+    /// notes of their deprecated constants name the replacement.
     #[must_use]
     pub fn migration_from(old_model: &str) -> &'static str {
         // Longer prefixes come first, so `gpt-4.1-nano` never matches `gpt-4.1`.
@@ -452,6 +455,7 @@ impl GPT5ModelSelector {
             ("o3-mini", models::GPT_5_6_SOL),
             ("o1", models::GPT_5_6_SOL),
         ];
+        let old_model = base_model(old_model);
         REPLACEMENTS
             .iter()
             .find(|(prefix, _)| old_model.starts_with(prefix))
@@ -557,6 +561,7 @@ mod tests {
             ("o3-mini", "gpt-5.6-sol"),
             ("o4-mini", "gpt-5.6-terra"),
             ("something-else", "gpt-6.2-sol"),
+            ("ft:gpt-4.1-nano:org::id", "gpt-5.6-luna"),
         ] {
             assert_eq!(GPT5ModelSelector::migration_from(old), new, "{old}");
         }

@@ -42,10 +42,11 @@ pub struct RealtimeAudioConfig {
     /// Audio channels (default: 1 for mono)
     pub channels: u16,
 
-    /// Audio buffer size in milliseconds (default: 20ms)
+    /// Buffer size of your own audio processing (default: 20 ms). The session doesn't use it.
     pub buffer_size_ms: u32,
 
-    /// Voice activity detection configuration
+    /// Settings for a [`VoiceActivityDetector`](super::vad::VoiceActivityDetector) of your own.
+    /// The session doesn't use them. The server's detection is a session setting.
     pub vad_config: VoiceActivityDetectionConfig,
 
     /// How long connecting may take (default: 30 seconds)
@@ -54,13 +55,14 @@ pub struct RealtimeAudioConfig {
     /// Reconnection attempts. The SDK doesn't reconnect by itself, so this is for your own use.
     pub max_reconnect_attempts: u32,
 
-    /// Enable automatic echo cancellation
+    /// Echo cancellation in your own audio processing. The session sends audio as it is.
     pub enable_aec: bool,
 
-    /// Enable noise suppression
+    /// Noise suppression in an [`AudioProcessor`](super::audio_processor::AudioProcessor) of your
+    /// own. The session doesn't apply it.
     pub enable_noise_suppression: bool,
 
-    /// Enable automatic gain control
+    /// Automatic gain control in an `AudioProcessor` of your own. The session doesn't apply it.
     pub enable_agc: bool,
 }
 

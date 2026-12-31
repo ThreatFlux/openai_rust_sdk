@@ -1,11 +1,14 @@
 //! # Administration API
 //!
 //! Client for the OpenAI Administration APIs. It needs an admin API key, except
-//! for a project's own webhook endpoints, safety cases and safety alerts, which
-//! take a project API key.
+//! for [`AdminApi::project_webhook_endpoints`], [`AdminApi::retrieve_safety_case`]
+//! and [`AdminApi::retrieve_safety_alert`], which take a project API key. Use a
+//! separate client for them. [`AdminApi::webhook_endpoints`] is for the endpoints of
+//! the organization, and takes the admin key.
 //!
-//! Users, invites, projects, usage and costs are methods of [`AdminApi`]. Every
-//! other resource has a handle, for the organization or for one project:
+//! Users, invites, projects, audit logs, usage and costs are methods of
+//! [`AdminApi`], and so are a few single calls. The other resources have a handle,
+//! for the organization or for one project:
 //!
 //! ```rust,no_run
 //! use openai_rust_sdk::api::admin::AdminApi;
@@ -13,22 +16,24 @@
 //! use openai_rust_sdk::models::admin::{CreateWebhookEndpointRequest, MonthlySpend, UpdateSpendLimitRequest};
 //!
 //! # async fn run() -> openai_rust_sdk::Result<()> {
+//! // Calls for the organization, or for one of its projects, take an admin key.
 //! let admin = AdminApi::new("your-admin-key")?;
+//! let limit = UpdateSpendLimitRequest::new(MonthlySpend::usd_cents(50_000));
+//! admin.project("proj_123").spend_limit().update(&limit).await?;
 //!
-//! let endpoint = admin
-//!     .webhook_endpoints()
+//! // A project's own webhook endpoints take the API key of that project.
+//! let project = AdminApi::new("your-project-key")?;
+//! let endpoint = project
+//!     .project_webhook_endpoints()
 //!     .create(&CreateWebhookEndpointRequest::new(
-//!         "Alerts",
+//!         "Finished responses",
 //!         "https://example.com/webhooks",
-//!         vec!["health.alert.triggered".to_string()],
+//!         vec!["response.completed".to_string()],
 //!     ))
 //!     .await?;
 //! // Shown only once, and left out of `Debug` output
 //! let secret = endpoint.signing_secret.as_ref().map(|secret| secret.expose());
 //! assert!(secret.is_some());
-//!
-//! let limit = UpdateSpendLimitRequest::new(MonthlySpend::usd_cents(50_000));
-//! admin.project("proj_123").spend_limit().update(&limit).await?;
 //! # Ok(())
 //! # }
 //! ```
@@ -268,7 +273,7 @@ impl AdminApi {
     }
 
     list_calls! {
-        /// List pending invitations to the organization
+        /// List invitations to the organization, whatever their `status`
         list_invites() -> InviteList = "organization/invites";
         /// List organization members. The filter `emails` finds users by address.
         list_users() -> UserList = "organization/users";
@@ -456,7 +461,8 @@ impl AdminApi {
         self.query_usage("costs", start_time, params).await
     }
 
-    /// Query costs. Parameters are as for [`Self::get_usage`].
+    /// Query costs. Parameters are passed as for [`Self::get_usage`], but costs come only in buckets
+    /// of `1d`, and in other groups, such as `line_item`.
     pub async fn list_costs(
         &self,
         start_time: u64,
@@ -490,11 +496,8 @@ fn pairs(params: Option<&[(&str, &str)]>) -> Vec<(String, String)> {
 
 /// Add the version prefix to a path if it has none
 fn admin_path(path: &str) -> String {
-    if path.starts_with("/v1/") {
-        path.to_string()
-    } else {
-        format!("/v1/{}", path.trim_start_matches('/'))
-    }
+    let path = path.trim_start_matches('/');
+    format!("/v1/{}", path.strip_prefix("v1/").unwrap_or(path))
 }
 
 impl<'a> ProjectAdmin<'a> {

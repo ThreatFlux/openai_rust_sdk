@@ -8,7 +8,9 @@ use crate::models::functions::FunctionCall;
 use crate::models::models::classification::base_model;
 use crate::models::responses::response_types::ended_early;
 
-/// Convert a legacy `ResponseRequest` (chat completions style) into a modern request
+/// Convert a legacy `ResponseRequest` (chat completions style) into a modern request.
+///
+/// For GPT-5 models the result has `stream: false`, also when the request asks to stream.
 pub fn from_legacy_request(
     request: &crate::models::responses::ResponseRequest,
 ) -> CreateResponseRequest {

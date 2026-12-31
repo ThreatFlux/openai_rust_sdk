@@ -182,7 +182,7 @@ impl AssistantRequest {
     /// Validate name length
     fn validate_name(&self) -> Result<(), String> {
         if let Some(name) = &self.name
-            && name.len() > 256
+            && name.chars().count() > 256
         {
             return Err("Assistant name cannot exceed 256 characters".to_string());
         }
@@ -192,7 +192,7 @@ impl AssistantRequest {
     /// Validate description length
     fn validate_description(&self) -> Result<(), String> {
         if let Some(description) = &self.description
-            && description.len() > 512
+            && description.chars().count() > 512
         {
             return Err("Assistant description cannot exceed 512 characters".to_string());
         }
@@ -202,7 +202,7 @@ impl AssistantRequest {
     /// Validate instructions length
     fn validate_instructions(&self) -> Result<(), String> {
         if let Some(instructions) = &self.instructions
-            && instructions.len() > 32768
+            && instructions.chars().count() > 32768
         {
             return Err("Assistant instructions cannot exceed 32768 characters".to_string());
         }
@@ -250,10 +250,10 @@ impl AssistantRequest {
     /// Validate metadata key/value lengths
     fn validate_metadata_entries(&self) -> Result<(), String> {
         for (key, value) in &self.metadata {
-            if key.len() > 64 {
+            if key.chars().count() > 64 {
                 return Err("Metadata key cannot exceed 64 characters".to_string());
             }
-            if value.len() > 512 {
+            if value.chars().count() > 512 {
                 return Err("Metadata value cannot exceed 512 characters".to_string());
             }
         }
@@ -556,6 +556,19 @@ mod tests {
             .name("Valid Name")
             .build();
         assert!(request.is_ok());
+
+        // The limits count characters, not bytes.
+        let request = |extra: usize| {
+            AssistantRequest::builder()
+                .model("gpt-4")
+                .name("é".repeat(256 + extra))
+                .description("é".repeat(512))
+                .instructions("語".repeat(32768))
+                .metadata_pair("é".repeat(64), "é".repeat(512))
+                .build()
+        };
+        assert!(request(0).is_ok());
+        assert!(request(1).is_err());
     }
 
     #[test]

@@ -213,10 +213,10 @@ impl Example {
         // Input
         write!(&mut xml, "<user_query").unwrap();
         if let Some(id) = &self.id {
-            write!(&mut xml, " id=\"{id}\"").unwrap();
+            write_attribute(&mut xml, "id", id);
         }
         for (key, value) in &self.attributes {
-            write!(&mut xml, " {key}=\"{value}\"").unwrap();
+            write_attribute(&mut xml, key, value);
         }
         writeln!(&mut xml, ">").unwrap();
         writeln!(&mut xml, "{}", self.input).unwrap();
@@ -225,7 +225,7 @@ impl Example {
         // Output
         write!(&mut xml, "\n<assistant_response").unwrap();
         if let Some(id) = &self.id {
-            write!(&mut xml, " id=\"{id}\"").unwrap();
+            write_attribute(&mut xml, "id", id);
         }
         writeln!(&mut xml, ">").unwrap();
         writeln!(&mut xml, "{}", self.output).unwrap();
@@ -233,6 +233,15 @@ impl Example {
 
         xml
     }
+}
+
+/// Write an attribute of an XML tag, with its value escaped
+fn write_attribute(xml: &mut String, key: &str, value: &str) {
+    let value = value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;");
+    write!(xml, " {key}=\"{value}\"").unwrap();
 }
 
 /// Builder for XML-structured content
@@ -274,7 +283,7 @@ impl XmlContentBuilder {
 
         write!(&mut xml, "<{}", self.tag).unwrap();
         for (key, value) in &self.attributes {
-            write!(&mut xml, " {key}=\"{value}\"").unwrap();
+            write_attribute(&mut xml, key, value);
         }
 
         if self.content.is_empty() {
@@ -525,6 +534,9 @@ mod tests {
         assert!(xml.contains("<document version=\"1.0\">"));
         assert!(xml.contains("Test content"));
         assert!(xml.contains("</document>"));
+
+        let quoted = XmlContentBuilder::new("a").with_attribute("q", "say \"<b> & c\"");
+        assert_eq!(quoted.build(), "<a q=\"say &quot;&lt;b> &amp; c&quot;\" />");
     }
 
     #[test]

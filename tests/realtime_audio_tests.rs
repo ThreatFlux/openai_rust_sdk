@@ -142,6 +142,35 @@ fn test_voice_activity_detector() {
 }
 
 #[test]
+fn speech_ends_after_enough_silent_audio() {
+    let config = VoiceActivityDetectionConfig::default();
+    let mut detector = VoiceActivityDetector::new(config, 24_000);
+    // 20 ms each
+    let buffer = |level: i16| AudioBuffer::new(vec![level; 480], 24_000, 1);
+    // Speech counts from the first buffer on, for as long as it lasts.
+    for _ in 0..500 {
+        let result = detector.process(&buffer(5000));
+        assert!(result.is_speech);
+        assert_eq!(result.confidence, 1.0);
+    }
+    // 200 ms of silence are a pause, and more ends the speech, however fast the audio comes in.
+    for _ in 0..10 {
+        let result = detector.process(&buffer(0));
+        assert!(result.is_speech);
+        assert_eq!(result.confidence, 0.0);
+    }
+    assert!(!detector.process(&buffer(0)).is_speech);
+    // Quiet noise isn't speech, nor is louder noise that hardly rises above the background.
+    assert!(!detector.process(&buffer(200)).is_speech);
+    for _ in 0..100 {
+        detector.process(&buffer(290));
+    }
+    assert!(!detector.process(&buffer(570)).is_speech);
+    let faint = detector.process(&buffer(600));
+    assert!(faint.is_speech && (0.5..0.6).contains(&faint.confidence));
+}
+
+#[test]
 fn test_audio_processor() {
     let mut processor = AudioProcessor::new(24000, 1, true, true, true);
     let mut audio = AudioBuffer::new(vec![50, 2000, -50, -2000, 100], 24000, 1);
@@ -328,7 +357,7 @@ fn test_audio_models_constants() {
 fn test_vad_config_defaults() {
     let config = VoiceActivityDetectionConfig::default();
 
-    assert_eq!(config.threshold, 0.5);
+    assert_eq!(config.threshold, 300.0);
     assert_eq!(config.prefix_padding_ms, 300);
     assert_eq!(config.silence_duration_ms, 200);
 }

@@ -399,7 +399,7 @@ impl GPT5RequestBuilder {
         self
     }
 
-    /// Use medium reasoning (default)
+    /// Use medium reasoning. Without a choice, the model's own default applies.
     #[must_use]
     pub fn medium_reasoning(mut self) -> Self {
         self.reasoning_effort = Some(ReasoningEffort::Medium);

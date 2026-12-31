@@ -7,13 +7,16 @@ use crate::{De, Ser};
 /// Settings of the local [`VoiceActivityDetector`](crate::api::realtime_audio::VoiceActivityDetector)
 #[derive(Debug, Clone, Ser, De)]
 pub struct VoiceActivityDetectionConfig {
-    /// Threshold for voice activity detection
+    /// Energy above which audio can be speech, in the unit of
+    /// [`AudioBuffer::rms_energy`](super::AudioBuffer::rms_energy): 0 to 32,767 (default: 300).
+    /// This isn't the 0 to 1 scale of the server's voice activity detection.
     pub threshold: f32,
 
-    /// Prefix padding in milliseconds
+    /// Audio to keep from before the speech, in milliseconds (default: 300). The detector doesn't
+    /// use it; it is for your own buffering.
     pub prefix_padding_ms: u32,
 
-    /// Silence duration to detect end of speech
+    /// Length of the silence that ends speech, in milliseconds of audio (default: 200)
     pub silence_duration_ms: u32,
 }
 
@@ -51,7 +54,7 @@ impl RealtimeAudioModels {
 impl Default for VoiceActivityDetectionConfig {
     fn default() -> Self {
         Self {
-            threshold: 0.5,
+            threshold: 300.0,
             prefix_padding_ms: 300,
             silence_duration_ms: 200,
         }
@@ -65,7 +68,7 @@ mod tests {
     #[test]
     fn test_voice_activity_detection_config() {
         let config = VoiceActivityDetectionConfig::default();
-        assert_eq!(config.threshold, 0.5);
+        assert_eq!(config.threshold, 300.0);
         assert_eq!(config.prefix_padding_ms, 300);
         assert_eq!(config.silence_duration_ms, 200);
     }

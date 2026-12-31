@@ -6,7 +6,7 @@ use super::{
     ServiceTier,
 };
 use crate::error::{OpenAIError, Result};
-use crate::models::gpt5::PromptCacheOptions;
+use crate::models::gpt5::{PromptCacheOptions, PromptCacheTtl};
 use crate::models::shapes::{Unmodeled, setters};
 use crate::{De, Ser};
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,9 @@ impl TryFrom<&CreateResponseRequest> for CompactResponseRequest {
         // Compaction doesn't have the options that only concern the creation of a response.
         let prompt_cache_options = request.prompt_cache_options.as_ref();
         let prompt_cache_options = prompt_cache_options.map(|options| PromptCacheOptions {
+            ttl: options
+                .ttl
+                .filter(|ttl| *ttl != PromptCacheTtl::TwelveHours),
             prewarm: None,
             comparison_response_id: None,
             ..options.clone()

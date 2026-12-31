@@ -144,7 +144,8 @@ pub enum TranscriptionFormat {
     Srt,
     /// `WebVTT` subtitle format
     Vtt,
-    /// Verbose JSON with word-level timestamps
+    /// Verbose JSON with timestamps of the segments. Those of the words need the granularity
+    /// `word` as well.
     #[serde(rename = "verbose_json")]
     VerboseJson,
     /// JSON with speaker labels, from the diarization model

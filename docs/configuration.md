@@ -128,9 +128,11 @@ Normal JSON requests include bearer authorization and
 multipart content type. Legacy Assistants requests also add
 `OpenAI-Beta: assistants=v2`.
 
-OpenAI's Administration endpoints require an admin API key. `AdminApi` accepts
-an arbitrary non-empty bearer credential but does not verify that it is an
-admin key before sending a request.
+OpenAI's Administration endpoints require an admin API key, except
+`project_webhook_endpoints`, `retrieve_safety_case` and `retrieve_safety_alert`,
+which take a project API key and so need a client of their own. `AdminApi` accepts an
+arbitrary non-empty bearer credential but does not verify what kind of key it is
+before sending a request.
 
 The Administration client has a typed method for every documented operation:
 
@@ -166,8 +168,8 @@ A request that timed out may still have reached OpenAI, so a retry can repeat it
 effect or its cost. `ApiRequest::without_retries` switches retries off for one
 request. The SDK does so when it starts a Realtime call or a Live session over HTTP,
 when it places or transfers a phone call, when it creates a batch or an automation, and
-for the Agents API calls that start new work without an idempotency key. File uploads are always sent once, because their body
-can't be replayed.
+for the Agents API calls that start new work without an idempotency key. File uploads
+are always sent once, because their body can't be replayed.
 
 OpenAI's [rate-limit guidance](https://developers.openai.com/api/docs/guides/rate-limits)
 should drive the policy. `HttpClient::request` returns an `ApiResponse` with the
@@ -211,7 +213,9 @@ Public operations return `openai_rust_sdk::Result<T>`, whose error type is
 `OpenAIError`. Important variants include:
 
 - `Request` for a retained `reqwest::Error`.
-- `Json` and `ParseError` for serialization or response-decoding failures.
+- `Json` and `ParseError` for serialization or response-decoding failures. `ParseError` is
+  also for a reply that the SDK can't use, such as one without choices or text, or with
+  tool calls that can't be answered.
 - `Api { status_code, message }` when a standard OpenAI error envelope is
   decoded.
 - `ApiError { status, message }` when a code path preserves an HTTP status and

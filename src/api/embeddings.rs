@@ -210,7 +210,7 @@ impl EmbeddingUtils {
     }
 
     /// Calculate weighted mean of embeddings. It is empty if they have different lengths, or not
-    /// one weight each.
+    /// one weight each, and all zeros if the weights add up to 0.
     #[must_use]
     pub fn weighted_mean_embedding(embeddings: &[Vec<f32>], weights: &[f32]) -> Vec<f32> {
         let Some(dim) = Self::common_length(embeddings) else {

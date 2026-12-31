@@ -6,14 +6,20 @@ pub fn is_string_pattern(line: &str) -> bool {
     line.starts_with('$')
 }
 
+/// What a line such as `$a = { 4D 5A }` defines, from the first character after the `=`
+pub fn pattern_text(line: &str) -> &str {
+    line.split_once('=')
+        .map_or("", |(_, pattern)| pattern.trim_start())
+}
+
 /// Check if a line contains hex patterns
 pub fn has_hex_pattern(line: &str) -> bool {
-    line.contains('{') && line.contains('}')
+    pattern_text(line).starts_with('{')
 }
 
 /// Check if a line contains regex patterns
 pub fn has_regex_pattern(line: &str) -> bool {
-    line.contains('/') && line.matches('/').count() >= 2
+    pattern_text(line).starts_with('/')
 }
 
 /// Count string patterns in a rule section

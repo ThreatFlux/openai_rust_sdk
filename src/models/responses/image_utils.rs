@@ -15,7 +15,7 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
-    /// Detect image format from data URL or file extension
+    /// Detect image format from data URL
     #[must_use]
     pub fn from_data_url(data_url: &str) -> Option<Self> {
         if data_url.starts_with("data:image/jpeg") || data_url.starts_with("data:image/jpg") {
@@ -31,10 +31,12 @@ impl ImageFormat {
         }
     }
 
-    /// Detect image format from URL extension
+    /// Detect image format from the extension of the path in a URL. A query, such as the signature
+    /// of a temporary link, doesn't matter.
     #[must_use]
     pub fn from_url(url: &str) -> Option<Self> {
-        let url_lower = url.to_lowercase();
+        let path = url.split(['?', '#']).next().unwrap_or_default();
+        let url_lower = path.to_lowercase();
         if url_lower.ends_with(".jpg") || url_lower.ends_with(".jpeg") {
             Some(ImageFormat::Jpeg)
         } else if url_lower.ends_with(".png") {
@@ -104,6 +106,25 @@ impl ImageUtils {
             ImageDetail::Low => 85,   // Low detail uses 85 tokens
             ImageDetail::High => 170, // High detail can use up to 170 tokens per 512x512 tile
             ImageDetail::Auto => 85,  // Default to low estimate
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_format_comes_from_the_path_of_a_url() {
+        for (url, expected) in [
+            (
+                "https://example.com/a.PNG?sig=1.gif",
+                Some(ImageFormat::Png),
+            ),
+            ("https://example.com/a.webp#top", Some(ImageFormat::Webp)),
+            ("https://example.com/a?file=b.png", None),
+        ] {
+            assert_eq!(ImageFormat::from_url(url), expected, "{url}");
         }
     }
 }

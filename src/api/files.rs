@@ -36,7 +36,7 @@
 //! let file = api.upload_file(upload_request).await?;
 //! println!("Uploaded file: {}", file.id);
 //!
-//! // List all files
+//! // List files, up to 10,000 on a page
 //! let files = api.list_files(None).await?;
 //! println!("Found {} files", files.data.len());
 //!
@@ -159,14 +159,14 @@ impl FilesApi {
     /// # tokio_test::block_on(async {
     /// let api = FilesApi::new("your-api-key")?;
     ///
-    /// // List all files
+    /// // List files, up to 10,000 on a page
     /// let all_files = api.list_files(None).await?;
     ///
     /// // List only fine-tuning files
     /// let params = ListFilesParams::new().with_purpose(FilePurpose::FineTune);
     /// let fine_tune_files = api.list_files(Some(params)).await?;
     ///
-    /// println!("Found {} total files, {} fine-tune files",
+    /// println!("Found {} files, {} fine-tune files",
     ///          all_files.data.len(), fine_tune_files.data.len());
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
@@ -206,7 +206,7 @@ impl FilesApi {
     /// # tokio_test::block_on(async {
     /// let api = FilesApi::new("your-api-key")?;
     /// let content = api.retrieve_file_content("file-abc123").await?;
-    /// println!("File content length: {} characters", content.len());
+    /// println!("File content length: {} characters", content.chars().count());
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
     /// ```
@@ -463,7 +463,7 @@ impl FilesApi {
         Ok(deleted_ids)
     }
 
-    /// Validates that a file exists and is accessible
+    /// Checks whether a file exists
     ///
     /// # Arguments
     ///
@@ -471,7 +471,8 @@ impl FilesApi {
     ///
     /// # Returns
     ///
-    /// Returns `true` if the file exists and is accessible, `false` otherwise
+    /// Returns `true` if the file exists, and `false` if the API doesn't find it. Every other failure,
+    /// such as a key without access, is an error.
     ///
     /// # Example
     ///
@@ -481,9 +482,9 @@ impl FilesApi {
     /// # tokio_test::block_on(async {
     /// let api = FilesApi::new("your-api-key")?;
     /// if api.file_exists("file-abc123").await? {
-    ///     println!("File exists and is accessible");
+    ///     println!("File exists");
     /// } else {
-    ///     println!("File does not exist or is not accessible");
+    ///     println!("File does not exist");
     /// }
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });

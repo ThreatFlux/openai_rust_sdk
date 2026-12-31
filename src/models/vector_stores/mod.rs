@@ -7,7 +7,7 @@
 //!
 //! Vector stores are used to store file data in a format optimized for retrieval-augmented generation (RAG).
 //! They automatically process uploaded files, chunk the content, and create embeddings that can be
-//! searched efficiently. Vector stores integrate seamlessly with the Assistants API.
+//! searched efficiently. The `file_search` tool of the Responses API searches them too.
 //!
 //! ## Key Features
 //!
@@ -29,6 +29,7 @@
 //! - `batch_types` - Batch operations for multiple files
 //! - `request_types` - Request parameter builders for API operations
 //! - `response_types` - Response types and list operations
+//! - `search_types` - Search requests, their results and the content of files
 //!
 //! ## Examples
 //!

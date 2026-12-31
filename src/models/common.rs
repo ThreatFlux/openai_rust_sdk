@@ -41,7 +41,7 @@ pub trait AssistantConfigBuilder: Sized {
         self
     }
 
-    /// Add multiple tools
+    /// Set the tools, in place of earlier ones
     fn tools(mut self, tools: Vec<AssistantTool>) -> Self {
         *self.get_tools_mut() = Some(tools);
         self

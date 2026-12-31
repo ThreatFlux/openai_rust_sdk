@@ -163,14 +163,14 @@ impl OpenAIError {
         Self::InvalidRequest(message.into())
     }
 
-    /// Create a network error
+    /// Create a network error, as [`Unknown`](Self::Unknown)
     pub fn network(message: impl Into<String>) -> Self {
         Self::Unknown(message.into())
     }
 
-    /// Create a parsing error  
+    /// Create an error for a reply that can't be used, as [`ParseError`](Self::ParseError)
     pub fn parsing(message: impl Into<String>) -> Self {
-        Self::InvalidRequest(message.into())
+        Self::ParseError(message.into())
     }
 
     /// Create an API error with status code and message. Keys and secrets in the message are

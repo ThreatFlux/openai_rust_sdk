@@ -59,19 +59,17 @@ impl ListVectorStoresParams {
 
 /// Common query parameter building utilities
 pub mod utils {
-    /// Build a URL query string from parameters
+    /// Build a URL query string from parameters, which are escaped
     #[must_use]
     pub fn build_query_string(params: &[(String, String)]) -> String {
         if params.is_empty() {
             return String::new();
         }
 
-        let query_parts: Vec<String> = params
-            .iter()
-            .map(|(key, value)| format!("{key}={value}"))
-            .collect();
-
-        format!("?{}", query_parts.join("&"))
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(params)
+            .finish();
+        format!("?{query}")
     }
 
     /// Validate limit parameter (must be between 1 and 100)
@@ -169,6 +167,8 @@ mod tests {
         ];
         let query_string = utils::build_query_string(&params);
         assert_eq!(query_string, "?limit=25&order=desc");
+        let escaped = utils::build_query_string(&[("after".to_string(), "a&b=ä".to_string())]);
+        assert_eq!(escaped, "?after=a%26b%3D%C3%A4");
 
         let empty_params: Vec<(String, String)> = vec![];
         let empty_query = utils::build_query_string(&empty_params);

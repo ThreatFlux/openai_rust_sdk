@@ -7,9 +7,9 @@
 //!
 //! The Files API supports uploading files for use with:
 //! - **Fine-tuning**: Training data for custom models
-//! - **Assistants**: Documents for retrieval and knowledge
+//! - **File search**: Documents for vector stores
 //! - **Batch processing**: Input files for batch API
-//! - **Vision**: Images for analysis
+//! - **Vision**: Images for vision fine-tuning
 //! - **User data**: General purpose file storage
 //!
 //! ## File Purposes
@@ -17,11 +17,11 @@
 //! Each file must be uploaded with a specific purpose that determines how it can be used:
 //!
 //! - `fine-tune`: For fine-tuning datasets
-//! - `assistants`: For Assistants API retrieval
+//! - `assistants`: For documents in vector stores
 //! - `batch`: For Batch API input files
-//! - `user_data`: For general file storage
+//! - `user_data`: For general file storage, and images and files as model input
 //! - `evals`: For eval data sets
-//! - `vision`: For image analysis
+//! - `vision`: For images in vision fine-tuning
 //!
 //! ## Examples
 //!
@@ -153,7 +153,7 @@ impl FilePurpose {
 pub enum FileStatus {
     /// File has been uploaded successfully
     Uploaded,
-    /// File is being processed
+    /// File has been processed and is ready
     Processed,
     /// File processing failed
     Error,
@@ -341,11 +341,12 @@ impl FileUploadRequest {
         }
 
         // Validate file extension for certain purposes
+        let is_jsonl = self.filename.to_lowercase().ends_with(".jsonl");
         match self.purpose {
-            FilePurpose::FineTune if !self.filename.ends_with(".jsonl") => {
+            FilePurpose::FineTune if !is_jsonl => {
                 return Err("Fine-tuning files must be in JSONL format".to_string());
             }
-            FilePurpose::Batch if !self.filename.ends_with(".jsonl") => {
+            FilePurpose::Batch if !is_jsonl => {
                 return Err("Batch files must be in JSONL format".to_string());
             }
             FilePurpose::Vision => {

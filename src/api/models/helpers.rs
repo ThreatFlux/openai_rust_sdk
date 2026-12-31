@@ -26,28 +26,39 @@ impl ModelUtils {
     ///     ModelUtils::extract_base_model_name("gpt-5.4-mini-2026-03-17"),
     ///     "gpt-5.4-mini"
     /// );
+    /// assert_eq!(
+    ///     ModelUtils::extract_base_model_name("gpt-3.5-turbo-16k-0125"),
+    ///     "gpt-3.5-turbo"
+    /// );
+    /// // Only the end is a version.
+    /// let mine = "ft:gpt-4o-mini:acme:my-chatbot:9Z";
+    /// assert_eq!(ModelUtils::extract_base_model_name(mine), mine);
     /// ```
     #[must_use]
     pub fn extract_base_model_name(model_id: &str) -> String {
         // Remove common version suffixes
         let suffixes = [
-            "-0613",
-            "-0314",
+            "-0125",
             "-0301",
+            "-0314",
+            "-0613",
+            "-1106",
             "-16k",
             "-32k",
             "-instruct",
+            "-chat-latest",
             "-chat",
         ];
 
-        let mut base_name = without_snapshot_date(model_id).to_string();
-        for suffix in &suffixes {
-            if let Some(pos) = base_name.rfind(suffix) {
-                base_name = base_name[..pos].to_string();
-            }
+        let mut base_name = without_snapshot_date(model_id);
+        while let Some(shorter) = suffixes
+            .iter()
+            .find_map(|suffix| base_name.strip_suffix(suffix))
+        {
+            base_name = shorter;
         }
 
-        base_name
+        base_name.to_string()
     }
 
     /// Check if two models are from the same family
@@ -89,7 +100,7 @@ impl ModelUtils {
     ///
     /// This function sorts models in place, prioritizing:
     /// 1. Non-deprecated models first
-    /// 2. Higher tier models
+    /// 2. Higher tier models. Experimental ones, such as previews, count as the highest tier.
     /// 3. Newer models by creation date
     /// 4. Models with a larger known context window
     pub fn sort_by_preference(models: &mut [Model]) {

@@ -10,7 +10,7 @@
 //!
 //! - **Rule Compilation**: Validates YARA rule syntax and compilation
 //! - **Feature Detection**: Analyzes rule features like hex patterns, regex, metadata
-//! - **Performance Metrics**: Measures compilation time and resource usage
+//! - **Performance Metrics**: Reports compilation time, source size and the number of patterns
 //! - **Pattern Testing**: Tests patterns against sample data
 //! - **Error Reporting**: Detailed error messages and validation results
 //!
@@ -35,6 +35,7 @@
 //! # Ok::<(), anyhow::Error>(())
 //! ```
 
+use super::validator_helpers::pattern_text;
 use anyhow::{Context, Result};
 use serde::{Deserialize as De, Serialize as Ser};
 use std::collections::HashMap;
@@ -61,7 +62,7 @@ pub struct ValidationResult {
     pub rule_name: Option<String>,
     /// Compilation or validation errors
     pub errors: Vec<ValidationError>,
-    /// Non-fatal warnings about the rule
+    /// Always empty for now: the warnings of the compiler aren't collected
     pub warnings: Vec<String>,
     /// Detected features and characteristics of the rule
     pub features: RuleFeatures,
@@ -84,7 +85,7 @@ pub struct RuleFeatures {
     pub has_metadata: bool,
     /// Whether the rule imports external modules
     pub has_imports: bool,
-    /// Whether the rule uses external variables
+    /// Whether the rule uses `filesize`. External variables of your own aren't detected.
     pub uses_external_vars: bool,
     /// Whether the rule uses iterators (any of, all of)
     pub uses_iterators: bool,
@@ -305,7 +306,7 @@ impl YaraValidator {
     /// Performs static analysis of the rule source to detect:
     /// - String patterns and types
     /// - Metadata presence
-    /// - External variable usage
+    /// - Use of `filesize`
     /// - Iterator usage
     /// - Complexity scoring
     ///
@@ -336,8 +337,13 @@ impl YaraValidator {
     #[allow(clippy::unused_self)]
     fn analyze_basic_features(&self, features: &mut RuleFeatures, source_lower: &str) {
         features.has_strings = source_lower.contains("strings:");
-        features.has_metadata = source_lower.contains("meta:");
-        features.has_imports = source_lower.contains("import ");
+        let has_line = |start: &str| {
+            source_lower
+                .lines()
+                .any(|line| line.trim_start().starts_with(start))
+        };
+        features.has_metadata = has_line("meta:");
+        features.has_imports = has_line("import ");
         features.uses_external_vars = source_lower.contains("filesize");
         features.uses_iterators = self.has_iterator_usage(source_lower);
     }
@@ -357,53 +363,25 @@ impl YaraValidator {
         for line in rule_source.lines() {
             let line = line.trim();
 
-            if self.is_section_start(line, "strings:") {
+            if line.starts_with("strings:") {
                 in_strings_section = true;
                 continue;
             }
 
-            if self.is_section_start(line, "condition:") {
+            if line.starts_with("condition:") {
                 in_strings_section = false;
                 continue;
             }
 
             if in_strings_section && line.starts_with('$') {
                 result.count += 1;
-                self.analyze_pattern_type(line, &mut result);
+                let pattern = pattern_text(line);
+                result.has_hex |= pattern.starts_with('{');
+                result.has_regex |= pattern.starts_with('/');
             }
         }
 
         result
-    }
-
-    /// Checks if line starts a new section
-    #[allow(clippy::unused_self)]
-    fn is_section_start(&self, line: &str, section: &str) -> bool {
-        line.starts_with(section)
-    }
-
-    /// Analyzes the type of pattern in a string definition line
-    #[allow(clippy::unused_self)]
-    fn analyze_pattern_type(&self, line: &str, result: &mut StringAnalysisResult) {
-        if self.is_hex_pattern(line) {
-            result.has_hex = true;
-        }
-
-        if self.is_regex_pattern(line) {
-            result.has_regex = true;
-        }
-    }
-
-    /// Checks if line contains hex pattern
-    #[allow(clippy::unused_self)]
-    fn is_hex_pattern(&self, line: &str) -> bool {
-        line.contains('{') && line.contains('}')
-    }
-
-    /// Checks if line contains regex pattern
-    #[allow(clippy::unused_self)]
-    fn is_regex_pattern(&self, line: &str) -> bool {
-        line.contains('/') && line.matches('/').count() >= 2
     }
 
     /// Tests compiled patterns against sample data
@@ -764,5 +742,21 @@ mod tests {
         let deserialized: ValidationResult = serde_json::from_str(&json).unwrap();
         assert_eq!(result.is_valid, deserialized.is_valid);
         assert_eq!(result.rule_name, deserialized.rule_name);
+    }
+
+    #[test]
+    fn pattern_types_come_from_the_definition() {
+        let features = |pattern: &str| {
+            let rule = format!("rule a {{\n strings:\n  $a = {pattern}\n condition:\n  $a\n}}");
+            let features = YaraValidator::new().analyze_features(&rule);
+            (features.has_hex_patterns, features.has_regex_patterns)
+        };
+        assert_eq!(features(r#""http://example.com/{id}/""#), (false, false));
+        assert_eq!(features("/a{2}/"), (false, true));
+        assert_eq!(features("{ 4D [2-4] 5A } // a / b /"), (true, false));
+
+        let text = "rule a {\n strings:\n  $a = \"import os; meta: x\"\n condition:\n  $a\n}";
+        let features = YaraValidator::new().analyze_features(text);
+        assert!(!features.has_imports && !features.has_metadata);
     }
 }

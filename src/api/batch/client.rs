@@ -64,7 +64,7 @@ impl BatchApi {
         ops.cancel_batch(batch_id).await
     }
 
-    /// Lists all batches for the current user
+    /// Lists one page of batches, 20 by default. `last_id` is the `after` of the next page.
     pub async fn list_batches(&self, limit: Option<u32>, after: Option<&str>) -> Result<BatchList> {
         let ops = BatchOperations::new(&self.http_client);
         ops.list_batches(limit, after).await

@@ -10,8 +10,8 @@ use crate::api::common::{
 use crate::error::Result;
 use crate::models::responses_v2::{
     CompactResponseRequest, CompactedResponse, CreateResponseRequest, InputTokenCountResponse,
-    ResponseCreateOptions, ResponseInclude, ResponseItem, ResponseObject, ResponseStreamEnvelope,
-    ResponseStreamEvent, RetrieveResponseOptions,
+    ResponseCreateOptions, ResponseInclude, ResponseItem, ResponseObject, ResponseStatus,
+    ResponseStreamEnvelope, ResponseStreamEvent, RetrieveResponseOptions,
 };
 use crate::{De, Ser};
 pub use beta::BetaResponsesApi;
@@ -176,7 +176,12 @@ impl ResponsesApiV2 {
         request: &CreateResponseRequest,
     ) -> Result<ResponseObject> {
         let body = CompactResponseRequest::try_from(request)?.to_payload()?;
-        self.endpoints.post(&["compact"], &body).await
+        let mut reply: ResponseObject = self.endpoints.post(&["compact"], &body).await?;
+        if reply.object == "response.compaction" {
+            // It has no status, because it is always finished.
+            reply.status = ResponseStatus::Completed;
+        }
+        Ok(reply)
     }
 
     /// Compact context using the dedicated request and `response.compaction` model.

@@ -54,7 +54,7 @@ impl ContainersApi {
             .await
     }
 
-    /// List all containers
+    /// List one page of containers, 20 by default
     pub async fn list_containers(
         &self,
         params: Option<ListContainersParams>,

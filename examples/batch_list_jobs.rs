@@ -1,11 +1,11 @@
 #![allow(clippy::pedantic, clippy::nursery)]
-//! Example: List and analyze all recent batch jobs
+//! Example: List and analyze recent batch jobs
 //!
 //! This example demonstrates how to:
 //! - Connect to OpenAI's Batch API
-//! - List all batch jobs with pagination
+//! - List the first page of batch jobs, and see whether there are more
 //! - Display batch job details and statistics
-//! - Filter by status and analyze completion rates
+//! - Count the jobs by status and analyze completion rates
 
 use openai_rust_sdk::{
     api::{

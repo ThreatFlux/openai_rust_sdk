@@ -273,7 +273,7 @@ impl ResponseRequest {
         self
     }
 
-    /// Add enhanced tools (web search, file search, MCP, etc.)
+    /// Set the enhanced tools (web search, file search, MCP, etc.), in place of earlier ones
     #[must_use]
     pub fn with_enhanced_tools(mut self, tools: Vec<crate::models::tools::EnhancedTool>) -> Self {
         self.enhanced_tools = Some(tools);

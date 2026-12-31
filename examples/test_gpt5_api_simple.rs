@@ -214,7 +214,7 @@ fn print_summary() {
     println!("{}", "=".repeat(60));
 
     println!("\n📈 Summary:");
-    println!("   Every `GPT5Api` helper was called once, with GPT-6 models.");
+    println!("   Five `GPT5Api` helpers were called, with GPT-6 models.");
 }
 
 fn check_error(e: &openai_rust_sdk::error::OpenAIError) {

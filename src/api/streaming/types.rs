@@ -15,7 +15,7 @@ pub type FunctionStream = Pin<Box<dyn Stream<Item = Result<FunctionStreamEvent>>
 /// Stream event types for fine-grained control
 #[derive(Debug, Clone)]
 pub enum StreamEventType {
-    /// Response stream has started
+    /// Response stream has started. This crate's streams don't have it: the ID is in `Completed`.
     Started {
         /// Unique identifier for the response
         response_id: String,
@@ -36,7 +36,7 @@ pub enum StreamEventType {
         /// `Delta` and `Refusal` events before it.
         response: ResponseResult,
     },
-    /// Error occurred during streaming
+    /// Error occurred during streaming. This crate's streams end with an `Err` item instead.
     Error {
         /// Error message describing what went wrong
         message: String,

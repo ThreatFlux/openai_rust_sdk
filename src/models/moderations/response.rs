@@ -108,8 +108,8 @@ impl ModerationResult {
         self.categories.harassment || self.categories.harassment_threatening
     }
 
-    /// Get a list of violated categories as strings. It holds `other` for flagged content without
-    /// a category that this crate knows.
+    /// Get a list of violated categories as strings, also those that this crate doesn't know. It
+    /// holds only `other` for flagged content without any violated category.
     #[must_use]
     pub fn violated_categories(&self) -> Vec<String> {
         let violated: Vec<_> = self

@@ -415,6 +415,12 @@ fn settings_that_exclude_each_other_replace_each_other() {
     let saved = target().with_agent_id("agent_1");
     assert!(saved.agent.is_none() && saved.agent_id.is_some());
 
+    let policy = NetworkPolicy::new(NetworkAccess::Restricted)
+        .with_allowed_domains(vec!["a.com".into()])
+        .with_blocked_domains(vec!["b.com".into()]);
+    let sent = json!({"access": "restricted", "blocked_domains": ["b.com"]});
+    assert_eq!(serde_json::to_value(policy).unwrap(), sent);
+
     let template = HostedEnvironmentConfig::new()
         .with_environment_id("env_1")
         .with_environment_template_id("tpl_1")

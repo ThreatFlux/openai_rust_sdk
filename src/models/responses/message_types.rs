@@ -264,17 +264,16 @@ impl Message {
     #[must_use]
     pub fn estimate_tokens(&self) -> u32 {
         use crate::models::responses::ImageUtils;
+        // Rough estimate: 1 token per 4 characters
+        let tokens_in = |text: &str| (text.chars().count() as f32 / 4.0).ceil() as u32;
         match &self.content {
-            MessageContentInput::Text(text) => {
-                // Rough estimate: 1 token per 4 characters
-                (text.len() as f32 / 4.0).ceil() as u32
-            }
+            MessageContentInput::Text(text) => tokens_in(text),
             MessageContentInput::Array(contents) => {
                 let mut total = 0;
                 for content in contents {
                     match content {
                         MessageContent::Text { text } => {
-                            total += (text.len() as f32 / 4.0).ceil() as u32;
+                            total += tokens_in(text);
                         }
                         MessageContent::Image { image_url } => {
                             let detail = image_url.detail.as_ref().unwrap_or(&ImageDetail::Auto);

@@ -244,14 +244,14 @@ fn display_file_metadata(file: &File) {
 fn display_file_content_preview(content: &str) {
     println!(
         "      ✅ File content retrieved ({} characters)",
-        content.len()
+        content.chars().count()
     );
 
     // Show first few lines of content
     let lines: Vec<&str> = content.lines().take(3).collect();
     for (i, line) in lines.iter().enumerate() {
-        let display_line = if line.len() > 80 {
-            format!("{}...", &line[..77])
+        let display_line = if line.chars().count() > 80 {
+            format!("{}...", line.chars().take(77).collect::<String>())
         } else {
             line.to_string()
         };
@@ -309,7 +309,7 @@ async fn download_file_demo(
             if let Ok(content) = fs::read_to_string(&download_path).await {
                 println!(
                     "      ✅ Downloaded file contains {} characters",
-                    content.len()
+                    content.chars().count()
                 );
             }
         }

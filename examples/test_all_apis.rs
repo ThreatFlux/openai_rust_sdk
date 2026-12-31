@@ -1,7 +1,5 @@
 #![allow(clippy::pedantic, clippy::nursery)]
-//! Comprehensive test of all OpenAI APIs
-//!
-//! Tests every API that requires authentication
+//! Calls the Files, Moderations, Vector Stores and audio APIs with your key
 
 use openai_rust_sdk::error::Result;
 

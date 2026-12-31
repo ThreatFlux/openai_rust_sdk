@@ -60,13 +60,13 @@ pub struct WebRtcStats {
 /// Voice activity detection result
 #[derive(Debug, Clone)]
 pub struct VoiceActivityResult {
-    /// Whether voice activity is detected
+    /// Whether someone is speaking, also in a short pause
     pub is_speech: bool,
 
-    /// Confidence score (0.0 to 1.0)
+    /// How clearly the buffer itself holds speech: 0.0 without any, and 0.5 to 1.0 with it
     pub confidence: f32,
 
-    /// Audio energy level
+    /// Energy of the buffer, as in [`AudioBuffer::rms_energy`]
     pub energy: f32,
 
     /// Timestamp of the detection
@@ -123,7 +123,8 @@ impl WebRtcStats {
         self.connection_state == WebRtcConnectionState::Connected
     }
 
-    /// Get connection duration in seconds if connected
+    /// Seconds since the first connection. It goes on after the connection has ended, so check
+    /// [`is_connected`](Self::is_connected) too.
     #[must_use]
     pub fn connection_duration_seconds(&self) -> Option<i64> {
         self.connected_at

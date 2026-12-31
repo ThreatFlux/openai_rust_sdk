@@ -52,7 +52,7 @@ pub enum FunctionCallEvent {
         /// The function result
         output: crate::models::functions::FunctionCallOutput,
     },
-    /// A function call failed
+    /// A function call failed. The client doesn't record this: it only sends the results it gets.
     CallFailed {
         /// When the call failed
         timestamp: u64,

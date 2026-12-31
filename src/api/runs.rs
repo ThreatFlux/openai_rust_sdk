@@ -14,7 +14,6 @@
 //! - **Thread Integration**: Create threads and runs in a single request
 //! - **Status Monitoring**: Track run progress through various status states
 //! - **Error Handling**: Comprehensive error handling with detailed messages
-//! - **Streaming Support**: Real-time updates for run execution (when available)
 //! - **Usage Tracking**: Monitor token consumption for runs and steps
 //!
 //! ## Run Lifecycle

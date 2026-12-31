@@ -12,7 +12,7 @@ pub struct ModerationCategories {
     /// Content that expresses, incites, or promotes hate based on race, gender, ethnicity, religion, nationality, sexual orientation, disability status, or caste
     pub hate: bool,
 
-    /// Content that expresses, incites, or promotes harassing language towards any target
+    /// Hateful content that also includes violence or serious harm towards the targeted group
     #[serde(rename = "hate/threatening")]
     pub hate_threatening: bool,
 
@@ -42,7 +42,7 @@ pub struct ModerationCategories {
     #[serde(rename = "violence/graphic")]
     pub violence_graphic: bool,
 
-    /// Content intended to harass, threaten, or bully an individual
+    /// Content that expresses, incites, or promotes harassing language towards any target
     pub harassment: bool,
 
     /// Harassment content that also includes violence or serious harm towards any target

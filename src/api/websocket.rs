@@ -1,7 +1,7 @@
 //! # WebSocket Transport
 //!
 //! JSON messages over a WebSocket, for the APIs that hold a connection open:
-//! Realtime, Realtime translation and the WebSocket mode of Responses.
+//! Realtime, Realtime translation, Live and the WebSocket mode of Responses.
 //!
 //! [`WebSocketConnection`] carries plain JSON. [`EventConnection`] adds the event
 //! types of one API. Both split into a sender and a receiver, so one task can send

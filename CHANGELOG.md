@@ -136,9 +136,10 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - Builder methods no longer leave two settings in a request that the API doesn't take together:
   `previous_response_id` and `conversation`, the `server_url`, `connector_id` and `tunnel_id`
   of an MCP tool, `language` and `languages` of a Realtime transcription, the two ways to name
-  the agent of an automation, and `environment_id` and the other settings of a hosted
-  environment. The last one set counts. Another server for an MCP tool also clears
-  `authorization` and `headers`, so that it doesn't get the credentials of the previous one.
+  the agent of an automation, the two domain lists of a network policy, and `environment_id`
+  and the other settings of a hosted environment. The last one set counts. Another server for an
+  MCP tool also clears `authorization` and `headers`, so that it doesn't get the credentials of
+  the previous one.
 - Methods that ask for timestamps of a transcription set the `verbose_json` format that they need.
   Timestamps with another format are an error before the request is sent.
 - IDs are escaped in the paths of files, uploads, Batch, vector stores, containers,
@@ -219,7 +220,7 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
     compared or have another length.
   - `is_safe_with_threshold` is false without any score, and `is_safe` when a category is violated.
   - Empty images and speech are errors and aren't saved. `create_speech_stream` returns an error
-    for a reply without audio, and refuses the `sse` format.
+    for a reply that holds JSON instead, and refuses the `sse` format.
   - A function stream reports each call once. A second one with the same ID is an error.
   - Embeddings without numbers count as errors in batch reports.
   - Extracted YARA rules keep their imports, also with a comment in between, and the rules that
@@ -227,6 +228,27 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
     and backticks in a rule no longer cut it off.
 - `create_batch` and `create_automation` are never sent twice, whatever the retry policy is.
 - `upload_batch_file` checks the file, and `modify_vector_store` the settings, before sending.
+- `OpenAIError::parsing` creates a `ParseError` instead of an `InvalidRequest`. Replies that
+  can't be used, such as one without choices or with broken tool calls, have that error now.
+- `VoiceActivityDetector` detects speech from the first buffer on and for as long as it lasts, and
+  measures pauses in audio instead of the time between calls. Its default threshold is 300, in the
+  unit of `AudioBuffer::rms_energy`.
+- `compact_response` reports a compaction as completed, and leaves out the twelve-hour cache
+  retention, which compaction doesn't have.
+- `SchemaBuilder::reference` creates a reference instead of an empty schema.
+- `extract_base_model_name` removes versions only from the end of a name, and knows more of them.
+- `GPT5ModelSelector::migration_from` maps a fine-tuned model like the one it is based on.
+- `YaraValidator` tells hex and regular expression patterns by how they start, and imports and
+  metadata by their line.
+- Smaller fixes: the image format of a URL with a query, upper case `.JSONL` files, admin paths
+  that start with `v1/`, escaping in `build_query_string` and in XML attributes, the rate of PCM
+  and WAV in `estimate_duration_from_size`, and vision support of GPT-4 Turbo.
+- `impl_vec_setters!`, `impl_map_setters!` and `impl_fluent_setters!` expand. They have no
+  `set_all_`, `set_` and `add_` methods. `impl_comprehensive_test_suite!`, which never expanded,
+  is gone.
+- Limits, estimates and prices per character count characters instead of bytes: in
+  `estimate_tts_cost`, `Message::estimate_tokens`, `impl_validation!`, and the checks of
+  assistants, threads and messages.
 - `mean_embedding` and `weighted_mean_embedding` don't panic for embeddings of different lengths.
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
@@ -241,7 +263,7 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   API doesn't have.
 - Container helpers for code execution, keep-alive and updates, which call
   endpoints that don't exist.
-- The admin methods that return plain JSON, in favor of typed ones, and the cost
+- Most admin methods that return plain JSON, in favor of typed ones, and the cost
   helpers for images and audio.
 - Constants and constructors for retired models. Each note names the shutdown
   date and the replacement.

@@ -138,14 +138,15 @@ impl VectorStoresApi {
     /// # tokio_test::block_on(async {
     /// let api = VectorStoresApi::new("your-api-key")?;
     ///
-    /// // List all vector stores
-    /// let all_stores = api.list_vector_stores(None).await?;
+    /// // The newest 20 stores
+    /// let stores = api.list_vector_stores(None).await?;
     ///
     /// // List with pagination
     /// let params = ListVectorStoresParams::new().with_limit(10);
     /// let limited_stores = api.list_vector_stores(Some(params)).await?;
     ///
-    /// println!("Found {} total stores", all_stores.data.len());
+    /// // `last_id` is the `after` of the next page.
+    /// println!("{} stores, more: {}", stores.data.len(), stores.has_more);
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
     /// ```
@@ -332,16 +333,16 @@ impl VectorStoresApi {
     /// # tokio_test::block_on(async {
     /// let api = VectorStoresApi::new("your-api-key")?;
     ///
-    /// // List all files
-    /// let all_files = api.list_vector_store_files("vs-abc123", None).await?;
+    /// // One page of files, 20 by default
+    /// let files = api.list_vector_store_files("vs-abc123", None).await?;
     ///
     /// // List only completed files
     /// let params = ListVectorStoreFilesParams::new()
     ///     .with_filter(VectorStoreFileStatus::Completed);
     /// let completed_files = api.list_vector_store_files("vs-abc123", Some(params)).await?;
     ///
-    /// println!("Found {} total files, {} completed",
-    ///          all_files.data.len(), completed_files.data.len());
+    /// println!("{} files, {} completed, on the first page",
+    ///          files.data.len(), completed_files.data.len());
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
     /// ```
@@ -608,16 +609,16 @@ impl VectorStoresApi {
     /// # tokio_test::block_on(async {
     /// let api = VectorStoresApi::new("your-api-key")?;
     ///
-    /// // List all files in the batch
-    /// let all_files = api.list_vector_store_files_in_batch("vs-abc123", "batch-def456", None).await?;
+    /// // One page of the files in the batch, 20 by default
+    /// let files = api.list_vector_store_files_in_batch("vs-abc123", "batch-def456", None).await?;
     ///
     /// // List only failed files in the batch
     /// let params = ListVectorStoreFilesParams::new()
     ///     .with_filter(VectorStoreFileStatus::Failed);
     /// let failed_files = api.list_vector_store_files_in_batch("vs-abc123", "batch-def456", Some(params)).await?;
     ///
-    /// println!("Batch has {} total files, {} failed",
-    ///          all_files.data.len(), failed_files.data.len());
+    /// println!("{} files, {} failed, on the first page",
+    ///          files.data.len(), failed_files.data.len());
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
     /// ```
@@ -936,7 +937,7 @@ impl VectorStoresApi {
         Ok(stats)
     }
 
-    /// Validates that a vector store exists and is accessible
+    /// Checks whether a vector store exists
     ///
     /// # Arguments
     ///
@@ -944,7 +945,8 @@ impl VectorStoresApi {
     ///
     /// # Returns
     ///
-    /// Returns `true` if the vector store exists and is accessible, `false` otherwise
+    /// Returns `true` if the vector store exists, and `false` if the API doesn't find it. Every other
+    /// failure, such as a key without access, is an error.
     ///
     /// # Example
     ///
@@ -954,9 +956,9 @@ impl VectorStoresApi {
     /// # tokio_test::block_on(async {
     /// let api = VectorStoresApi::new("your-api-key")?;
     /// if api.vector_store_exists("vs-abc123").await? {
-    ///     println!("Vector store exists and is accessible");
+    ///     println!("Vector store exists");
     /// } else {
-    ///     println!("Vector store does not exist or is not accessible");
+    ///     println!("Vector store does not exist");
     /// }
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });

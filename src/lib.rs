@@ -80,7 +80,8 @@
 //!
 //! ## Reliability
 //!
-//! Retries and timeouts are off by default. Turn them on with
+//! Retries and timeouts are off by default, except that
+//! [`FunctionsApi`](api::functions::FunctionsApi) has a timeout of two minutes. Turn them on with
 //! [`HttpClient::builder`](api::base::HttpClient::builder), and pass the client to any API with
 //! [`from_http_client`](api::common::ApiClientConstructors::from_http_client). More details are in the
 //! [configuration guide](https://github.com/ThreatFlux/openai_rust_sdk/blob/main/docs/configuration.md).

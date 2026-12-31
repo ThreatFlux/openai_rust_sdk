@@ -91,6 +91,8 @@ pub struct SchemaBuilder {
     default: Option<Value>,
     /// Schema definitions for references
     definitions: Option<IndexMap<String, Value>>,
+    /// Path of the definition that stands for this schema
+    reference: Option<String>,
 }
 
 impl Default for SchemaBuilder {
@@ -123,6 +125,7 @@ impl SchemaBuilder {
             title: None,
             default: None,
             definitions: None,
+            reference: None,
         }
     }
 
@@ -339,32 +342,13 @@ impl SchemaBuilder {
         self
     }
 
-    /// Create a reference to a schema definition
+    /// Create a reference to a schema that [`definition`](Self::definition) adds to the outermost
+    /// schema
     #[must_use]
     pub fn reference(name: &str) -> Self {
-        let mut schema = IndexMap::new();
-        schema.insert("$ref".to_string(), json!(format!("#/definitions/{}", name)));
-
         Self {
-            schema_type: None,
-            properties: None,
-            items: None,
-            required: None,
-            enum_values: None,
-            any_of: None,
-            pattern: None,
-            format: None,
-            minimum: None,
-            maximum: None,
-            min_length: None,
-            max_length: None,
-            min_items: None,
-            max_items: None,
-            additional_properties: None,
-            description: None,
-            title: None,
-            default: None,
-            definitions: None,
+            reference: Some(format!("#/definitions/{name}")),
+            ..Self::new()
         }
     }
 
@@ -388,6 +372,10 @@ impl SchemaBuilder {
     fn add_basic_properties(&self, schema: &mut IndexMap<String, Value>) {
         if let Some(ref schema_type) = self.schema_type {
             schema.insert("type".to_string(), json!(schema_type));
+        }
+
+        if let Some(ref reference) = self.reference {
+            schema.insert("$ref".to_string(), json!(reference));
         }
 
         if let Some(ref enum_values) = self.enum_values {
@@ -530,5 +518,18 @@ mod tests {
 
         let invalid_data = json!("yellow");
         assert!(schema.validate(&invalid_data).is_err());
+    }
+
+    #[test]
+    fn a_reference_points_to_a_definition() {
+        let schema = SchemaBuilder::object()
+            .property("owner", SchemaBuilder::reference("User"))
+            .definition("User", SchemaBuilder::string())
+            .build();
+        let expected = json!({"type": "object", "definitions": {"User": {"type": "string"}},
+            "properties": {"owner": {"$ref": "#/definitions/User"}}});
+        assert_eq!(schema.to_value(), expected);
+        assert!(schema.validate(&json!({"owner": "Ada"})).is_ok());
+        assert!(schema.validate(&json!({"owner": 1})).is_err());
     }
 }

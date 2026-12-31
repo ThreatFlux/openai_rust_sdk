@@ -374,7 +374,7 @@ impl ResponsesApi {
         let result = self.create_response(request).await?;
 
         if result.structured_data().is_some() && !result.has_valid_structured_data() {
-            return Err(OpenAIError::invalid_request(format!(
+            return Err(OpenAIError::parsing(format!(
                 "Schema validation failed: {}",
                 result.schema_validation_errors().join(", ")
             )));
@@ -382,18 +382,15 @@ impl ResponsesApi {
 
         if let Some(structured_data) = result.structured_data() {
             serde_json::from_value(structured_data.clone()).map_err(|e| {
-                OpenAIError::invalid_request(format!("Failed to parse structured response: {e}"))
+                OpenAIError::parsing(format!("Failed to parse structured response: {e}"))
             })
         } else if result.has_valid_structured_data() {
             // Try parsing from content if no structured data but validation passed
             let content = result.output_text();
-            serde_json::from_str(&content).map_err(|e| {
-                OpenAIError::invalid_request(format!("Failed to parse response content: {e}"))
-            })
+            serde_json::from_str(&content)
+                .map_err(|e| OpenAIError::parsing(format!("Failed to parse response content: {e}")))
         } else {
-            Err(OpenAIError::invalid_request(
-                "No valid structured data in response",
-            ))
+            Err(OpenAIError::parsing("No valid structured data in response"))
         }
     }
 
@@ -427,7 +424,7 @@ impl ResponsesApi {
                     .and_then(|c| c.message.refusal.clone());
                 let reason =
                     refusal.unwrap_or_else(|| result.schema_validation_errors().join(", "));
-                Err(OpenAIError::invalid_request(format!(
+                Err(OpenAIError::parsing(format!(
                     "The answer has no JSON object: {reason}"
                 )))
             }
@@ -457,13 +454,13 @@ impl ResponsesApi {
             if let Some(structured_data) = result.structured_data() {
                 Ok(structured_data.clone())
             } else {
-                Err(OpenAIError::invalid_request(
+                Err(OpenAIError::parsing(
                     "No structured data in validated response",
                 ))
             }
         } else {
             let errors = result.schema_validation_errors();
-            Err(OpenAIError::invalid_request(format!(
+            Err(OpenAIError::parsing(format!(
                 "Schema validation failed: {}",
                 errors.join(", ")
             )))

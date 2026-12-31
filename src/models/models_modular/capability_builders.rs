@@ -102,7 +102,10 @@ impl ModelCapabilities {
         Self {
             max_tokens: Some(128_000),
             training_cutoff: Some("2023-04".to_string()),
-            supports_vision: model_id.contains("vision"),
+            // The previews before April 2024 took text only, except for the vision one.
+            supports_vision: model_id.contains("vision")
+                || model_id == "gpt-4-turbo"
+                || model_id.contains("gpt-4-turbo-2024"),
             ..Self::current_capabilities("", family, tier)
         }
     }

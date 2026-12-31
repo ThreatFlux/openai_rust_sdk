@@ -21,7 +21,10 @@ pub struct AudioProcessor {
 }
 
 impl AudioProcessor {
-    /// Create a new audio processor
+    /// Create a new audio processor.
+    ///
+    /// `enable_echo_cancellation` has no effect, because that needs the audio that is played.
+    /// Neither have the sample rate and the channels.
     #[must_use]
     pub fn new(
         sample_rate: u32,

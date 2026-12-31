@@ -47,7 +47,7 @@ fn is_json(content_type: &str) -> bool {
 
 /// The error for a reply without audio
 fn no_audio() -> OpenAIError {
-    OpenAIError::parsing("The reply has no audio")
+    OpenAIError::ParseError("The reply has no audio".to_string())
 }
 
 impl AudioApi {

@@ -491,7 +491,7 @@ fn print_summary() {
     println!("💡 Benefits when the prompt is cached:");
     println!("   • Lower latency for the cached prefix");
     println!("   • Lower price for cached input tokens");
-    println!("   • No additional fees or code changes required");
+    println!("   • No code changes required, though some models bill cache writes");
 }
 
 #[tokio::main]

@@ -155,12 +155,18 @@ impl NetworkPolicy {
             extra: Unmodeled::default(),
         }
     }
+
+    /// Forget both lists before one is set, because the API doesn't take them together
+    fn forget_domains(&mut self) {
+        self.allowed_domains = None;
+        self.blocked_domains = None;
+    }
 }
 
 setters! {
     NetworkPolicy {
-        with_allowed_domains(allowed_domains: Vec<String>);
-        with_blocked_domains(blocked_domains: Vec<String>);
+        with_allowed_domains(allowed_domains: Vec<String>) [after forget_domains];
+        with_blocked_domains(blocked_domains: Vec<String>) [after forget_domains];
     }
 }
 
