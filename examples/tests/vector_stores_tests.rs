@@ -61,7 +61,8 @@ async fn test_retrieve_vector_store(api: &VectorStoresApi, store_id: &str) {
     println!("   🔍 Retrieving vector store...");
     match api.retrieve_vector_store(store_id).await {
         Ok(retrieved) => {
-            println!("   ✅ Vector store retrieved: {:?}", retrieved.name);
+            let name = retrieved.name.as_deref().unwrap_or("(no name)");
+            println!("   ✅ Vector store retrieved: {name}");
         }
         Err(e) => println!("   ❌ Retrieve vector store failed: {e}"),
     }

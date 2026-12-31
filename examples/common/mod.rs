@@ -3,6 +3,7 @@
 //! This module provides shared utilities used across multiple example applications
 //! to reduce code duplication and improve maintainability.
 
+use openai_rust_sdk::Timestamp;
 use std::env;
 
 /// The key in the environment, unless it's blank
@@ -100,7 +101,37 @@ pub fn try_get_api_key() -> Result<String, String> {
 /// Returns the API key from the environment variable, or the default key if not set
 #[allow(dead_code)]
 pub fn get_api_key_or_default(default_key: &str) -> String {
-    env::var("OPENAI_API_KEY").unwrap_or_else(|_| default_key.to_string())
+    api_key().unwrap_or_else(|| default_key.to_string())
+}
+
+/// A size in bytes, which a reply may leave out
+#[allow(dead_code)]
+pub fn show_bytes(bytes: Option<u64>) -> String {
+    bytes.map_or_else(
+        || "not reported".to_string(),
+        |bytes| format!("{bytes} bytes"),
+    )
+}
+
+/// Any other value that a reply may leave out
+#[allow(dead_code)]
+pub fn show<T: ToString>(value: Option<T>) -> String {
+    value.map_or_else(|| "not reported".to_string(), |value| value.to_string())
+}
+
+/// A Unix time, which a reply may leave out
+#[allow(dead_code)]
+pub fn show_time(timestamp: Option<u64>) -> String {
+    let Some(timestamp) = timestamp else {
+        return "not reported".to_string();
+    };
+    i64::try_from(timestamp)
+        .ok()
+        .and_then(|seconds| Timestamp::from_second(seconds).ok())
+        .map_or_else(
+            || format!("Unix time {timestamp}"),
+            |time| time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
+        )
 }
 
 #[cfg(test)]
@@ -110,6 +141,18 @@ mod tests {
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn missing_values_are_not_shown_as_zero() {
+        assert_eq!(show_bytes(None), "not reported");
+        assert_eq!(show_bytes(Some(0)), "0 bytes");
+        assert_eq!(show(None::<u32>), "not reported");
+        assert_eq!(show(Some(0)), "0");
+        assert_eq!(show_time(None), "not reported");
+        assert_eq!(show_time(Some(0)), "1970-01-01 00:00:00 UTC");
+        assert_eq!(show_time(Some(1_798_700_000)), "2026-12-31 06:53:20 UTC");
+        assert_eq!(show_time(Some(u64::MAX)), format!("Unix time {}", u64::MAX));
+    }
 
     #[test]
     fn test_get_api_key_or_default() {

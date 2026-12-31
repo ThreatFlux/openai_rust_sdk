@@ -25,7 +25,7 @@ pub enum StreamEventType {
         /// The content fragment
         content: String,
     },
-    /// Response stream has completed successfully
+    /// The answer ended. It may have been cut off: see [`ResponseResult::is_incomplete`].
     Completed {
         /// The complete response result
         response: ResponseResult,
@@ -64,7 +64,7 @@ pub enum FunctionStreamEvent {
         /// The completed function call
         call: FunctionCall,
     },
-    /// Stream completed
+    /// The answer ended. It may have been cut off: see [`ResponseResult::is_incomplete`].
     Completed {
         /// The final response result
         response: ResponseResult,

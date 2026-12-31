@@ -62,6 +62,11 @@ fn run_function(call: &FunctionCall) -> FunctionCallOutput {
     FunctionCallOutput::new(&call.call_id, result.to_string())
 }
 
+/// The text of an answer, which has none while it waits for function results
+fn text(response: &openai_rust_sdk::api::functions::FunctionResponseResult) -> &str {
+    response.content.as_deref().unwrap_or("(no text)")
+}
+
 /// Example 1: Basic function calling with get_weather
 async fn basic_function_calling(client: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("1. Basic Function Calling - Weather Information");
@@ -86,7 +91,7 @@ async fn basic_function_calling(client: &OpenAIClient) -> Result<(), Box<dyn std
         )
         .await?;
 
-    println!("Response content: {:?}", response.content);
+    println!("Response content: {}", text(&response));
     println!("Function calls made: {}", response.function_calls.len());
 
     if response.is_incomplete() {
@@ -173,7 +178,7 @@ async fn execute_parallel_function_flow(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let response = client.create_function_response(request, config).await?;
 
-    println!("Response: {:?}", response.content);
+    println!("Response: {}", text(&response));
     println!("Function calls: {}", response.function_calls.len());
 
     if response.is_incomplete() {
@@ -193,7 +198,7 @@ async fn execute_parallel_function_flow(
         let final_response = client
             .submit_function_results(results, request, config)
             .await?;
-        println!("Final response: {:?}", final_response.content);
+        println!("Final response: {}", text(&final_response));
     }
 
     Ok(())
@@ -286,8 +291,12 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
                 let result = run_function(&call);
                 println!("   Result: {}", result.output);
             }
-            FunctionStreamEvent::Completed { .. } => {
-                println!("\n🏁 Stream completed");
+            FunctionStreamEvent::Completed { response } => {
+                if response.is_incomplete() {
+                    println!("\n⚠️ The answer was cut off, so its last call isn't run.");
+                } else {
+                    println!("\n🏁 Stream completed");
+                }
                 break;
             }
             FunctionStreamEvent::Error { message } => {

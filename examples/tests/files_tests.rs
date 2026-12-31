@@ -84,10 +84,11 @@ async fn test_file_retrieval(api: &FilesApi, file_id: &str) -> Result<()> {
     println!("   🔍 Retrieving file info...");
     match api.retrieve_file(file_id).await {
         Ok(retrieved) => {
-            println!(
-                "   ✅ File retrieved: {} bytes",
-                retrieved.bytes.unwrap_or_default()
+            let size = retrieved.bytes.map_or_else(
+                || "size not reported".to_string(),
+                |bytes| format!("{bytes} bytes"),
             );
+            println!("   ✅ File retrieved: {size}");
         }
         Err(e) => println!("   ❌ Retrieve file failed: {e}"),
     }

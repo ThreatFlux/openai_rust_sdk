@@ -74,6 +74,18 @@ impl ResponseResult {
             .unwrap_or_default()
     }
 
+    /// Whether the first choice was cut off by a token limit or a content filter.
+    ///
+    /// Its text and function calls may be partial then.
+    #[must_use]
+    pub fn is_incomplete(&self) -> bool {
+        let reason = self
+            .choices
+            .first()
+            .and_then(|choice| choice.finish_reason.as_deref());
+        matches!(reason, Some("length" | "content_filter" | "incomplete"))
+    }
+
     /// Get structured data from the first choice
     #[must_use]
     pub fn structured_data(&self) -> Option<&serde_json::Value> {

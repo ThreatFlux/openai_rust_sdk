@@ -26,6 +26,8 @@ use openai_rust_sdk::models::realtime_audio::{
 };
 use std::time::Duration;
 
+mod common;
+
 /// 100 ms of a tone at 24 kHz
 fn tone() -> AudioBuffer {
     let samples = (0..2400)
@@ -65,13 +67,18 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
     while let Some(event) = events.recv().await {
         match event? {
             RealtimeServerEvent::SessionCreated(event) => {
-                println!("Session {:?}", event.session.id);
+                println!("Session {}", common::show(event.session.id));
             }
             RealtimeServerEvent::ResponseOutputAudioTranscriptDone(event) => {
-                println!("Model: {}", event.transcript.unwrap_or_default());
+                println!("Model: {}", common::show(event.transcript));
             }
             RealtimeServerEvent::ResponseDone(event) => {
-                println!("Usage: {:?}", event.response.usage);
+                let tokens = event
+                    .response
+                    .usage
+                    .as_ref()
+                    .and_then(|usage| usage.total_tokens);
+                println!("Tokens: {}", common::show(tokens));
                 // Without audio, none stops playing either.
                 if let Some(failure) = event.response.failure() {
                     println!("The response is not complete: {failure}");
@@ -119,7 +126,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     api.connect_webrtc(&session).await?;
-    println!("Connected, call {:?}", session.call_id());
+    println!("Connected, call {}", common::show(session.call_id()));
     demo_conversation(&session).await?;
 
     let stats = session.get_stats();
@@ -128,6 +135,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         stats.audio_packets_sent, stats.audio_packets_received, stats.audio_packets_lost
     );
     api.close_session(&session.id).await?;
-    println!("Heard {:?} of audio", listener.await?);
+    println!("Heard {:.2} s of audio", listener.await?.as_secs_f64());
     Ok(())
 }

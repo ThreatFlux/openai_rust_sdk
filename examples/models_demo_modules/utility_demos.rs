@@ -97,10 +97,13 @@ pub async fn demo_advanced_model_filtering(
     for model in &advanced_models {
         let caps = model.capabilities();
         println!(
-            "  • {} ({:?}, {}k context, functions: {})",
+            "  • {} ({:?}, {} context, functions: {})",
             model.id,
             caps.tier,
-            caps.max_tokens.unwrap_or(0) / 1000,
+            caps.max_tokens.map_or_else(
+                || "unknown".to_string(),
+                |tokens| format!("{}k", tokens / 1000)
+            ),
             caps.supports_function_calling
         );
     }

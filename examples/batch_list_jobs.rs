@@ -7,7 +7,6 @@
 //! - Display batch job details and statistics
 //! - Filter by status and analyze completion rates
 
-use openai_rust_sdk::Timestamp;
 use openai_rust_sdk::{
     api::{
         batch::{BatchApi, BatchStatus},
@@ -110,27 +109,22 @@ fn display_optional_files(batch: &openai_rust_sdk::api::batch::Batch) {
 
 /// Display batch job timestamps and duration
 fn display_timestamps(batch: &openai_rust_sdk::api::batch::Batch) {
-    println!("   Created: {}", format_timestamp(batch.created_at));
+    println!("   Created: {}", common::show_time(Some(batch.created_at)));
 
     if let Some(in_progress_at) = batch.in_progress_at {
-        println!("   Started: {}", format_timestamp(in_progress_at));
+        println!("   Started: {}", common::show_time(Some(in_progress_at)));
     }
 
     if let Some(completed_at) = batch.completed_at {
-        println!("   Completed: {}", format_timestamp(completed_at));
+        println!("   Completed: {}", common::show_time(Some(completed_at)));
         display_duration(batch.in_progress_at, completed_at);
     }
 
     if let Some(failed_at) = batch.failed_at {
-        println!("   ❌ Failed: {}", format_timestamp(failed_at));
+        println!("   ❌ Failed: {}", common::show_time(Some(failed_at)));
     }
 
-    println!(
-        "   Expires: {}",
-        batch
-            .expires_at
-            .map_or_else(|| "never".to_string(), format_timestamp)
-    );
+    println!("   Expires: {}", common::show_time(batch.expires_at));
     println!("   Completion Window: {}", batch.completion_window);
 }
 
@@ -208,15 +202,6 @@ fn display_tips() {
     println!("   batch_api.get_batch_status(\"batch_id\").await");
     println!("\n💡 To retrieve results from a completed batch:");
     println!("   batch_api.get_batch_results(\"batch_id\").await");
-}
-
-/// Helper function to format Unix timestamps
-fn format_timestamp(timestamp: u64) -> String {
-    let datetime = i64::try_from(timestamp)
-        .ok()
-        .and_then(|seconds| Timestamp::from_second(seconds).ok())
-        .unwrap_or_else(Timestamp::now);
-    datetime.strftime("%Y-%m-%d %H:%M:%S UTC").to_string()
 }
 
 /// Statistics tracker for batch jobs

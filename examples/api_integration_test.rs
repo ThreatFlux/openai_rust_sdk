@@ -30,6 +30,9 @@ use std::env;
 use tokio_stream::StreamExt;
 
 #[cfg(feature = "yara")]
+mod common;
+
+#[cfg(feature = "yara")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api_key = get_api_key()?;
@@ -162,7 +165,7 @@ async fn upload_and_process_batch(batch_api: &BatchApi, temp_file: &std::path::P
         Ok(upload) => {
             print_success("File upload successful:");
             println!("   File ID: {}", upload.id);
-            println!("   File size: {} bytes", upload.bytes.unwrap_or_default());
+            println!("   File size: {}", common::show_bytes(upload.bytes));
             upload
         }
         Err(e) => {
@@ -183,7 +186,7 @@ async fn upload_and_process_batch(batch_api: &BatchApi, temp_file: &std::path::P
             println!("   Batch ID: {}", batch.id);
             println!("   Status: {}", batch.status);
             println!("   Total requests: {}", batch.request_counts.total);
-            println!("   Expires at: {}", batch.expires_at.unwrap_or_default());
+            println!("   Expires at: {}", common::show_time(batch.expires_at));
             batch
         }
         Err(e) => {

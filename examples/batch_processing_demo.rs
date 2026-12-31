@@ -25,6 +25,8 @@ use openai_rust_sdk::{
 use std::env;
 use tokio::time::{Duration, sleep};
 
+mod common;
+
 /// Initialize the batch processing environment and API
 fn initialize_batch_environment()
 -> Result<(String, BatchJobGenerator, tempfile::TempDir), Box<dyn std::error::Error>> {
@@ -60,10 +62,7 @@ async fn generate_and_upload_batch_file(
     let file_upload = batch_api.upload_batch_file(batch_file).await?;
     println!("✅ File uploaded successfully:");
     println!("   File ID: {}", file_upload.id);
-    println!(
-        "   File size: {} bytes",
-        file_upload.bytes.unwrap_or_default()
-    );
+    println!("   File size: {}", common::show_bytes(file_upload.bytes));
 
     Ok(file_upload)
 }
@@ -82,8 +81,7 @@ async fn create_batch_job(
     println!("   Status: {}", batch.status);
     println!("   Total requests: {}", batch.request_counts.total);
 
-    let expires_at = format!("Unix timestamp: {}", batch.expires_at.unwrap_or_default());
-    println!("   Expires at: {expires_at}");
+    println!("   Expires at: {}", common::show_time(batch.expires_at));
 
     Ok(batch)
 }

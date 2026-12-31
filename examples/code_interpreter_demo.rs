@@ -22,6 +22,8 @@ use openai_rust_sdk::{
 use std::{env, path::Path};
 use tokio::fs;
 
+mod common;
+
 async fn demo_auto_mode(client: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n🤖 Example 1: Auto Mode (Model manages containers)");
     println!("──────────────────────────────────────────────────");
@@ -67,7 +69,10 @@ async fn demo_explicit_mode(
     let container = containers_api.create_container(container_config).await?;
     println!("✅ Container created: {}", container.id);
     println!("   Status: {:?}", container.status);
-    println!("   Memory limit: {:?}", container.memory_limit);
+    println!(
+        "   Memory limit: {}",
+        common::show(container.memory_limit.as_ref())
+    );
 
     upload_sample_data(containers_api, &container.id).await?;
     analyze_with_container(client, &container.id).await?;
@@ -178,8 +183,15 @@ async fn demo_container_lifecycle(
     let container = containers_api.get_container(container_id).await?;
     println!("📊 Container status:");
     println!("   Status: {:?}", container.status);
-    println!("   Last activity: {:?}", container.last_active_at);
-    println!("   Expires after: {:?}", container.expires_after);
+    println!(
+        "   Last activity: {}",
+        common::show_time(container.last_active_at)
+    );
+    let minutes = container.expires_after.and_then(|after| after.minutes);
+    println!(
+        "   Expires after minutes without activity: {}",
+        common::show(minutes)
+    );
 
     Ok(())
 }

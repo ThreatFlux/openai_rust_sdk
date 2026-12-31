@@ -426,7 +426,12 @@ async fn function_events(
                 let calls = choice.message.function_calls.iter().flatten();
                 let calls: Vec<_> = calls.map(|call| call.arguments.as_str()).collect();
                 Ok(format!(
-                    "end {} text={:?} calls={}",
+                    "{} {} text={:?} calls={}",
+                    if response.is_incomplete() {
+                        "cut"
+                    } else {
+                        "end"
+                    },
                     choice.finish_reason.as_deref().unwrap(),
                     choice.message.content,
                     calls.join("|"),
@@ -566,7 +571,7 @@ async fn chat_function_streams_report_errors_and_cut_off_calls() {
 
     let cut_off = sse(&[start, chunk(json!({}), json!("length"))]);
     let events = function_events("gpt-4.1", CHAT, &chat_request(), cut_off).await;
-    assert_eq!(events[2..], ok(&["end length text=None calls={\"ci"])[..]);
+    assert_eq!(events[2..], ok(&["cut length text=None calls={\"ci"])[..]);
 }
 
 #[tokio::test]
@@ -617,7 +622,7 @@ async fn current_models_stream_function_calls_through_responses() {
         ]),
     )
     .await;
-    let end = "end length text=None calls={";
+    let end = "cut length text=None calls={";
     assert_eq!(events, ok(&[begun[0], begun[1], end]));
 
     let mut failed = response("failed", json!([]));
