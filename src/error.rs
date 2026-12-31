@@ -232,53 +232,54 @@ mod tests {
         super::redact(text.to_string())
     }
 
+    #[derive(Debug, serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Reply {
+        id: u32,
+        kind: Kind,
+    }
+
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Kind {
+        Text,
+        Image,
+    }
+
     #[test]
     fn json_errors_leave_out_the_value() {
-        #[derive(Debug, serde::Deserialize)]
-        #[allow(dead_code)]
-        struct Reply {
-            id: u32,
-            kind: Kind,
-        }
-        #[derive(Debug, serde::Deserialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Kind {
-            Text,
-            Image,
-        }
-        let problem = |json: &str| {
+        for (json, expected) in [
+            (
+                r#"{"kind":"text","note":"MARKER"}"#,
+                "missing field `id` at line 1 column 31",
+            ),
+            (
+                r#"{"id":"MARKER, expected \"x\""}"#,
+                "invalid type: string, expected u32 at line 1 column 30",
+            ),
+            (
+                r#"{"id":-7}"#,
+                "invalid value: integer, expected u32 at line 1 column 8",
+            ),
+            (
+                r#"{"id":1,"kind":"MARKER`, expected `y"}"#,
+                "unknown variant, expected `text` or `image` at line 1 column 37",
+            ),
+            (
+                r#"{"id":1"#,
+                "EOF while parsing an object at line 1 column 7",
+            ),
+        ] {
             let error = serde_json::from_str::<Reply>(json).unwrap_err();
             let place = (error.line(), error.column());
-            let text = super::json_problem(&error);
             let error = super::OpenAIError::from(error);
             assert!(!format!("{error:?}").contains("MARKER"), "{error:?}");
             let super::OpenAIError::Json(error) = error else {
                 panic!("{error}")
             };
-            assert_eq!(error.to_string(), text);
+            assert_eq!(error.to_string(), expected);
             assert_eq!((error.line(), error.column()), place);
-            text
-        };
-        assert_eq!(
-            problem(r#"{"kind":"text","note":"MARKER"}"#),
-            "missing field `id` at line 1 column 31"
-        );
-        assert_eq!(
-            problem(r#"{"id":"MARKER, expected \"x\""}"#),
-            "invalid type: string, expected u32 at line 1 column 30"
-        );
-        assert_eq!(
-            problem(r#"{"id":-7}"#),
-            "invalid value: integer, expected u32 at line 1 column 8"
-        );
-        assert_eq!(
-            problem(r#"{"id":1,"kind":"MARKER`, expected `y"}"#),
-            "unknown variant, expected `text` or `image` at line 1 column 37"
-        );
-        assert_eq!(
-            problem(r#"{"id":1"#),
-            "EOF while parsing an object at line 1 column 7"
-        );
+        }
     }
 
     #[test]

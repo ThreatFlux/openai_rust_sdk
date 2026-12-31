@@ -3,7 +3,7 @@
 use crate::common::print_problem;
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tempfile::TempDir;
 
 /// Sample batch processing data
@@ -55,18 +55,12 @@ pub struct DemoFiles {
 }
 
 impl DemoFiles {
-    pub fn new() -> std::io::Result<Self> {
-        Self::new_in(&std::env::temp_dir())
-    }
-
-    /// Create the directory for the local files in another one
-    pub fn new_in(parent: &Path) -> std::io::Result<Self> {
-        Ok(Self {
+    /// Keep the local files in a directory that is there only for them
+    pub fn new(local: TempDir) -> Self {
+        Self {
             uploaded_file_ids: Vec::new(),
-            local: tempfile::Builder::new()
-                .prefix("files_demo_")
-                .tempdir_in(parent)?,
-        })
+            local,
+        }
     }
 
     pub fn add_uploaded(&mut self, file_id: String) {

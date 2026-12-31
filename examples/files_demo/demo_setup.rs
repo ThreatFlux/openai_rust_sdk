@@ -14,7 +14,7 @@ pub fn initialize_demo() -> Result<(FilesApi, DemoFiles), Box<dyn std::error::Er
 
     // Initialize the Files API client
     let files_api = FilesApi::new(api_key)?;
-    let demo_files = DemoFiles::new()?;
+    let demo_files = DemoFiles::new(tempfile::Builder::new().prefix("files_demo_").tempdir()?);
 
     println!("✅ Files API client initialized\n");
     Ok((files_api, demo_files))
@@ -62,7 +62,7 @@ mod tests {
         let parent = tempfile::tempdir().unwrap();
         let yours = parent.path().join("demo_batch_data.jsonl");
         fs::write(&yours, "yours").await.unwrap();
-        let demo_files = DemoFiles::new_in(parent.path()).unwrap();
+        let demo_files = DemoFiles::new(tempfile::tempdir_in(parent.path()).unwrap());
         // The second file can't be written, because its name is taken by a directory.
         let taken = demo_files.path("demo_document.md");
         fs::create_dir(&taken).await.unwrap();
