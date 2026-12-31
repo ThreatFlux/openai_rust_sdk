@@ -499,3 +499,30 @@ async fn an_error_with_a_number_as_its_code_keeps_its_message() {
         "{error:?}"
     );
 }
+
+#[tokio::test]
+async fn refused_requests_do_not_repeat_secrets() {
+    let secret = r"whsec_c2Vj+mV0/c2V\/y==";
+    let json = format!(r#"{{"error":{{"message":"bad {secret} in it","type":"t"}}}}"#);
+    for body in [json, format!("bad {secret} in it")] {
+        let server = MockServer::start().await;
+        Mock::given(path("/v1/thing"))
+            .respond_with(ResponseTemplate::new(400).set_body_string(body))
+            .mount(&server)
+            .await;
+        let http = builder(&server).build().unwrap();
+        let request = http.request(Method::GET, "/v1/thing").send::<Value>();
+        let (status, message) = match request.await.unwrap_err() {
+            OpenAIError::Api {
+                status_code,
+                message,
+            } => (status_code, message),
+            OpenAIError::ApiError { status, message } => (status, message),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((status, message.as_str()), (400, "bad *** in it"));
+    }
+    // Errors inside a stream or a WebSocket are made from the server's message, too.
+    let error = OpenAIError::streaming("bad sk-proj-1 in it").to_string();
+    assert!(error.ends_with("bad *** in it"), "{error}");
+}

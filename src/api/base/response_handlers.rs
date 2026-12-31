@@ -1,31 +1,8 @@
 //! Response handling and error conversion functionality
 
 use crate::api::base::client::HttpClient;
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, redact};
 use serde::de::DeserializeOwned;
-
-/// Mask API keys, ephemeral keys and webhook secrets in text that goes into an error
-fn redact(text: &str) -> String {
-    let is_token = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
-    let mut redacted = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find(is_token) {
-        let (before, tail) = rest.split_at(start);
-        let (token, mut after) = tail.split_at(tail.find(|c| !is_token(c)).unwrap_or(tail.len()));
-        redacted.push_str(before);
-        // A webhook secret is Base64, whose slashes JSON may escape.
-        let webhook = token.starts_with("whsec_");
-        if webhook {
-            after =
-                after.trim_start_matches(|c| is_token(c) || matches!(c, '+' | '/' | '=' | '\\'));
-        }
-        let secret = webhook || token.starts_with("sk-") || token.starts_with("ek_");
-        redacted.push_str(if secret { "***" } else { token });
-        rest = after;
-    }
-    redacted.push_str(rest);
-    redacted
-}
 
 /// Convert an error that came up while reading a reply
 pub(crate) fn body_error(error: reqwest::Error) -> OpenAIError {
@@ -75,7 +52,7 @@ impl HttpClient {
             |_| {
                 Err(OpenAIError::ApiError {
                     status: status.as_u16(),
-                    message: error_text,
+                    message: redact(error_text),
                 })
             },
             |api_error| Err(OpenAIError::from_api_response(status.as_u16(), api_error)),
@@ -97,7 +74,7 @@ impl HttpClient {
                 &text
             };
             serde_json::from_str(body).map_err(|e| {
-                OpenAIError::ParseError(redact(&format!(
+                OpenAIError::ParseError(redact(format!(
                     "Failed to parse response: {e}. Response: {text}"
                 )))
             })
@@ -202,23 +179,5 @@ impl HttpClient {
         } else {
             self.handle_error_response(response, status).await
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::redact;
-
-    #[test]
-    fn keys_are_masked_and_the_rest_is_kept() {
-        assert_eq!(
-            redact(r#"{"value":"ek_68af-1_x","key":"sk-proj-1","task":"desk-1 é"}"#),
-            r#"{"value":"***","key":"***","task":"desk-1 é"}"#
-        );
-        assert_eq!(
-            redact(r#"{"a":"whsec_c2Vj+mV0/c2V\/y==","b":1} whsec_x"#),
-            r#"{"a":"***","b":1} ***"#
-        );
-        assert_eq!(redact(""), "");
     }
 }

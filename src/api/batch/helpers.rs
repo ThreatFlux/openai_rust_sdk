@@ -90,6 +90,11 @@ impl<'a> BatchHelpers<'a> {
             return Ok(None);
         }
 
+        // The text of a failed request may be cut off or wrong.
+        if request_failed(&parsed) {
+            return Ok(None);
+        }
+
         let yara_content = reply_text(&parsed);
         if let (Some(id), Some(content)) = (custom_id, yara_content)
             && let Some(yara_rule) = YaraProcessor::extract_yara_rule(&content)
@@ -181,7 +186,8 @@ impl<'a> BatchHelpers<'a> {
 }
 
 /// Whether the request of a batch output line failed. A successful line has an `error`
-/// field as well, set to null. So has a reply of the Responses API, unless it failed.
+/// field as well, set to null. So has a reply of the Responses API, unless it failed. Its
+/// `status` tells as well.
 fn request_failed(line: &Value) -> bool {
     let status = line
         .pointer("/response/status_code")
@@ -190,6 +196,11 @@ fn request_failed(line: &Value) -> bool {
         .iter()
         .any(|path| line.pointer(path).is_some_and(|error| !error.is_null()))
         || status.is_some_and(|status| !(200..300).contains(&status))
+        || matches!(
+            line.pointer("/response/body/status")
+                .and_then(Value::as_str),
+            Some("failed" | "cancelled")
+        )
 }
 
 /// Error code of a batch output line, or else the type of the error. `error` is null when

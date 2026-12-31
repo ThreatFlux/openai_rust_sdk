@@ -1,7 +1,7 @@
 //! Checks shared by the clients that take a Chat Completions shaped request and send it to
 //! `POST /v1/responses`
 
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, redact};
 use crate::models::gpt5::{ReasoningEffort, gpt5_minor_version, is_gpt6_model};
 use crate::models::responses::{
     ResponseFormat, ResponseRequest, ResponseResult, SchemaValidationResult,
@@ -63,7 +63,7 @@ pub fn ensure_answered(response: &ResponseObject) -> Result<()> {
     // The HTTP request itself succeeded.
     Err(OpenAIError::ApiError {
         status: 200,
-        message,
+        message: redact(message),
     })
 }
 

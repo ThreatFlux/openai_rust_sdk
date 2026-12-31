@@ -352,13 +352,20 @@ async fn a_batch_report_counts_each_line_once() {
         "body": {"choices": [{"index": 0, "message": {"role": "assistant", "content": null,
             "tool_calls": [{"id": "call_1", "type": "function",
                 "function": {"name": "scan", "arguments": "{}"}}]}}]}}});
-    // Failed requests count once, also when their line is in the results file or has text
+    // Failed requests count once, also when their line is in the results file or has text,
+    // and no rule is taken from it.
+    let rule = "```yara\nrule g { condition: true }\n```";
     let failed = json!({"custom_id": "g", "error": {"code": null}, "response": {
-        "status_code": 500, "body": {"choices": [{"message": {"content": "partial"}}],
+        "status_code": 500, "body": {"choices": [{"message": {"content": rule}}],
             "error": {"code": "server_error"}}}});
     // A reply of the Responses API can fail although its HTTP status is fine.
     let refused = json!({"custom_id": "h", "error": null, "response": {"status_code": 200,
         "body": {"status": "failed", "output": [], "error": {"type": "content_filter"}}}});
+    let unfinished = |status: &str| {
+        json!({"custom_id": status, "error": null, "response": {"status_code": 200, "body": {
+            "status": status, "error": null, "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": rule}]}]}}})
+    };
     let lines = [
         output_line("a", "h\u{e9}llo"),
         responses.to_string(),
@@ -366,6 +373,8 @@ async fn a_batch_report_counts_each_line_once() {
         tool_only.to_string(),
         failed.to_string(),
         refused.to_string(),
+        unfinished("failed").to_string(),
+        unfinished("cancelled").to_string(),
         String::new(),
     ];
     std::fs::write(&results, lines.join("\n")).unwrap();
@@ -390,14 +399,18 @@ async fn a_batch_report_counts_each_line_once() {
         .await
         .unwrap();
     assert_eq!(report.successful_responses, 4);
-    assert_eq!(report.error_responses, 4);
-    assert_eq!(report.total_responses, 8);
+    assert_eq!(report.error_responses, 6);
+    assert_eq!(report.total_responses, 10);
     assert_eq!(report.yara_rules_found, 0);
     assert_eq!(report.total_tokens, "helloworld".len());
     assert_eq!(report.error_types["server_error"], 1);
     assert_eq!(report.error_types["content_filter"], 1);
     assert_eq!(report.error_types["invalid_model"], 1);
     assert_eq!(report.error_types["batch_expired"], 1);
+
+    let rules = folder.path().join("rules");
+    assert_eq!(api.process_yara_results(&results, &rules).await.unwrap(), 0);
+    assert_eq!(std::fs::read_dir(&rules).unwrap().count(), 0);
 }
 
 #[tokio::test]

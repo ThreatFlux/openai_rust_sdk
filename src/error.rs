@@ -95,6 +95,35 @@ where
     })
 }
 
+/// Mask API keys, ephemeral keys and webhook secrets in text that goes into an error
+pub(crate) fn redact(text: String) -> String {
+    if !["sk-", "ek_", "whsec_"]
+        .iter()
+        .any(|key| text.contains(key))
+    {
+        return text;
+    }
+    let is_token = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let mut redacted = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find(is_token) {
+        let (before, tail) = rest.split_at(start);
+        let (token, mut after) = tail.split_at(tail.find(|c| !is_token(c)).unwrap_or(tail.len()));
+        redacted.push_str(before);
+        // A webhook secret is Base64, whose slashes JSON may escape.
+        let webhook = token.starts_with("whsec_");
+        if webhook {
+            after =
+                after.trim_start_matches(|c| is_token(c) || matches!(c, '+' | '/' | '=' | '\\'));
+        }
+        let secret = webhook || token.starts_with("sk-") || token.starts_with("ek_");
+        redacted.push_str(if secret { "***" } else { token });
+        rest = after;
+    }
+    redacted.push_str(rest);
+    redacted
+}
+
 /// Result type for `OpenAI` operations
 pub type Result<T> = std::result::Result<T, OpenAIError>;
 
@@ -105,12 +134,12 @@ impl From<String> for OpenAIError {
 }
 
 impl OpenAIError {
-    /// Create an API error from a response
+    /// Create an API error from a response. Keys and secrets in its message are masked.
     #[must_use]
     pub fn from_api_response(status_code: u16, error_response: ApiErrorResponse) -> Self {
         Self::Api {
             status_code,
-            message: error_response.error.message,
+            message: redact(error_response.error.message),
         }
     }
 
@@ -119,9 +148,9 @@ impl OpenAIError {
         Self::Authentication(message.into())
     }
 
-    /// Create a streaming error
+    /// Create a streaming error. Keys and secrets in the message are masked.
     pub fn streaming(message: impl Into<String>) -> Self {
-        Self::Streaming(message.into())
+        Self::Streaming(redact(message.into()))
     }
 
     /// Create an invalid request error
@@ -144,11 +173,32 @@ impl OpenAIError {
         Self::InvalidRequest(message.into())
     }
 
-    /// Create an API error with status code and message
+    /// Create an API error with status code and message. Keys and secrets in the message are
+    /// masked.
     pub fn api_error(status_code: u16, message: impl Into<String>) -> Self {
         Self::Api {
             status_code,
-            message: message.into(),
+            message: redact(message.into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    fn redact(text: &str) -> String {
+        super::redact(text.to_string())
+    }
+
+    #[test]
+    fn keys_are_masked_and_the_rest_is_kept() {
+        assert_eq!(
+            redact(r#"{"value":"ek_68af-1_x","key":"sk-proj-1","task":"desk-1 é"}"#),
+            r#"{"value":"***","key":"***","task":"desk-1 é"}"#
+        );
+        assert_eq!(
+            redact(r#"{"a":"whsec_c2Vj+mV0/c2V\/y==","b":1} whsec_x"#),
+            r#"{"a":"***","b":1} ***"#
+        );
+        assert_eq!(redact(""), "");
     }
 }

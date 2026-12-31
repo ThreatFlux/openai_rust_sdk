@@ -114,7 +114,7 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `file_exists`, `vector_store_exists` and `is_model_available` return `false` for
   a missing item instead of an error.
 - Debug output no longer shows the API key of the HTTP client or Realtime client
-  secrets, and errors about unreadable replies mask keys.
+  secrets. Keys and webhook secrets in the API's error messages are masked.
 - `WebRtcStats::packet_loss_percentage` compares lost packets with the ones that the
   model has sent, which the new field `audio_packets_expected` counts, instead of the
   ones that the user has sent.
@@ -136,7 +136,7 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - Batch reports counted each successful line as an error too, and left out replies
   without text, such as embeddings, and the error code of refused requests.
 - `process_yara_results` wrote outside the output directory if a custom ID in the
-  results named another path.
+  results named another path, and saved rules from failed replies.
 - `generate_and_save_images` writes no file when an image of the reply is unusable,
   and `download_image` follows the client's timeout and retry policy.
 - `find_suitable_models` accepts every kind of model when the requirements name no

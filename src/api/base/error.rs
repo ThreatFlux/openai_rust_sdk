@@ -1,6 +1,6 @@
 //! Error handling utilities for the HTTP client
 
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, redact};
 
 /// Request error utilities
 #[must_use]
@@ -22,11 +22,11 @@ pub async fn extract_error_text(response: reqwest::Response) -> String {
         .unwrap_or_else(|_| "Unknown error".to_string())
 }
 
-/// Create API error from status and message
+/// Create API error from status and message. Keys and secrets in the message are masked.
 pub fn create_api_error(status: reqwest::StatusCode, message: String) -> OpenAIError {
     OpenAIError::ApiError {
         status: status.as_u16(),
-        message,
+        message: redact(message),
     }
 }
 
