@@ -326,10 +326,7 @@ mod tests {
                 r#"{"id":1,"kind":"MARKER`, expected `y"}"#,
                 "unknown variant, expected `text` or `image` at line 1 column 37",
             ),
-            (
-                r#"{"id":1"#,
-                "EOF while parsing an object at line 1 column 7",
-            ),
+            ("[1", "EOF while parsing a list at line 1 column 2"),
         ] {
             let error = serde_json::from_str::<Reply>(json).unwrap_err();
             let place = (error.line(), error.column());
@@ -343,18 +340,20 @@ mod tests {
         }
     }
 
+    #[derive(Debug, serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Custom {
+        #[serde(deserialize_with = "refuse")]
+        text: String,
+    }
+
+    fn refuse<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Err(serde::de::Error::custom(text))
+    }
+
     #[test]
     fn unfamiliar_json_errors_leave_out_their_text() {
-        #[derive(Debug, serde::Deserialize)]
-        #[allow(dead_code)]
-        struct Custom {
-            #[serde(deserialize_with = "refuse")]
-            text: String,
-        }
-        fn refuse<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-            let text = <String as serde::Deserialize>::deserialize(deserializer)?;
-            Err(serde::de::Error::custom(text))
-        }
         for (text, expected) in [
             ("can't use MARKER", "the JSON doesn't fit the expected type"),
             (
