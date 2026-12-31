@@ -744,6 +744,68 @@ fn a_rotated_credential_can_clear_its_expiry_and_scope() {
     );
 }
 
+/// A value with a credential where the crate doesn't expect one prints only the field names
+#[test]
+fn credentials_in_unmodeled_fields_stay_out_of_debug_output() {
+    use openai_rust_sdk::models::admin::{AdminApiKey, ExternalStorageProvider, WebhookEndpoint};
+    use openai_rust_sdk::models::containers::ContainerNetworkPolicy;
+    use openai_rust_sdk::models::live::{LiveMcpTool, LiveTool};
+    use openai_rust_sdk::models::realtime::{RealtimeMcpTool, RealtimeTool};
+    use openai_rust_sdk::models::tools::EnhancedTool;
+
+    fn check<T: serde::de::DeserializeOwned + serde::Serialize + std::fmt::Debug>(json: Value) {
+        let value: T = serde_json::from_value(json.clone()).unwrap();
+        for debug in [format!("{value:?}"), format!("{value:#?}")] {
+            assert!(debug.contains("new_secret"), "{debug}");
+            assert!(!debug.contains("hunter2"), "{debug}");
+        }
+        // It is still sent and kept as it is.
+        let sent = serde_json::to_value(&value).unwrap();
+        assert_eq!(sent["new_secret"], json["new_secret"]);
+    }
+
+    let new = json!({"type": "new", "new_secret": {"value": "hunter2"}});
+    check::<CredentialAuthInput>(new.clone());
+    check::<CredentialAuthUpdate>(new.clone());
+    check::<CredentialAuth>(new.clone());
+    check::<TokenEndpointAuthInput>(new.clone());
+    check::<TokenEndpointAuthUpdate>(new.clone());
+    check::<TokenEndpointAuth>(new.clone());
+    check::<McpTransport>(new.clone());
+    check::<AgentTool>(new.clone());
+    check::<EnvironmentConfig>(new.clone());
+    check::<ComputerUseResponse>(new.clone());
+    check::<ContainerNetworkPolicy>(new.clone());
+    check::<ExternalStorageProvider>(new.clone());
+    check::<LiveTool>(new.clone());
+    check::<RealtimeTool>(new.clone());
+    check::<EnhancedTool>(new);
+    // A known kind without a field that it needs
+    let partial = json!({"type": "static_bearer", "token": "hunter2", "new_secret": 1});
+    check::<CredentialAuthInput>(partial);
+
+    let auth = json!({"type": "new", "token": "hunter2"});
+    let with = |mut fields: Value| {
+        fields["new_secret"] = json!("hunter2");
+        fields
+    };
+    check::<CreateVaultCredentialRequest>(with(json!({"name": "n", "auth": auth})));
+    check::<RotateVaultCredentialRequest>(with(json!({"auth": auth})));
+    check::<McpOauthCredential>(with(
+        json!({"mcp_server_url": "u", "access_token": "hunter2"}),
+    ));
+    check::<McpOauthCredentialUpdate>(with(json!({})));
+    check::<McpHttpTransport>(with(json!({"server_url": "u"})));
+    check::<HostedEnvironmentConfig>(with(json!({})));
+    check::<LiveMcpTool>(with(json!({"server_label": "l"})));
+    check::<RealtimeMcpTool>(with(json!({})));
+    check::<AdminApiKey>(with(
+        json!({"object": "o", "id": "i", "name": "n", "owner": null}),
+    ));
+    check::<WebhookEndpoint>(with(json!({"id": "i", "object": "o", "created_at": 1,
+        "name": "n", "url": "u", "event_types": [], "signing_secret_hint": null})));
+}
+
 #[test]
 fn environment_values_and_headers_stay_out_of_debug_output() {
     let secrets = || HashMap::from([("KEY".to_string(), "hunter2".into())]);

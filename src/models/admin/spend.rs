@@ -155,7 +155,7 @@ request! {
 
 reply! {
     /// A new service account API key. The secret is shown only here.
-    ServiceAccountApiKey {
+    @secret ServiceAccountApiKey {
         /// Always `organization.project.service_account.api_key`
         object: String,
         /// Key ID

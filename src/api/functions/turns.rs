@@ -81,10 +81,31 @@ pub fn chat_outputs(results: &[FunctionCallOutput]) -> impl Iterator<Item = Valu
 type OpenTurns = VecDeque<(Vec<FunctionCall>, Turn)>;
 
 /// Whether each result answers one of the calls
-fn answers(results: &[FunctionCallOutput], calls: &[FunctionCall]) -> bool {
+fn belong_to(results: &[FunctionCallOutput], calls: &[FunctionCall]) -> bool {
     results
         .iter()
         .all(|result| calls.iter().any(|call| call.call_id == result.call_id))
+}
+
+/// Whether the results answer every call, each once
+fn answer_all(results: &[FunctionCallOutput], calls: &[FunctionCall]) -> bool {
+    let once = |call: &FunctionCall| {
+        let answers = results.iter().filter(|r| r.call_id == call.call_id);
+        answers.count() == 1
+    };
+    belong_to(results, calls) && calls.iter().all(once)
+}
+
+/// Refuse results that don't answer every call of a reply, each once. The API needs them together.
+pub fn check_results(results: &[FunctionCallOutput], calls: &[FunctionCall]) -> Result<()> {
+    if answer_all(results, calls) {
+        return Ok(());
+    }
+    let ids: Vec<_> = calls.iter().map(|call| call.call_id.as_str()).collect();
+    Err(OpenAIError::invalid_request(format!(
+        "send one result for each call of the reply together: {}",
+        ids.join(", ")
+    )))
 }
 
 /// Replies whose calls wait for results. Clones share them, since `OpenAIClient` works on a
@@ -123,26 +144,30 @@ impl TurnMemory {
         self.lock().clear();
     }
 
-    /// Find the reply that made all the calls these results answer
+    /// Find the newest reply whose calls these results answer. They have to answer all of them.
     pub fn find(&self, results: &[FunctionCallOutput]) -> Result<Turn> {
         let turns = self.lock();
-        turns
-            .iter()
-            .rev()
-            .find(|(calls, _)| answers(results, calls))
-            .map(|(_, turn)| turn.clone())
+        let newest = |matches: fn(&[FunctionCallOutput], &[FunctionCall]) -> bool| {
+            turns.iter().rfind(|(calls, _)| matches(results, calls))
+        };
+        let (calls, turn) = newest(answer_all)
+            .or_else(|| newest(belong_to))
             .ok_or_else(|| {
                 OpenAIError::invalid_request(
                     "this client has no open reply that made all of these calls; \
                      pass the reply to submit_function_results_to",
                 )
-            })
+            })?;
+        check_results(results, calls)?;
+        Ok(turn.clone())
     }
 
     /// Forget the newest reply that made the calls, once their results were accepted
     pub fn forget(&self, results: &[FunctionCallOutput]) {
         let mut turns = self.lock();
-        let position = turns.iter().rposition(|(calls, _)| answers(results, calls));
+        let position = turns
+            .iter()
+            .rposition(|(calls, _)| answer_all(results, calls));
         if let Some(position) = position {
             turns.remove(position);
         }

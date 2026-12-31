@@ -4,8 +4,9 @@
 //! and other helper operations used in batch processing workflows.
 
 use crate::api::base::HttpClient;
-use crate::api::functions::extraction::parse_tool_calls;
+use crate::api::functions::extraction::{check_calls, parse_tool_calls};
 use crate::error::{OpenAIError, Result};
+use crate::models::functions::FunctionCall;
 use crate::models::responses::response_types::ended_early;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -70,7 +71,8 @@ impl<'a> BatchHelpers<'a> {
     /// Generates a comprehensive report from batch results.
     ///
     /// A reply that was refused or cut off counts as an error, with `refusal` or its finish
-    /// reason as the type. One without any answer counts as `empty`. A line that can't be read, or
+    /// reason as the type. One without any answer counts as `empty`, and one with tool calls that
+    /// can't be answered as `invalid_tool_calls`. A line that can't be read, or
     /// a reply without a custom ID, counts as `unreadable`, and a second line with the same custom
     /// ID as `duplicate`.
     ///
@@ -241,7 +243,7 @@ fn parse_line(report: &mut BatchReport, ids: &mut HashSet<String>, line: &str) -
 }
 
 /// Why the answer in a batch output line can't be used, although the request ran: `refusal`, the
-/// reason why it was cut off, or `empty` if there is none
+/// reason why it was cut off, `invalid_tool_calls`, or `empty` if there is none
 fn unusable_answer(line: &Value) -> Option<String> {
     let empty = || Some("empty".to_string());
     let Some(body) = line
@@ -279,10 +281,19 @@ fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
     let message = &choice["message"];
     let reason = choice["finish_reason"].as_str();
     let reason = ended_early(reason).then(|| reason.unwrap_or("incomplete").to_string());
-    let has_other = parse_tool_calls(choice).is_ok_and(|calls| !calls.is_empty())
-        || is_filled(&message["function_call"]["name"])
+    // The older form of a call, which has no ID
+    let has_function_call = is_filled(&message["function_call"]["name"]);
+    let calls = parse_tool_calls(choice);
+    let reason = reason.or_else(|| (calls.is_err() && !has_function_call).then(invalid_calls));
+    let has_other = calls.is_ok_and(|calls| !calls.is_empty())
+        || has_function_call
         || is_filled(&message["audio"]["data"]);
     (message["refusal"].is_string(), reason, has_other)
+}
+
+/// The error type of an answer with calls that the client can't answer
+fn invalid_calls() -> String {
+    "invalid_tool_calls".to_string()
 }
 
 /// Whether a value is a text that isn't empty
@@ -298,12 +309,11 @@ fn read_output(body: &Value) -> (bool, Option<String>, bool) {
         .filter_map(|item| item["content"].as_array())
         .flatten();
     let refused = parts.any(|part| part["type"] == "refusal");
-    // The client can't answer calls if one of them is cut off or lacks a part.
-    let has_other =
-        !output.iter().any(is_broken_call) && output.iter().any(|item| is_answer(item, output));
+    let has_other = output.iter().any(|item| is_answer(item, output));
     // Every response has a status.
     let status = body["status"].as_str().map(|_| unfinished(body));
     let reason = status.unwrap_or_else(|| Some("incomplete".to_string()));
+    let reason = reason.or_else(|| response_calls(output).is_none().then(invalid_calls));
     (refused, reason, has_other)
 }
 
@@ -353,18 +363,25 @@ fn is_answer(item: &Value, output: &[Value]) -> bool {
     }
 }
 
-/// Whether an item is the call of a function or custom tool, but cut off or without a part
-fn is_broken_call(item: &Value) -> bool {
-    let input = match item["type"].as_str() {
-        Some("function_call") => &item["arguments"],
-        Some("custom_tool_call") => &item["input"],
-        _ => return false,
-    };
-    let status = &item["status"];
-    !(status.is_null() || status == "completed")
-        || !is_filled(&item["call_id"])
-        || !is_filled(&item["name"])
-        || !input.is_string()
+/// The calls of functions and custom tools in the output of a response. `None` if the client can't
+/// answer them, because one is cut off or lacks a part, or two have the same ID.
+fn response_calls(output: &[Value]) -> Option<Vec<FunctionCall>> {
+    let mut calls = Vec::new();
+    for item in output {
+        let input = match item["type"].as_str() {
+            Some("function_call") => &item["arguments"],
+            Some("custom_tool_call") => &item["input"],
+            _ => continue,
+        };
+        let status = &item["status"];
+        let is_whole = status.is_null() || status == "completed";
+        if !is_whole || !is_filled(&item["call_id"]) || !is_filled(&item["name"]) {
+            return None;
+        }
+        let (id, name) = (item["call_id"].as_str()?, item["name"].as_str()?);
+        calls.push(FunctionCall::new(id, name, input.as_str()?));
+    }
+    check_calls(&calls, None).is_ok().then_some(calls)
 }
 
 /// Whether an item of this type is the output of a call

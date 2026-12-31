@@ -1,6 +1,6 @@
 //! Vaults: credentials an agent session can use without seeing them
 
-use crate::models::shapes::{Change, Secret, setters, string_enum};
+use crate::models::shapes::{Change, Secret, Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -145,7 +145,7 @@ pub enum TokenEndpointAuthInput {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Client-secret updates that preserve the credential's OAuth authentication method.
@@ -171,7 +171,7 @@ pub enum TokenEndpointAuthUpdate {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// The client authentication method used for OAuth token refresh.
@@ -190,7 +190,7 @@ pub enum TokenEndpointAuth {
     ClientSecretPost,
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Configuration for refreshing the access token of an MCP OAuth credential.
@@ -214,7 +214,7 @@ pub struct OauthRefreshInput {
     pub token_endpoint_auth: TokenEndpointAuthInput,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl OauthRefreshInput {
@@ -233,7 +233,7 @@ impl OauthRefreshInput {
             scope: None,
             refresh_token: refresh_token.into(),
             token_endpoint_auth,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -262,7 +262,7 @@ pub struct OauthRefreshUpdate {
     pub token_endpoint_auth: Option<TokenEndpointAuthUpdate>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl OauthRefreshUpdate {
@@ -317,7 +317,7 @@ pub struct McpOauthCredential {
     pub refresh: Option<OauthRefreshInput>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl McpOauthCredential {
@@ -329,7 +329,7 @@ impl McpOauthCredential {
             access_token: access_token.into(),
             expires_at: None,
             refresh: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -358,7 +358,7 @@ pub struct McpOauthCredentialUpdate {
     pub refresh: Option<OauthRefreshUpdate>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl McpOauthCredentialUpdate {
@@ -412,7 +412,7 @@ pub enum CredentialAuthInput {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Updates to a vault credential without changing its authentication method or destination
@@ -441,7 +441,7 @@ pub enum CredentialAuthUpdate {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// The authentication configuration of a vault credential, excluding secrets.
@@ -480,7 +480,7 @@ pub enum CredentialAuth {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Metadata for a stored credential. Secret values are never returned.
@@ -522,7 +522,7 @@ pub struct CreateVaultCredentialRequest {
     pub metadata: Option<HashMap<String, String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CreateVaultCredentialRequest {
@@ -533,7 +533,7 @@ impl CreateVaultCredentialRequest {
             name: name.into(),
             auth,
             metadata: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -558,7 +558,7 @@ pub struct RotateVaultCredentialRequest {
     pub metadata: Option<HashMap<String, String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl RotateVaultCredentialRequest {

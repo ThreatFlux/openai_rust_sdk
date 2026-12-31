@@ -35,7 +35,7 @@ fn every_documented_tool_keeps_all_of_its_fields() {
 #[test]
 fn unknown_tools_are_sent_and_decoded_as_they_are() {
     let tool = json!({"type": "teleport", "range": 5});
-    assert_eq!(wire(EnhancedTool::Raw(tool.clone())), tool);
+    assert_eq!(wire(EnhancedTool::Raw(tool.clone().into())), tool);
     assert!(matches!(
         serde_json::from_value(tool).unwrap(),
         EnhancedTool::Raw(_)

@@ -853,6 +853,80 @@ async fn clones_agree_on_the_calls_that_wait() {
 }
 
 #[tokio::test]
+async fn every_call_of_a_reply_is_answered_once_and_together() {
+    for (model, path, calls, last) in [
+        (
+            "gpt-6-luna",
+            RESPONSES,
+            response(
+                "resp_1",
+                "completed",
+                json!([function_item("a", "Oslo"), function_item("b", "Rome")]),
+            ),
+            response("resp_2", "completed", json!([text_item("Warm")])),
+        ),
+        (
+            "gpt-4.1",
+            CHAT,
+            completion(json!({"role": "assistant", "content": null,
+                "tool_calls": [chat_call("a", "Oslo"), chat_call("b", "Rome")]})),
+            completion(json!({"role": "assistant", "content": "Warm"})),
+        ),
+    ] {
+        let server = MockServer::start_async().await;
+        let request = ResponseRequest::new_text(model, "Weather?");
+        let config = FunctionConfig::new().with_tools(vec![weather()]);
+        let mut original = functions(&server);
+        let asked = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path);
+                then.status(200).json_body(calls);
+            })
+            .await;
+        let reply = original
+            .create_function_response(&request, &config)
+            .await
+            .unwrap();
+        let mut clone = original.clone();
+        asked.delete_async().await;
+        let answered = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path);
+                then.status(200).json_body(last);
+            })
+            .await;
+
+        let results = |ids: &[&str]| -> Vec<_> {
+            let results = ids.iter().map(|id| FunctionCallOutput::new(*id, "20"));
+            results.collect()
+        };
+        for ids in [&["a"][..], &["b"], &["a", "a"], &["a", "b", "a"]] {
+            let error = clone
+                .submit_function_results(results(ids), &request, &config)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("together: a, b"), "{error}");
+            let outcome = clone
+                .submit_function_results_to(&reply, results(ids), &request, &config)
+                .await;
+            assert!(outcome.is_err(), "{ids:?}");
+            for api in [&original, &clone] {
+                assert_eq!(api.get_pending_calls().len(), 2, "{ids:?}");
+            }
+        }
+        answered.assert_calls_async(0).await;
+
+        // The order doesn't matter.
+        original
+            .submit_function_results(results(&["b", "a"]), &request, &config)
+            .await
+            .unwrap();
+        answered.assert_calls_async(1).await;
+        assert!(!original.has_pending_calls() && !clone.has_pending_calls());
+    }
+}
+
+#[tokio::test]
 async fn clearing_a_client_leaves_no_call_for_its_clones() {
     let server = MockServer::start_async().await;
     let output = json!([function_item("call_1", "Oslo")]);

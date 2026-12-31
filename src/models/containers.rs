@@ -5,7 +5,7 @@
 mod file_metadata;
 pub use file_metadata::{ContainerFileMetadata, ContainerFileMetadataList};
 
-use crate::models::shapes::{Page, Secret, setters, string_enum};
+use crate::models::shapes::{Page, Secret, Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use base64::Engine as _;
 use serde_json::{Map, Value};
@@ -136,7 +136,7 @@ pub enum ContainerNetworkPolicy {
     },
     /// A policy this SDK doesn't model, as received
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl ContainerNetworkPolicy {

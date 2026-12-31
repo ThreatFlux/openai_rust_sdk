@@ -1,6 +1,6 @@
 //! ChatKit sessions and their settings
 
-use crate::models::shapes::{Secret, setters, string_enum};
+use crate::models::shapes::{Secret, Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -41,7 +41,7 @@ pub struct ChatKitSession {
     pub chatkit_configuration: ChatKitConfiguration,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Workflow metadata and state returned for the session.

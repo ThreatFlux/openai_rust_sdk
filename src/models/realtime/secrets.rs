@@ -6,7 +6,7 @@ use super::session::{
     RealtimeTruncation,
 };
 use super::tools::{RealtimeModality, RealtimeTool};
-use crate::models::shapes::Change;
+use crate::models::shapes::{Change, Unmodeled};
 use crate::models::wire::{object, settings};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
@@ -150,7 +150,7 @@ pub struct RealtimeTranscriptionSessionResponse {
     pub expires_at: Option<u64>,
     /// Any server fields added over time.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 settings! {
@@ -197,7 +197,7 @@ settings! {
 
 object! {
     /// Reply of `/v1/realtime/sessions`
-    RealtimeSessionResponse {
+    @secret RealtimeSessionResponse {
         @optional {
             /// Client secret for a client application
             client_secret: RealtimeSessionClientSecret,

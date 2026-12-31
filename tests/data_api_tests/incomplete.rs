@@ -370,6 +370,18 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         answer(json!({"status": "completed", "output": [
             {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"},
             {"type": "function_call", "name": "f", "arguments": "{}"}]})),
+        // Two calls with one ID, on their own and next to a text
+        answer(json!({"status": "completed", "output": [
+            {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"},
+            {"type": "custom_tool_call", "call_id": "c1", "name": "g", "input": ""}]})),
+        answer(json!({"status": "completed", "output": [
+            {"type": "message", "content": [text()]},
+            {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"},
+            {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"}]})),
+        chat(
+            json!({"content": rule, "tool_calls": [call(), call()]}),
+            "tool_calls",
+        ),
         answer(json!({"status": "completed", "output": [
             {"type": "mcp_approval_request", "id": "mcpr_1", "name": "f"}]})),
         // Items without anything to use or to do
@@ -460,8 +472,9 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     let expected = [
         ("a new reason", 1),
         ("content_filter", 1),
-        ("empty", 30),
+        ("empty", 21),
         ("incomplete", 5),
+        ("invalid_tool_calls", 12),
         ("length", 1),
         ("max_output_tokens", 1),
         ("refusal", 2),

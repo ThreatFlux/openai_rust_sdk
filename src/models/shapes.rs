@@ -90,6 +90,45 @@ impl fmt::Debug for Secret {
     }
 }
 
+/// JSON that this SDK doesn't model, next to credentials. It can hold one too, so `Debug` prints
+/// only the names of its fields. It can be used like the JSON value or map inside.
+#[derive(Clone, Default, PartialEq, Eq, Ser, De)]
+#[serde(transparent)]
+pub struct Unmodeled<T>(pub T);
+
+impl<T> From<T> for Unmodeled<T> {
+    fn from(value: T) -> Self {
+        Self(value)
+    }
+}
+
+impl<T> std::ops::Deref for Unmodeled<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> std::ops::DerefMut for Unmodeled<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+
+impl<T: serde::Serialize> fmt::Debug for Unmodeled<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let hidden = format_args!("***");
+        match serde_json::to_value(&self.0) {
+            Ok(Value::Object(fields)) => f
+                .debug_map()
+                .entries(fields.keys().map(|name| (name, &hidden)))
+                .finish(),
+            _ => f.write_str("***"),
+        }
+    }
+}
+
 /// A request field that can be left out, reset with `null` or set
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Change<T> {
@@ -251,7 +290,7 @@ macro_rules! keep_settings {
                 let tool = Self::deserialize(&raw).map_err(serde::de::Error::custom)?;
                 let has_settings = raw.as_object().is_some_and(|fields| fields.len() > 1);
                 Ok(match tool {
-                    $(Self::$bare)|+ if has_settings => Self::Other(raw),
+                    $(Self::$bare)|+ if has_settings => Self::Other(raw.into()),
                     tool => tool,
                 })
             }
@@ -288,5 +327,21 @@ mod tests {
         assert_eq!(format!("{secret:?}"), "Secret(***)");
         assert_eq!(secret.expose(), "hunter2");
         assert_eq!(serde_json::to_value(secret).unwrap(), "hunter2");
+    }
+
+    #[test]
+    fn unmodeled_json_shows_only_the_names_of_its_fields() {
+        let raw = json!({"auth": {"token": "hunter2"}});
+        let value = Unmodeled::from(raw.clone());
+        assert_eq!(format!("{value:?}"), r#"{"auth": ***}"#);
+        assert_eq!(value["auth"]["token"], "hunter2");
+        assert_eq!(serde_json::to_value(&value).unwrap(), raw);
+        assert_eq!(
+            serde_json::from_value::<Unmodeled<Value>>(raw).unwrap(),
+            value
+        );
+        for value in [json!("hunter2"), json!(["hunter2"])] {
+            assert_eq!(format!("{:?}", Unmodeled(value)), "***");
+        }
     }
 }

@@ -4,7 +4,7 @@ use crate::models::responses::ResponseRequest;
 
 use super::client::{FunctionCallEvent, FunctionConfig, FunctionsApi};
 use super::helpers::FunctionResponseResult;
-use super::turns::Turn;
+use super::turns::{Turn, check_results};
 
 impl FunctionsApi {
     /// Ask the model, letting it call functions.
@@ -32,8 +32,8 @@ impl FunctionsApi {
 
     /// Send the results of function calls and let the model go on.
     ///
-    /// The conversation continues from the reply that made the calls: pass the results of all
-    /// calls of that reply together. Model, tools and other options come from
+    /// The conversation continues from the reply that made the calls: pass one result for each call
+    /// of that reply, together. Anything else is an error, and nothing is sent. Model, tools and other options come from
     /// `original_request` and `config`; the input of `original_request` was sent before.
     ///
     /// This client and its clones remember the last 256 replies whose calls are unanswered. Use
@@ -55,7 +55,7 @@ impl FunctionsApi {
     /// Send the results of the calls in `reply`, which another client may have received.
     ///
     /// With a reply of Chat Completions, `original_request` must hold the whole conversation
-    /// before that reply.
+    /// before that reply. As above, `results` has to answer every call of the reply.
     pub async fn submit_function_results_to(
         &mut self,
         reply: &FunctionResponseResult,
@@ -64,6 +64,7 @@ impl FunctionsApi {
         config: &FunctionConfig,
     ) -> Result<FunctionResponseResult> {
         require_results(&results)?;
+        check_results(&results, &reply.function_calls)?;
         let turn = if reply.response.get("choices").is_some() {
             Turn::from_chat(self.chat_messages(original_request)?, &reply.response)
         } else {

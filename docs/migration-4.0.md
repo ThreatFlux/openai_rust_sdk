@@ -65,6 +65,7 @@ transcript of what was said.
 | A response that isn't finished had no finish reason, or `tool_calls` | It has the reason: `length` at the token limit, others as the API names them, such as `content_filter`, and `incomplete` if there is none. Check `is_incomplete()`, which covers them all, instead of comparing the finish reason. |
 | `FunctionsApi` counted the calls of an answer that was cut off as pending | It doesn't, so `submit_function_results` refuses results for them. An answer without a known finish reason counts as cut off. |
 | `FunctionsApi::get_pending_calls` returned references to the calls of that client | It returns the calls, oldest first. Clones of a client share them, and so does `clear_state`. The call history stays each client's own. |
+| `submit_function_results` took the results of some of a reply's calls | It needs one result for each call of the reply, together, and otherwise returns an error without sending anything. So does `submit_function_results_to`. |
 | Tool calls without an ID, a name or arguments, with a repeated ID, or cut off in a complete response were dropped, merged or passed on | They are errors, also at the end of a function stream. So is an answer that ends with tool calls but has none. |
 | `ResponsesApi` returned an empty result for a reply that held only an error | The error is returned. A reply without choices is an error too. |
 | Methods that return only text returned `""` for a response without any | It is an error, unless the model refused |
@@ -117,7 +118,10 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 | `WebSearchConfig` `max_results` and `time_range` | Removed, with their builder methods. `search_context_size` sets how much is read. |
 | `ImageGenerationConfig` `style` and `n` | Removed, with the builder methods `style` and `count` |
 
-`EnhancedTool::Raw` sends a tool that the crate doesn't know.
+`EnhancedTool::Raw` sends a tool that the crate doesn't know: `EnhancedTool::Raw(json.into())`. It
+holds an `Unmodeled<Value>`, which you can read like the JSON value inside, but whose `Debug` output
+leaves the values out, because they can include a credential. So do the `Other` variants and the
+`extra` fields of other types that take credentials, such as MCP tools.
 
 ## Responses
 
@@ -195,7 +199,8 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
   every model.
 - `BatchApi::generate_batch_report` returns an error when it can't read one of its files,
   instead of a report without them. It counts the second line with a custom ID as `duplicate`, and
-  a reply without an ID as `unreadable`.
+  a reply without an ID as `unreadable`. A reply with tool calls that can't be answered, for
+  example two with the same ID, counts as `invalid_tool_calls`.
 - `BatchApi::process_yara_results` returns an error, and writes nothing, when two rules have the
   same custom ID.
 - `get_batch_errors` returns an error for a batch that failed without saying why.

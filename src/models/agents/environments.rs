@@ -1,6 +1,6 @@
 //! Workspaces an agent runs in, their files, and reusable templates
 
-use crate::models::shapes::{Secret, setters, string_enum};
+use crate::models::shapes::{Secret, Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -423,7 +423,7 @@ pub enum EnvironmentConfig {
     SelfHosted(SelfHostedEnvironmentConfig),
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Settings of an OpenAI-hosted workspace.
@@ -472,7 +472,7 @@ pub struct HostedEnvironmentConfig {
     pub container_size: Option<ContainerSize>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl HostedEnvironmentConfig {

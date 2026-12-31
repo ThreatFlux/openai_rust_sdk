@@ -128,7 +128,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   mark ([RUSTSEC-2026-0733](https://rustsec.org/advisories/RUSTSEC-2026-0733)), with
   a parser of the crate's own.
 - Debug output of administration replies no longer shows new API keys and signing
-  secrets.
+  secrets. Types that take or hold a credential, such as MCP tools and vault
+  credentials, print only the names of fields that the crate doesn't know.
 - IDs are escaped in the paths of files, uploads, Batch, vector stores, containers,
   models and administration, and an empty ID, `.` or `..` is refused. Before,
   `delete_project_user("..", user)` removed the user from the organization.
@@ -150,6 +151,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   `FunctionsApi` doesn't count them as pending.
   `is_incomplete` of `FunctionResponseResult` and `ResponseResult` tells whether one
   was, also at the end of a function stream.
+- `submit_function_results` and `submit_function_results_to` refuse results that don't answer
+  every call of the reply, each once, before they send anything.
 - Clones of `FunctionsApi` agree on the calls that wait for results: once one of them has sent
   the results, the others no longer list the calls. `clear_state` clears them for all.
 - `WebhookVerifier::unwrap` accepts deliveries without `object`.
@@ -195,8 +198,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   - The methods that return only text give an error for a response that isn't finished, or has
     neither text nor a refusal.
   - Two rules with the same custom ID are an error in `process_yara_results`, which overwrote the
-    first. Batch reports count the second line with an ID as `duplicate`, and a reply without an
-    ID as `unreadable`.
+    first. Batch reports count the second line with an ID as `duplicate`, a reply without an
+    ID as `unreadable`, and one with tool calls that can't be answered as `invalid_tool_calls`.
   - `get_batch_errors` returns an error for a batch that failed without saying why.
   - `find_most_similar` and `embed_with_dimensions` return an error for embeddings that can't be
     compared or have another length.

@@ -48,9 +48,16 @@ macro_rules! open_enum {
     };
 }
 
+/// Type of the fields that this crate doesn't know. An object marked `@secret` holds a
+/// credential, so its `Debug` output leaves their values out.
+macro_rules! extra_fields {
+    () => { serde_json::Map<String, serde_json::Value> };
+    (secret) => { $crate::models::shapes::Unmodeled<serde_json::Map<String, serde_json::Value>> };
+}
+
 /// A reply object. Fields this crate doesn't know stay in `extra`.
 macro_rules! reply {
-    ($(#[$meta:meta])* $name:ident { $($(#[$fmeta:meta])* $field:ident: $ty:ty,)+ }) => {
+    ($(#[$meta:meta])* $(@$secret:ident)? $name:ident { $($(#[$fmeta:meta])* $field:ident: $ty:ty,)+ }) => {
         $(#[$meta])*
         #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
         #[allow(clippy::struct_excessive_bools)]
@@ -58,7 +65,7 @@ macro_rules! reply {
             $($(#[$fmeta])* pub $field: $ty,)+
             /// Fields this version of the crate doesn't know
             #[serde(flatten)]
-            pub extra: serde_json::Map<String, serde_json::Value>,
+            pub extra: $crate::models::wire::extra_fields!($($secret)?),
         }
     };
 }
@@ -139,7 +146,7 @@ macro_rules! request {
 macro_rules! settings {
     (
         $(#[$meta:meta])*
-        $name:ident {
+        $(@$secret:ident)? $name:ident {
             $( $(#[$fmeta:meta])* $field:ident: $ty:ty => $with:ident, )*
             $( @nullable { $( $(#[$nmeta:meta])* $nfield:ident: $nty:ty => $nwith:ident, $clear:ident, )+ } )?
         }
@@ -160,7 +167,7 @@ macro_rules! settings {
             )+)?
             /// Fields this SDK doesn't model
             #[serde(flatten)]
-            pub extra: Map<String, Value>,
+            pub extra: $crate::models::wire::extra_fields!($($secret)?),
         }
 
         impl $name {
@@ -201,7 +208,7 @@ macro_rules! settings {
 macro_rules! object {
     (
         $(#[$meta:meta])*
-        $name:ident {
+        $(@$secret:ident)? $name:ident {
             $( $(#[$rmeta:meta])* $rfield:ident: $rty:ty, )*
             $( @optional { $( $(#[$ometa:meta])* $ofield:ident: $oty:ty, )+ } )?
         }
@@ -218,7 +225,7 @@ macro_rules! object {
             )+)?
             /// Fields this SDK doesn't model
             #[serde(flatten)]
-            pub extra: Map<String, Value>,
+            pub extra: $crate::models::wire::extra_fields!($($secret)?),
         }
     };
 }
@@ -335,4 +342,6 @@ where
     Ok(<Option<T> as serde::Deserialize>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-pub(crate) use {object, open_enum, reply, request, settings, tool_builder, tool_config};
+pub(crate) use {
+    extra_fields, object, open_enum, reply, request, settings, tool_builder, tool_config,
+};

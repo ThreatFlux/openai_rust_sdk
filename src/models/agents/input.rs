@@ -1,6 +1,6 @@
 //! What a caller sends into a session: messages, tool results, approvals and outcomes
 
-use crate::models::shapes::{Secret, setters, string_enum, text_or_list};
+use crate::models::shapes::{Secret, Unmodeled, setters, string_enum, text_or_list};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -287,7 +287,7 @@ pub struct BrowserFieldValue {
     pub value: Secret,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl BrowserFieldValue {
@@ -297,7 +297,7 @@ impl BrowserFieldValue {
         Self {
             field_id: field_id.into(),
             value: value.into(),
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -453,7 +453,7 @@ pub enum ComputerUseResponse {
     },
     /// An answer this SDK doesn't model, as received
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl ComputerUseResponse {

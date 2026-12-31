@@ -1,6 +1,6 @@
 //! Tools of Realtime sessions
 
-use crate::models::shapes::{Change, Secret, string_enum};
+use crate::models::shapes::{Change, Secret, Unmodeled, string_enum};
 use crate::models::wire::settings;
 use crate::{De, Ser};
 use serde_json::{Map, Value};
@@ -19,7 +19,7 @@ pub enum RealtimeTool {
     Mcp(Box<RealtimeMcpTool>),
     /// A tool this SDK doesn't model
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl From<RealtimeFunctionTool> for RealtimeTool {
@@ -111,7 +111,7 @@ pub enum RealtimeMcpApproval {
 
 settings! {
     /// Tools of a remote MCP server. Set one of `server_url`, `connector_id` and `tunnel_id`.
-    RealtimeMcpTool {
+    @secret RealtimeMcpTool {
         /// Label that identifies the server in tool calls. Required.
         server_label: String => with_server_label,
         /// URL of the server

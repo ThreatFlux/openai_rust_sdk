@@ -1,6 +1,6 @@
 //! Encryption keys and storage that you manage in your own cloud account
 
-use crate::models::shapes::Secret;
+use crate::models::shapes::{Secret, Unmodeled};
 use crate::models::wire::{open_enum, reply, request};
 use crate::{De, Ser};
 use serde_json::Value;
@@ -264,7 +264,7 @@ pub enum ExternalStorageProvider {
     },
     /// Storage this version of the crate doesn't know
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 open_enum! {

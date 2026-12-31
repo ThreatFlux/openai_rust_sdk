@@ -4,7 +4,7 @@ use super::{
     CodeInterpreterConfig, ComputerUsePreviewConfig, FileSearchConfig, FunctionTool,
     ImageGenerationConfig, McpTool, ShellEnvironment, WebSearchConfig, WebSearchPreviewConfig,
 };
-use crate::models::shapes::{setters, string_enum};
+use crate::models::shapes::{Unmodeled, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::Value;
 
@@ -324,5 +324,5 @@ pub enum EnhancedTool {
 
     /// A tool that this SDK doesn't model, sent as it is
     #[serde(untagged)]
-    Raw(Value),
+    Raw(Unmodeled<Value>),
 }

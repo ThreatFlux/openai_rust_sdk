@@ -1,7 +1,7 @@
 //! Tools of the Responses model behind a session
 
 use crate::models::containers::{ContainerMemoryLimit, ContainerNetworkPolicy, ContainerSkill};
-use crate::models::shapes::{Secret, keep_settings, setters, string_enum};
+use crate::models::shapes::{Secret, Unmodeled, keep_settings, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -191,7 +191,7 @@ pub struct LiveMcpTool {
     pub defer_loading: Option<bool>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveMcpTool {
@@ -352,7 +352,7 @@ pub enum LiveTool {
     ApplyPatch,
     /// A tool this SDK doesn't model, kept as raw JSON.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 keep_settings! {

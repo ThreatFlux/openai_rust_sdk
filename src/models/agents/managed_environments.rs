@@ -5,7 +5,7 @@ use super::environments::{
     EnvironmentStatus, EnvironmentType, FileInput, InlinePlugin, MountedFile, NetworkPolicy,
     SetupCommand, SkillInput,
 };
-use crate::models::shapes::{Change, Secret, setters};
+use crate::models::shapes::{Change, Secret, Unmodeled, setters};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -159,7 +159,7 @@ pub struct CreateEnvironmentTemplateRequest {
     pub name: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CreateEnvironmentTemplateRequest {
@@ -222,7 +222,7 @@ pub struct UpdateEnvironmentTemplateRequest {
     pub files: Change<Vec<FileInput>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl UpdateEnvironmentTemplateRequest {

@@ -1,6 +1,6 @@
 //! Tools an agent can use
 
-use crate::models::shapes::{Secret, keep_settings, setters, string_enum};
+use crate::models::shapes::{Secret, Unmodeled, keep_settings, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -90,7 +90,7 @@ pub enum McpTransport {
     Stdio(McpStdioTransport),
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// An MCP server reached over HTTP.
@@ -107,7 +107,7 @@ pub struct McpHttpTransport {
     pub headers: Option<HashMap<String, Secret>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl McpHttpTransport {
@@ -118,7 +118,7 @@ impl McpHttpTransport {
             server_url: server_url.into(),
             authorization: None,
             headers: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -149,7 +149,7 @@ pub struct McpStdioTransport {
     pub env_vars: Option<Vec<String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl McpStdioTransport {
@@ -162,7 +162,7 @@ impl McpStdioTransport {
             cwd: cwd.into(),
             env: None,
             env_vars: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -231,7 +231,7 @@ pub enum AgentTool {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 keep_settings! { AgentTool: ToolSearch | Automations }
@@ -312,7 +312,7 @@ pub struct McpTool {
     pub connection_origin: Option<McpConnectionOrigin>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl McpTool {
@@ -327,7 +327,7 @@ impl McpTool {
             allowed_tools: None,
             required: None,
             connection_origin: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }

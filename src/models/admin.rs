@@ -97,7 +97,7 @@ pub type ProjectRateLimitList = AdminList<ProjectRateLimit>;
 
 reply! {
     /// An organization administration API key.
-    AdminApiKey {
+    @secret AdminApiKey {
         /// Always `organization.admin_api_key`
         object: String,
         /// Key ID
