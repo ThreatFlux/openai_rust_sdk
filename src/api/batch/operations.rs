@@ -43,9 +43,16 @@ impl<'a> BatchOperations<'a> {
         self.create_batch_with_request(&request).await
     }
 
-    /// Create a batch with all options of the request
+    /// Create a batch with all options of the request.
+    ///
+    /// The request is sent once, whatever the client's retry policy is, because a retry after a
+    /// timeout could run the batch twice.
     pub async fn create_batch_with_request(&self, request: &CreateBatchRequest) -> Result<Batch> {
-        self.http_client.post("/v1/batches", request).await
+        let request = self
+            .http_client
+            .request(Method::POST, "/v1/batches")
+            .json(request)?;
+        Ok(request.without_retries().send().await?.data)
     }
 
     /// Retrieves the current status of a batch

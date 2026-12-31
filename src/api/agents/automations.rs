@@ -25,8 +25,11 @@ impl AgentsApi {
 }
 
 endpoints! { AgentsApi {
-    /// Create an automation that runs an agent on a schedule or at a set time
-    post create_automation(; CreateAutomationRequest) -> Automation = ["agents", "automations"];
+    /// Create an automation that runs an agent on a schedule or at a set time.
+    ///
+    /// The request is sent once, whatever the client's retry policy is, because a retry
+    /// after a timeout could create a second automation.
+    post_once create_automation(; CreateAutomationRequest) -> Automation = ["agents", "automations"];
     /// Retrieve an automation
     get retrieve_automation(automation_id) -> Automation = ["agents", "automations", automation_id];
     /// Update an automation

@@ -2,6 +2,7 @@
 
 use super::*;
 use openai_rust_sdk::OpenAIError;
+use openai_rust_sdk::api::base::{HttpClient, RetryPolicy};
 use openai_rust_sdk::api::batch::{
     Batch, BatchApi, BatchEndpoint, BatchStatus, CreateBatchRequest,
 };
@@ -52,4 +53,39 @@ async fn api_errors_are_reported() {
     let error = api.create_batch("file_1", "/v1/nope").await.unwrap_err();
     assert!(!matches!(error, OpenAIError::ParseError(_)));
     assert!(error.to_string().contains("Unknown endpoint"), "{error}");
+}
+
+#[tokio::test]
+async fn a_batch_is_created_once() {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/batches"))
+        .respond_with(ResponseTemplate::new(500).insert_header("retry-after-ms", "1"))
+        .mount(&server)
+        .await;
+    let http = HttpClient::builder("test-key")
+        .base_url(server.uri())
+        .retry(RetryPolicy::with_max_retries(2))
+        .build()
+        .unwrap();
+    let api = Api::from_http_client(http);
+    assert!(api.create_batch("file_1", "/v1/responses").await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    // Reading can be repeated.
+    assert!(api.list_batches(None, None).await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn an_unusable_batch_file_is_not_uploaded() {
+    let server = MockServer::start().await;
+    let api = Api::new_with_base_url("test-key".to_string(), server.uri()).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    for (name, content, message) in [("empty.jsonl", "", "empty"), ("batch.json", "{}", "JSONL")] {
+        let file = folder.path().join(name);
+        std::fs::write(&file, content).unwrap();
+        let error = api.upload_batch_file(&file).await.unwrap_err();
+        assert!(matches!(error, OpenAIError::InvalidRequest(_)), "{error:?}");
+        assert!(error.to_string().contains(message), "{error}");
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
 }

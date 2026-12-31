@@ -7,6 +7,7 @@ use crate::api::base::HttpClient;
 use crate::api::rest::path;
 use crate::api::shared_utilities::FormBuilder;
 use crate::error::{OpenAIError, Result};
+use crate::models::files::{FilePurpose, FileUploadRequest};
 use std::path::Path;
 use tokio::fs;
 
@@ -25,7 +26,7 @@ impl<'a> FileOperations<'a> {
         Self { http_client }
     }
 
-    /// Uploads a JSONL file for batch processing
+    /// Uploads a JSONL file for batch processing: a `.jsonl` file of at most 200 MB that isn't empty
     pub async fn upload_batch_file(&self, file_path: &Path) -> Result<FileUploadResponse> {
         let file_contents = crate::helpers::read_bytes(file_path).await?;
 
@@ -34,9 +35,13 @@ impl<'a> FileOperations<'a> {
             .and_then(|n| n.to_str())
             .unwrap_or("batch_input.jsonl");
 
+        let request =
+            FileUploadRequest::new(file_contents, filename.to_string(), FilePurpose::Batch);
+        request.validate().map_err(OpenAIError::invalid_request)?;
+
         let form = FormBuilder::create_jsonl_upload_form(
-            file_contents,
-            filename.to_string(),
+            request.file,
+            request.filename,
             "batch".to_string(),
         )?;
 

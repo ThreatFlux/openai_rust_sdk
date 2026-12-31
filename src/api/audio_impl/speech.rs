@@ -15,6 +15,7 @@ use super::types::{
 use crate::api::audio::AudioApi;
 use crate::api::event_stream::{EventStream, decode_events};
 use crate::models::audio::{SpeechStreamEvent, SpeechStreamFormat};
+use reqwest::header::CONTENT_TYPE;
 
 /// Content type of a speech format
 const fn requested_type(format: Option<&AudioFormat>) -> &'static str {
@@ -28,6 +29,26 @@ const fn requested_type(format: Option<&AudioFormat>) -> &'static str {
     }
 }
 
+/// Refuse a request whose reply would be events instead of audio
+fn refuse_events(request: &AudioSpeechRequest) -> Result<()> {
+    if request.stream_format == Some(SpeechStreamFormat::Sse) {
+        return Err(OpenAIError::invalid_request(
+            "the sse stream format needs create_speech_events",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether a reply holds JSON, such as an error, in place of audio
+fn is_json(content_type: &str) -> bool {
+    content_type.starts_with("application/json")
+}
+
+/// The error for a reply without audio
+fn no_audio() -> OpenAIError {
+    OpenAIError::parsing("The reply has no audio")
+}
+
 impl AudioApi {
     /// Create speech from text using text-to-speech.
     ///
@@ -38,19 +59,13 @@ impl AudioApi {
         note = "every /v1/audio/speech model shuts down on 2027-01-06; use RealtimeSpeech"
     )]
     pub async fn create_speech(&self, request: &AudioSpeechRequest) -> Result<AudioSpeechResponse> {
-        if request.stream_format == Some(SpeechStreamFormat::Sse) {
-            return Err(OpenAIError::invalid_request(
-                "the sse stream format needs create_speech_events",
-            ));
-        }
+        refuse_events(request)?;
         let (audio_data, content_type) = self
             .http_client()
             .post_bytes_with_content_type("/v1/audio/speech", request)
             .await?;
-        if audio_data.is_empty() || content_type.starts_with("application/json") {
-            return Err(OpenAIError::ParseError(
-                "The reply has no audio".to_string(),
-            ));
+        if audio_data.is_empty() || is_json(&content_type) {
+            return Err(no_audio());
         }
 
         let content_type = if content_type == "application/octet-stream" {
@@ -62,7 +77,8 @@ impl AudioApi {
         Ok(AudioSpeechResponse::new(audio_data, content_type))
     }
 
-    /// Create speech with streaming response
+    /// Create speech with streaming response. For `stream_format` `sse`, call
+    /// [`create_speech_events`](Self::create_speech_events).
     #[deprecated(
         since = "4.0.0",
         note = "every /v1/audio/speech model shuts down on 2027-01-06; use RealtimeSpeech"
@@ -71,10 +87,15 @@ impl AudioApi {
         &self,
         request: &AudioSpeechRequest,
     ) -> Result<impl tokio_stream::Stream<Item = Result<Bytes>>> {
+        refuse_events(request)?;
         let response = self
             .http_client()
             .post_stream("/v1/audio/speech", request)
             .await?;
+        let content_type = response.headers().get(CONTENT_TYPE);
+        if content_type.is_some_and(|value| value.to_str().is_ok_and(is_json)) {
+            return Err(no_audio());
+        }
 
         let stream = response
             .bytes_stream()

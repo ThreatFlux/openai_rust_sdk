@@ -383,3 +383,16 @@ fn test_helper_functions() {
         })
     );
 }
+
+#[test]
+fn one_language_and_several_replace_each_other() {
+    let several = || RealtimeTranscription::new().with_languages(vec!["de".into(), "en".into()]);
+    let one = several().with_language("fr");
+    assert_eq!(
+        serde_json::to_value(&one).unwrap(),
+        json!({"language": "fr"})
+    );
+    let several = one.with_languages(several().languages.unwrap());
+    let sent = json!({"languages": ["de", "en"]});
+    assert_eq!(serde_json::to_value(several).unwrap(), sent);
+}

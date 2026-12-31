@@ -404,6 +404,28 @@ async fn other_agent_writes_match_the_documented_bodies() {
     server.verify().await;
 }
 
+#[test]
+fn settings_that_exclude_each_other_replace_each_other() {
+    let target = || {
+        NewSessionTargetConfig::new(EnvironmentConfig::None, Vec::new())
+            .with_agent_id("agent_1")
+            .with_agent(SessionAgentConfig::default())
+    };
+    assert!(target().agent.is_some() && target().agent_id.is_none());
+    let saved = target().with_agent_id("agent_1");
+    assert!(saved.agent.is_none() && saved.agent_id.is_some());
+
+    let template = HostedEnvironmentConfig::new()
+        .with_environment_id("env_1")
+        .with_environment_template_id("tpl_1")
+        .with_files(Vec::new());
+    let sent = json!({"environment_template_id": "tpl_1", "files": []});
+    assert_eq!(serde_json::to_value(&template).unwrap(), sent);
+    let existing = template.with_environment_id("env_1");
+    let sent = json!({"environment_id": "env_1"});
+    assert_eq!(serde_json::to_value(existing).unwrap(), sent);
+}
+
 #[tokio::test]
 async fn work_is_started_twice_only_with_an_idempotency_key() {
     let server = MockServer::start().await;
@@ -421,19 +443,29 @@ async fn work_is_started_twice_only_with_an_idempotency_key() {
     let hosted = EnvironmentConfig::OpenAiHosted(Box::new(HostedEnvironmentConfig::new()));
     let environment = CreateAgentEnvironmentRequest::new(hosted);
     let events = [SessionInputEvent::message("Hi")];
+    let target = NewSessionTargetConfig::new(EnvironmentConfig::None, Vec::new());
+    let automation = CreateAutomationRequest::new(
+        "daily",
+        AutomationTargetConfig::NewSession(Box::new(target)),
+        AutomationSchedule::Periodic {
+            expression: "0 9 * * *".into(),
+            timezone: "Europe/Paris".into(),
+        },
+    );
 
     assert!(api.create_session(&session).await.is_err());
     assert!(api.create_session_stream(&session).await.is_err());
     assert!(api.create_automation_invocation("auto_1").await.is_err());
+    assert!(api.create_automation(&automation).await.is_err());
     assert!(api.create_environment(&environment, None).await.is_err());
     assert!(api.send_session_events("s", &events, None).await.is_err());
-    assert_eq!(server.received_requests().await.unwrap().len(), 5);
+    assert_eq!(server.received_requests().await.unwrap().len(), 6);
 
     let sent = api.send_session_events("s", &events, Some("key-1")).await;
     assert!(sent.is_err());
     let requests = server.received_requests().await.unwrap();
-    assert_eq!(requests.len(), 7);
-    for request in &requests[5..] {
+    assert_eq!(requests.len(), 8);
+    for request in &requests[6..] {
         assert_eq!(request.headers["idempotency-key"], "key-1");
     }
 }

@@ -481,22 +481,37 @@ impl HostedEnvironmentConfig {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Use an existing environment. It replaces every other setting, and any other setting
+    /// replaces it, because the API doesn't take them together.
+    #[must_use]
+    pub fn with_environment_id(self, environment_id: impl Into<String>) -> Self {
+        Self {
+            environment_id: Some(environment_id.into()),
+            extra: self.extra,
+            ..Self::default()
+        }
+    }
+
+    /// Forget the existing environment, before a setting for a new one
+    fn leave_environment(&mut self) {
+        self.environment_id = None;
+    }
 }
 
 setters! {
     HostedEnvironmentConfig {
-        with_packages(packages: EnvironmentPackages);
-        with_setup_commands(setup_commands: Vec<SetupCommand>);
-        with_network(network: NetworkPolicy);
-        with_desktop(desktop: Desktop);
-        with_env(env: HashMap<String, Secret>);
-        with_capability_directories(capability_directories: Vec<String>);
-        with_skills(skills: Vec<SkillInput>);
-        with_plugins(plugins: Vec<InlinePlugin>);
-        with_files(files: Vec<FileInput>);
-        with_environment_id(environment_id: into String);
-        with_environment_template_id(environment_template_id: into String);
-        with_container_size(container_size: ContainerSize);
+        with_packages(packages: EnvironmentPackages) [after leave_environment];
+        with_setup_commands(setup_commands: Vec<SetupCommand>) [after leave_environment];
+        with_network(network: NetworkPolicy) [after leave_environment];
+        with_desktop(desktop: Desktop) [after leave_environment];
+        with_env(env: HashMap<String, Secret>) [after leave_environment];
+        with_capability_directories(capability_directories: Vec<String>) [after leave_environment];
+        with_skills(skills: Vec<SkillInput>) [after leave_environment];
+        with_plugins(plugins: Vec<InlinePlugin>) [after leave_environment];
+        with_files(files: Vec<FileInput>) [after leave_environment];
+        with_environment_template_id(environment_template_id: into String) [after leave_environment];
+        with_container_size(container_size: ContainerSize) [after leave_environment];
     }
 }
 

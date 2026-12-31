@@ -411,6 +411,9 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
             {"type": "shell_call", "call_id": "c1"},
             {"type": "shell_call_output", "call_id": "c1"}]})),
         answer(json!({"object": "list", "data": [{"object": "embedding", "embedding": [0.1]}]})),
+        answer(
+            json!({"object": "list", "data": [{"embedding": [1, -0.5]}, {"embedding": "zcw="}]}),
+        ),
         // Replies of the Responses API without an output
         answer(json!({"object": "response", "status": "incomplete", "output": null})),
         answer(json!({"object": "response", "status": "incomplete",
@@ -424,6 +427,9 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         // The same replies without a result
         answer(json!({"object": "list", "data": []})),
         answer(json!({"object": "list", "data": [{"embedding": []}]})),
+        answer(json!({"object": "list", "data": [{"embedding": [null]}]})),
+        answer(json!({"object": "list", "data": [{"embedding": [0.1, null]}]})),
+        answer(json!({"object": "list", "data": [{"embedding": [0.1, "0.2"]}]})),
         answer(json!({"object": "list", "model": "m"})),
         answer(json!({"created": 1, "data": [{"revised_prompt": "a"}]})),
         answer(json!({"id": "modr-1", "results": null})),
@@ -490,14 +496,14 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     let report = api.generate_batch_report(&results, None, &report).await;
     let report = report.unwrap();
     assert_eq!(report.total_responses, lines.len());
-    assert_eq!(report.successful_responses, 13);
+    assert_eq!(report.successful_responses, 14);
     assert_eq!(report.yara_rules_found, 2);
     let mut types: Vec<_> = report.error_types.into_iter().collect();
     types.sort();
     let expected = [
         ("a new reason", 1),
         ("content_filter", 1),
-        ("empty", 21),
+        ("empty", 24),
         ("incomplete", 5),
         ("invalid_tool_calls", 17),
         ("length", 1),

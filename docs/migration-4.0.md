@@ -185,6 +185,8 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `recommend_settings` returns current quality levels and sizes.
 - `generate_and_save_images` returns an error when an image isn't inline, or when there is
   none.
+- `create_speech_stream` returns an error for `stream_format` `sse`, like `create_speech`, and
+  for a reply that holds JSON instead of audio.
 - Cost helpers are deprecated, because the crate can't keep prices current.
   They return NaN for models without a known price.
 
@@ -213,6 +215,12 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `ModelUtils::sort_by_preference` and `get_recommended_model` prefer the newer model
   within a tier. The context window only breaks a tie, because it isn't known for
   every model.
+- `create_batch` is sent once, whatever the retry policy is, because a repeated request could run
+  the batch twice. `upload_batch_file` refuses a file that is empty, over 200 MB or not `.jsonl`.
+- `modify_vector_store` refuses files, a description and a chunking strategy, because the API
+  changes only the name, the expiration and the metadata of a store.
+- `mean_embedding` and `weighted_mean_embedding` return an empty list for embeddings of different
+  lengths instead of a panic.
 - `BatchApi::generate_batch_report` returns an error when it can't read one of its files,
   instead of a report without them. It counts the second line with a custom ID as `duplicate`, and
   a reply without an ID as `unreadable`. A reply with tool calls that can't be answered, for

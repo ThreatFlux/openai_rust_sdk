@@ -96,12 +96,18 @@ impl NewSessionTargetConfig {
             extra: Unmodeled::default(),
         }
     }
+
+    /// Forget the agent, before another one is set in either way
+    fn leave_agent(&mut self) {
+        self.agent = None;
+        self.agent_id = None;
+    }
 }
 
 setters! {
     NewSessionTargetConfig {
-        with_agent(agent: SessionAgentConfig);
-        with_agent_id(agent_id: into String);
+        with_agent(agent: SessionAgentConfig) [after leave_agent];
+        with_agent_id(agent_id: into String) [after leave_agent];
         with_vault_ids(vault_ids: Vec<String>);
         with_metadata(metadata: HashMap<String, String>);
     }

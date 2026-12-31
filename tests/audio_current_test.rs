@@ -514,10 +514,17 @@ async fn untyped_speech_has_the_requested_type() {
         let error = api(&server).create_speech(&request()).await.unwrap_err();
         assert!(error.to_string().contains("no audio"), "{error}");
     }
+    let (api, request) = (api(&server), request());
+    let error = api.create_speech_stream(&request).await.err().unwrap();
+    assert!(error.to_string().contains("no audio"), "{error}");
 
-    let events = request().with_stream_format(SpeechStreamFormat::Sse);
-    let error = api(&server).create_speech(&events).await.unwrap_err();
+    server.reset().await;
+    let events = request.with_stream_format(SpeechStreamFormat::Sse);
+    let error = api.create_speech(&events).await.unwrap_err();
     assert!(error.to_string().contains("create_speech_events"));
+    let error = api.create_speech_stream(&events).await.err().unwrap();
+    assert!(error.to_string().contains("create_speech_events"));
+    assert!(server.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test]

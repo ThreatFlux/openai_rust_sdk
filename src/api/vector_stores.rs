@@ -229,7 +229,14 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         request: VectorStoreRequest,
     ) -> Result<VectorStore> {
-        request.validate().map_err(OpenAIError::InvalidRequest)?;
+        if request.file_ids.is_some()
+            || request.description.is_some()
+            || request.chunking_strategy.is_some()
+        {
+            return Err(OpenAIError::invalid_request(
+                "Only the name, expiration and metadata of a vector store can change. Add files with create_vector_store_file_batch",
+            ));
+        }
         let vector_store_id = vector_store_id.into();
         let path = path(&["vector_stores", &vector_store_id])?;
         self.http_client.post(&path, &request).await

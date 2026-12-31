@@ -179,15 +179,20 @@ impl EmbeddingUtils {
         }
     }
 
-    /// Calculate the mean of multiple embeddings
+    /// The length of the embeddings, or `None` if there are none or they differ
+    fn common_length(embeddings: &[Vec<f32>]) -> Option<usize> {
+        let length = embeddings.first()?.len();
+        let is_same = embeddings.iter().all(|vector| vector.len() == length);
+        is_same.then_some(length)
+    }
+
+    /// Calculate the mean of multiple embeddings. It is empty if they have different lengths.
     #[must_use]
     #[allow(clippy::cast_precision_loss)]
     pub fn mean_embedding(embeddings: &[Vec<f32>]) -> Vec<f32> {
-        if embeddings.is_empty() {
+        let Some(dim) = Self::common_length(embeddings) else {
             return Vec::new();
-        }
-
-        let dim = embeddings[0].len();
+        };
         let mut mean = vec![0.0; dim];
 
         for embedding in embeddings {
@@ -204,14 +209,17 @@ impl EmbeddingUtils {
         mean
     }
 
-    /// Calculate weighted mean of embeddings
+    /// Calculate weighted mean of embeddings. It is empty if they have different lengths, or not
+    /// one weight each.
     #[must_use]
     pub fn weighted_mean_embedding(embeddings: &[Vec<f32>], weights: &[f32]) -> Vec<f32> {
-        if embeddings.is_empty() || embeddings.len() != weights.len() {
+        let Some(dim) = Self::common_length(embeddings) else {
+            return Vec::new();
+        };
+        if embeddings.len() != weights.len() {
             return Vec::new();
         }
 
-        let dim = embeddings[0].len();
         let mut weighted_mean = vec![0.0; dim];
         let total_weight: f32 = weights.iter().sum();
 
@@ -274,5 +282,14 @@ mod tests {
         ];
         let mean = EmbeddingUtils::mean_embedding(&embeddings);
         assert_eq!(mean, vec![4.0, 5.0, 6.0]);
+
+        let weighted = EmbeddingUtils::weighted_mean_embedding(&embeddings, &[1.0, 0.0, 1.0]);
+        assert_eq!(weighted, vec![4.0, 5.0, 6.0]);
+        for different in [[vec![1.0], vec![1.0, 2.0]], [vec![1.0, 2.0], vec![1.0]]] {
+            let empty: Vec<f32> = Vec::new();
+            assert_eq!(EmbeddingUtils::mean_embedding(&different), empty);
+            let weighted = EmbeddingUtils::weighted_mean_embedding(&different, &[1.0, 1.0]);
+            assert_eq!(weighted, empty);
+        }
     }
 }

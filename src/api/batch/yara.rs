@@ -3,9 +3,12 @@
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
-/// Start of a rule, with the imports before it. The first group is the name of the rule.
+/// Start of a rule, with the imports, includes and comments before it. The first group is the name
+/// of the rule.
 static RULE_START: LazyLock<Regex> = LazyLock::new(|| {
-    let imports = r#"(?:import\s+"[^"]+"\s+)*"#;
+    // Each comment is matched to its end, so that nothing in it counts as the rule.
+    let gap = r"(?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)";
+    let imports = format!(r#"(?:\b(?:import|include)\s+"[^"]+"{gap}+)*"#);
     let rule = r"\b(?:(?:private|global)\s+)*rule\s+([A-Za-z_]\w*)\s*(?::[\w\s]+)?\{";
     Regex::new(&format!("{imports}{rule}")).expect("the pattern is valid")
 });
@@ -17,27 +20,31 @@ impl YaraProcessor {
     /// Extracts YARA rule content from AI response text.
     ///
     /// This is the first Markdown code block with a rule, one marked as `yara` before others, or
-    /// else the first rule in the text. Without a rule, such as `rule name { condition: true }`,
-    /// it is `None`.
+    /// else the first rule in the text, with the rules that follow it directly. Without a rule,
+    /// such as `rule name { condition: true }`, it is `None`.
     pub fn extract_yara_rule(content: &str) -> Option<String> {
-        let (blocks, text) = split_code_blocks(content);
-        let (marked, others): (Vec<_>, Vec<_>) = blocks.into_iter().partition(|(language, _)| {
-            language.eq_ignore_ascii_case("yara") || language.eq_ignore_ascii_case("yar")
-        });
-        let blocks: Vec<_> = marked
-            .into_iter()
-            .chain(others)
-            .map(|(_, code)| code.trim())
-            .collect();
-        let whole = blocks.iter().find(|code| Self::validate_yara_rule(code));
-        whole
-            .copied()
-            .or_else(|| {
-                let mut blocks = blocks.iter();
-                blocks.find_map(|code| first_rule(code, &blank_literals(code)))
+        let (mut blocks, mut text) = fenced_blocks(content);
+        if blocks.is_empty() {
+            (blocks, text) = split_code_blocks(content);
+        }
+        let (marked, others): (Vec<_>, Vec<_>) =
+            blocks.into_iter().partition(|(mark, _)| is_yara(mark));
+        let mut blocks = marked.into_iter().chain(others);
+        blocks
+            .find_map(|(_, code)| {
+                let code = code.trim();
+                if Self::validate_yara_rule(code) {
+                    Some(code)
+                } else {
+                    first_rules(code, &blank_literals(code))
+                }
             })
             // Quotes and slashes in prose aren't literals.
-            .or_else(|| text.iter().find_map(|text| first_rule(text, text)))
+            .or_else(|| text.iter().find_map(|text| first_rules(text, text)))
+            // The backticks may be in a string of the rule, though no rule goes on after a block.
+            .or_else(|| {
+                first_rules(content, content).filter(|rule| !blank_literals(rule).contains("```"))
+            })
             .map(ToString::to_string)
     }
 
@@ -71,7 +78,8 @@ impl YaraProcessor {
 static LITERAL: LazyLock<Regex> = LazyLock::new(|| {
     let comment = r"//[^\n]*|/\*(?s:.*?)(?:\*/|\z)";
     let string = r#""(?:\\[^\n]|[^"\\\n])*"?"#;
-    let regex = r"/(?:\\[^\n]|[^/\\\n])*/?";
+    // Another slash is a division.
+    let regex = r"((?:[=(,]|\bmatches\b)\s*)/(?:\\[^\n]|[^/*\\\n])(?:\\[^\n]|[^/\\\n])*/?";
     Regex::new(&format!("{comment}|{string}|{regex}")).expect("the pattern is valid")
 });
 
@@ -84,12 +92,14 @@ static CONDITION: LazyLock<Regex> =
 fn blank_literals(code: &str) -> String {
     LITERAL
         .replace_all(code, |literal: &Captures<'_>| {
-            let text = &literal[0];
+            // What comes before a regular expression isn't a part of it.
+            let before = literal.get(1).map_or("", |before| before.as_str());
+            let text = &literal[0][before.len()..];
             let mark = &text[..1];
             if text.starts_with("//") || text.starts_with("/*") || text.len() < 2 {
                 " ".repeat(text.len())
             } else {
-                format!("{mark}{}{mark}", " ".repeat(text.len() - 2))
+                format!("{before}{mark}{}{mark}", " ".repeat(text.len() - 2))
             }
         })
         .into_owned()
@@ -105,18 +115,20 @@ fn is_between_rules(code: &str) -> bool {
     IMPORT.replace_all(code, "").trim().is_empty()
 }
 
-/// The first complete rule in the code. The starts of rules are searched for in `searched`, which
-/// is the code or has the same length.
-fn first_rule<'a>(code: &'a str, searched: &str) -> Option<&'a str> {
+/// The first complete rule in the code and the complete rules directly after it, which can refer to
+/// it. The start is searched for in `searched`, which is the code or has the same length.
+fn first_rules<'a>(code: &'a str, searched: &str) -> Option<&'a str> {
     let mut from = 0;
     while let Some(start) = RULE_START.find_at(searched, from) {
         if is_commented(searched, start.start()) {
-            from = start.end();
+            // A rule can follow an import that is commented out.
+            from = start.start() + 1;
             continue;
         }
         let rule = &code[start.start()..];
-        from = match rule_end(&blank_literals(rule), start.len()) {
-            Some((end, true)) => return Some(&rule[..end]),
+        let blank = blank_literals(rule);
+        from = match rule_end(&blank, start.len()) {
+            Some((end, true)) => return Some(&rule[..last_rule_end(&blank, end)]),
             // What is inside of a rule is no rule.
             Some((end, false)) => start.start() + end,
             None => start.end(),
@@ -125,8 +137,20 @@ fn first_rule<'a>(code: &'a str, searched: &str) -> Option<&'a str> {
     None
 }
 
+/// The end of the last complete rule that follows a rule, with only imports and comments in between.
+/// The code has no literals any more.
+fn last_rule_end(code: &str, mut end: usize) -> usize {
+    while let Some(next) = RULE_START.find_at(code, end) {
+        match rule_end(code, next.end()) {
+            Some((next_end, true)) if is_between_rules(&code[end..next.start()]) => end = next_end,
+            _ => break,
+        }
+    }
+    end
+}
+
 /// Whether the text at this position is in a comment. `//` in an address doesn't start one, and
-/// `/*` only does if the comment is closed.
+/// `/*` only does if the comment is closed and it isn't the end of a path such as `src/*`.
 fn is_commented(text: &str, position: usize) -> bool {
     let (before, after) = text.split_at(position);
     let line = before.rsplit('\n').next().unwrap_or_default();
@@ -134,8 +158,9 @@ fn is_commented(text: &str, position: usize) -> bool {
         .match_indices("//")
         .any(|(i, _)| !line[..i].ends_with(':'));
     let in_block = before
-        .rfind("/*")
-        .is_some_and(|open| !before[open..].contains("*/") && after.contains("*/"));
+        .rmatch_indices("/*")
+        .find(|(open, _)| !before[..*open].ends_with(|c: char| c.is_alphanumeric() || c == '/'))
+        .is_some_and(|(open, _)| !before[open..].contains("*/") && after.contains("*/"));
     in_line || in_block
 }
 
@@ -161,8 +186,47 @@ fn rule_end(code: &str, body: usize) -> Option<(usize, bool)> {
     None
 }
 
-/// The closed Markdown code blocks of a text, each with its language, which can be empty, and the
-/// text around them
+/// Whether the mark of a code block, such as `yara` or `yara-x title="a.yar"`, says it has rules
+fn is_yara(mark: &str) -> bool {
+    mark.get(..3)
+        .is_some_and(|start| start.eq_ignore_ascii_case("yar"))
+}
+
+/// The closed Markdown code blocks of a text, each with its mark, which can be empty, and the text
+/// around them. A fence has a line of its own, so three backticks in a string don't end the block.
+fn fenced_blocks(content: &str) -> (Vec<(&str, &str)>, Vec<&str>) {
+    let (mut blocks, mut text) = (Vec::new(), Vec::new());
+    // The fence, the mark, the start of its line and the start of the code
+    let mut open: Option<(&str, &str, usize, usize)> = None;
+    let (mut position, mut text_start) = (0, 0);
+    for line in content.split_inclusive('\n') {
+        let line_start = position;
+        position += line.len();
+        let line = line.trim();
+        let mark = line.trim_start_matches(['`', '~']);
+        let fence = &line[..line.len() - mark.len()];
+        match open {
+            Some((opened, language, start, code)) => {
+                if mark.is_empty() && fence.starts_with(opened) {
+                    text.push(&content[text_start..start]);
+                    blocks.push((language, &content[code..line_start]));
+                    text_start = position;
+                    open = None;
+                }
+            }
+            None if ["```", "~~~"].iter().any(|start| fence.starts_with(start))
+                && !mark.contains('`') =>
+            {
+                open = Some((fence, mark.trim(), line_start, position));
+            }
+            None => {}
+        }
+    }
+    text.push(&content[text_start..]);
+    (blocks, text)
+}
+
+/// The same as [`fenced_blocks`] for a text whose fences have no line of their own
 fn split_code_blocks(content: &str) -> (Vec<(&str, &str)>, Vec<&str>) {
     let parts: Vec<_> = content.split("```").collect();
     // Every second part is inside of a block. The last one is never closed.
@@ -244,6 +308,7 @@ mod tests {
             // Only an inner block is closed.
             "```yara\nrule demo { strings: $h = { 4D 5A } condition: $h\n```",
             "```yara\nrule demo { strings: $h = \"}\" condition: $h\n```",
+            "```yara\nrule demo { condition: true\n```\nThe set {a} is missing }",
         ] {
             assert_eq!(YaraProcessor::extract_yara_rule(text), None, "{text}");
         }
@@ -261,6 +326,86 @@ mod tests {
         let found = YaraProcessor::extract_yara_rule(&with_import).unwrap();
         assert_eq!(found, with_import["Use this: ".len()..]);
         assert_eq!(YaraProcessor::extract_rule_name(&found).unwrap(), "a");
+
+        // In a code block or not, comments between them change nothing.
+        for (before, imports) in [
+            ("", "import \"pe\"\n// Checks the header\n"),
+            (
+                "",
+                "import \"pe\" // for pe.is_pe\nimport \"math\"\n\n/* a\n * b **/\n",
+            ),
+            ("", "include \"b.yar\"\r\n// one\r\n// two\r\n"),
+            ("", "import \"pe\"\n// rule b { condition: false }\n"),
+            ("// import \"pe\"\n", ""),
+            ("/* import \"pe\" */ ", ""),
+        ] {
+            let expected = format!("{imports}{rule}");
+            let text = format!("Use this:\n{before}{expected}\nIt needs the module.");
+            for text in [text.clone(), format!("```yara\n{text}\n```")] {
+                let found = YaraProcessor::extract_yara_rule(&text);
+                assert_eq!(found.as_deref(), Some(&*expected), "{text}");
+            }
+        }
+        // A rule comes with those after it, which can need it or its import.
+        let rules = "import \"pe\"\nprivate rule b { condition: pe.is_pe }\n\n// c\nrule c { condition: b }";
+        for text in [
+            rules.to_string(),
+            format!("Two rules:\n{rules}\nThe first one is private."),
+            format!("~~~yara\n{rules}\n~~~"),
+            format!("```yara\n{rules}"),
+            format!("```yara\nTwo rules:\n{rules}\n```"),
+        ] {
+            let found = YaraProcessor::extract_yara_rule(&text);
+            assert_eq!(found.as_deref(), Some(rules), "{text}");
+        }
+        let commented = "import \"pe\"\n// rule b { condition: true }";
+        assert_eq!(YaraProcessor::extract_yara_rule(commented), None);
+    }
+
+    #[test]
+    fn a_marked_block_comes_first() {
+        let (old, new) = (
+            "rule old { condition: false }",
+            "rule new { condition: true }",
+        );
+        for text in [
+            format!("```\n{old}\n```\nFixed:\n```yara\n{new}\n...\n```"),
+            format!("```yara\n{new}\n...\n```\nIts test:\n```yara\n{old}\n```"),
+            format!("```\n{old}\n```\n```yara-x\n{new}\n```"),
+            format!("```\n{old}\n```\n```yara title=\"new.yar\"\n{new}\n```"),
+            format!("~~~\n{old}\n~~~\n  ~~~~ YARA\n{new}\n~~~~"),
+        ] {
+            let found = YaraProcessor::extract_yara_rule(&text);
+            assert_eq!(found.as_deref(), Some(new), "{text}");
+        }
+    }
+
+    #[test]
+    fn slashes_stars_and_backticks_in_a_rule_change_nothing() {
+        for rule in [
+            "rule a { condition: filesize / 1024 > 500 }",
+            "rule a { strings: $a = /x}\\/{2}/ condition: $a and (filesize)/2 > 1 }",
+            "rule a { condition: for any s in (/a}/, /b{/) : (s matches /c}/) }",
+            "rule a {\n strings:\n  $a = \"```powershell\" nocase\n condition:\n  $a\n}",
+        ] {
+            assert!(YaraProcessor::validate_yara_rule(rule), "{rule}");
+            for text in [
+                format!("```yara\n{rule}\n```"),
+                format!("```yara\n{rule}\nrule b\n```"),
+                format!("Here it is:\n{rule}\nGood luck."),
+            ] {
+                let found = YaraProcessor::extract_yara_rule(&text);
+                assert_eq!(found.as_deref(), Some(rule), "{text}");
+            }
+        }
+        let rule = "rule a {\n  /* header */\n  condition: true\n}";
+        for text in [
+            format!("It scans /tmp/* files:\n{rule}"),
+            format!("~~~yara\nIt scans /tmp/* files:\n{rule}\n~~~"),
+        ] {
+            let found = YaraProcessor::extract_yara_rule(&text);
+            assert_eq!(found.as_deref(), Some(rule), "{text}");
+        }
     }
 
     #[test]

@@ -353,7 +353,8 @@ fn read_other(body: &Value) -> Option<String> {
 fn is_result(item: &Value) -> bool {
     let numbers = item["embedding"].as_array();
     item["flagged"].is_boolean()
-        || numbers.is_some_and(|numbers| !numbers.is_empty())
+        || numbers
+            .is_some_and(|numbers| !numbers.is_empty() && numbers.iter().all(Value::is_number))
         || ["embedding", "b64_json", "url"]
             .iter()
             .any(|part| is_filled(&item[part]))

@@ -221,10 +221,20 @@ async fn a_file_batch_has_either_ids_or_files() {
     let one = file("file_1").with_chunking_strategy(ChunkingStrategy::Other);
     for error in [
         api.create_vector_store(store()).await.unwrap_err(),
-        api.modify_vector_store(STORE, store()).await.unwrap_err(),
         api.create_vector_store_file(STORE, one).await.unwrap_err(),
     ] {
         assert!(error.to_string().contains("only in replies"), "{error}");
+    }
+    // The API changes only the name, the expiration and the metadata.
+    for request in [
+        VectorStoreRequest::new().with_chunking_strategy(ChunkingStrategy::Auto),
+        VectorStoreRequest::builder().add_file_id("file_1").build(),
+        VectorStoreRequest::builder().description("New").build(),
+    ] {
+        let sent = api.modify_vector_store(STORE, request).await;
+        let error = sent.unwrap_err();
+        assert!(matches!(error, OpenAIError::InvalidRequest(_)), "{error:?}");
+        assert!(error.to_string().contains("can change"), "{error}");
     }
     assert!(server.received_requests().await.unwrap().is_empty());
 }

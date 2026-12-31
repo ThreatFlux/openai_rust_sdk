@@ -165,8 +165,8 @@ asks, up to a limit, and otherwise backs off with jitter.
 A request that timed out may still have reached OpenAI, so a retry can repeat its
 effect or its cost. `ApiRequest::without_retries` switches retries off for one
 request. The SDK does so when it starts a Realtime call or a Live session over HTTP,
-when it places or transfers a phone call, and for the Agents API calls that start new
-work without an idempotency key. File uploads are always sent once, because their body
+when it places or transfers a phone call, when it creates a batch or an automation, and
+for the Agents API calls that start new work without an idempotency key. File uploads are always sent once, because their body
 can't be replayed.
 
 OpenAI's [rate-limit guidance](https://developers.openai.com/api/docs/guides/rate-limits)

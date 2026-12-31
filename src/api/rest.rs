@@ -123,6 +123,16 @@ impl Rest {
         Ok(request.send().await?.data)
     }
 
+    /// `POST` with a JSON body that starts something new, so it's never repeated
+    pub async fn post_once<T: DeserializeOwned, B: Serialize + Sync + ?Sized>(
+        &self,
+        segments: &[&str],
+        body: &B,
+    ) -> Result<T> {
+        let request = self.request(Method::POST, segments)?.json(body)?;
+        Ok(request.without_retries().send().await?.data)
+    }
+
     /// `POST` without a body
     pub async fn trigger<T: DeserializeOwned>(&self, segments: &[&str]) -> Result<T> {
         Ok(self.request(Method::POST, segments)?.send().await?.data)
@@ -152,7 +162,7 @@ impl Rest {
 ///
 /// `get`, `trigger` (`POST` without a body), `trigger_once` (the same, never retried) and
 /// `delete` take the path IDs only.
-/// `list` also takes pagination settings, and `post` a request body.
+/// `list` also takes pagination settings, and `post` and `post_once` (never retried) a request body.
 macro_rules! endpoints {
     ($api:ident { $(
         $(#[$meta:meta])*
@@ -175,16 +185,16 @@ macro_rules! endpoints {
             self.rest.get(&[$($segment),+], query).await
         }
     };
-    (@post [$($meta:tt)*] $name:ident($($id:ident),*; $body:ty) -> $out:ty = [$($segment:expr),+]) => {
-        $($meta)*
-        pub async fn $name(&self, $($id: &str,)* request: &$body) -> $crate::error::Result<$out> {
-            self.rest.post(&[$($segment),+], request).await
-        }
-    };
     (@get [$($meta:tt)*] $name:ident($($id:ident),*) -> $out:ty = [$($segment:expr),+]) => {
         $($meta)*
         pub async fn $name(&self, $($id: &str),*) -> $crate::error::Result<$out> {
             self.rest.get(&[$($segment),+], Vec::new()).await
+        }
+    };
+    (@$kind:ident [$($meta:tt)*] $name:ident($($id:ident),*; $body:ty) -> $out:ty = [$($segment:expr),+]) => {
+        $($meta)*
+        pub async fn $name(&self, $($id: &str,)* request: &$body) -> $crate::error::Result<$out> {
+            self.rest.$kind(&[$($segment),+], request).await
         }
     };
     (@$kind:ident [$($meta:tt)*] $name:ident($($id:ident),*) -> $out:ty = [$($segment:expr),+]) => {

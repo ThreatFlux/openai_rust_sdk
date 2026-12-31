@@ -635,10 +635,25 @@ async fn a_finished_item_without_a_whole_call_is_no_completed_call() {
         let error = events[0].as_ref().unwrap_err();
         assert!(error.contains("no ID, name or arguments"), "{error}");
     }
-    let whole = events(json!({"call_id": "call_1", "name": "get_weather", "arguments": "{}"}));
+    let call = json!({"call_id": "call_1", "name": "get_weather", "arguments": "{}"});
+    let whole = events(call.clone());
     let events = function_events("gpt-6.1-sol", RESPONSES, &request, whole).await;
     let end = "end tool_calls text=None calls={}";
     assert_eq!(events, ok(&["call call_1 {}", end]));
+
+    // Two items with one ID: the second call isn't passed on.
+    let done = |index: u32| {
+        let mut item = call.clone();
+        item["type"] = json!("function_call");
+        json!({"type": "response.output_item.done", "output_index": index,
+            "sequence_number": index, "item": item})
+    };
+    let twice = sse(&[done(0), done(1)]);
+    let events = function_events("gpt-6.1-sol", RESPONSES, &request, twice).await;
+    assert_eq!(events[..1], ok(&["call call_1 {}"])[..]);
+    assert_eq!(events.len(), 2);
+    let error = events[1].as_ref().unwrap_err();
+    assert!(error.contains("same ID"), "{error}");
 }
 
 #[tokio::test]

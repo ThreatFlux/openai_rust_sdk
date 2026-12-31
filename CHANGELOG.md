@@ -134,8 +134,10 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - Vector store requests with `ChunkingStrategy::Other`, which is only in replies, are errors
   before they are sent.
 - Builder methods no longer leave two settings in a request that the API doesn't take together:
-  `previous_response_id` and `conversation`, and the `server_url`, `connector_id` and `tunnel_id`
-  of an MCP tool. The last one set counts. Another server for an MCP tool also clears
+  `previous_response_id` and `conversation`, the `server_url`, `connector_id` and `tunnel_id`
+  of an MCP tool, `language` and `languages` of a Realtime transcription, the two ways to name
+  the agent of an automation, and `environment_id` and the other settings of a hosted
+  environment. The last one set counts. Another server for an MCP tool also clears
   `authorization` and `headers`, so that it doesn't get the credentials of the previous one.
 - Methods that ask for timestamps of a transcription set the `verbose_json` format that they need.
   Timestamps with another format are an error before the request is sent.
@@ -216,7 +218,16 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   - `find_most_similar` and `embed_with_dimensions` return an error for embeddings that can't be
     compared or have another length.
   - `is_safe_with_threshold` is false without any score, and `is_safe` when a category is violated.
-  - Empty images and speech are errors and aren't saved.
+  - Empty images and speech are errors and aren't saved. `create_speech_stream` returns an error
+    for a reply without audio, and refuses the `sse` format.
+  - A function stream reports each call once. A second one with the same ID is an error.
+  - Embeddings without numbers count as errors in batch reports.
+  - Extracted YARA rules keep their imports, also with a comment in between, and the rules that
+    follow them. A block marked as `yara` comes before others. Divisions, paths such as `src/*`
+    and backticks in a rule no longer cut it off.
+- `create_batch` and `create_automation` are never sent twice, whatever the retry policy is.
+- `upload_batch_file` checks the file, and `modify_vector_store` the settings, before sending.
+- `mean_embedding` and `weighted_mean_embedding` don't panic for embeddings of different lengths.
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
 

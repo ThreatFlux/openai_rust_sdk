@@ -161,16 +161,25 @@ settings! {
     RealtimeTranscription {
         /// Transcription model, such as `gpt-live-transcribe` or `gpt-transcribe`
         model: String => with_model,
-        /// ISO-639-1 language code, for models that take a single hint
-        language: String => with_language,
-        /// Possible languages, for `gpt-transcribe` and `gpt-live-transcribe`
-        languages: Vec<String> => with_languages,
+        /// ISO-639-1 language code, for models that take a single hint. It replaces `languages`.
+        language: String => with_language [after forget_languages],
+        /// Possible languages, for `gpt-transcribe` and `gpt-live-transcribe`. They replace
+        /// `language`.
+        languages: Vec<String> => with_languages [after forget_languages],
         /// Words or phrases to listen for, for `gpt-transcribe` and `gpt-live-transcribe`
         keywords: Vec<String> => with_keywords,
         /// Context of the recording, such as its topic
         prompt: String => with_prompt,
         /// Wait before text is emitted, for `gpt-realtime-whisper`
         delay: RealtimeTranscriptionDelay => with_delay,
+    }
+}
+
+impl RealtimeTranscription {
+    /// Forget the languages, because the API takes only one of the two fields
+    fn forget_languages(&mut self) {
+        self.language = None;
+        self.languages = None;
     }
 }
 
