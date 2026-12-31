@@ -108,12 +108,7 @@ async fn demo_reasoning_levels(gpt5_api: &GPT5Api) {
             Ok(response) => {
                 print!("   ");
                 common::print_outcome(&format!("{level} reasoning"), &response);
-                if let Some(usage) = &response.usage {
-                    println!(
-                        "      Tokens used: {}",
-                        common::show_tokens(usage.total_tokens)
-                    );
-                }
+                println!("      Tokens used: {}", common::show_usage(&response));
                 println!(
                     "      Response preview: {}",
                     common::answer_start(&response, 100)
@@ -149,14 +144,7 @@ async fn demo_complex_reasoning(gpt5_api: &GPT5Api) {
     {
         Ok(response) => {
             common::print_outcome("Complex reasoning", &response);
-            if let Some(usage) = &response.usage {
-                println!(
-                    "   Total tokens: {}",
-                    common::show_tokens(usage.total_tokens)
-                );
-                println!("   Prompt tokens: {}", usage.prompt_tokens);
-                println!("   Completion tokens: {}", usage.completion_tokens);
-            }
+            println!("   Tokens used: {}", common::show_usage(&response));
             println!(
                 "   Response preview:\n   {}",
                 common::answer_start(&response, 200)

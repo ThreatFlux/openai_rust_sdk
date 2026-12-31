@@ -126,6 +126,8 @@ async fn print_events(mut stream: ResponsesEventStream) -> anyhow::Result<String
                     common::show_tokens(usage.output_tokens),
                     common::show_tokens(usage.total_tokens)
                 );
+            } else {
+                println!("Token usage: not reported");
             }
             return Ok(response.output_text());
         }

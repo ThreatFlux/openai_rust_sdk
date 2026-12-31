@@ -294,7 +294,19 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         answer(json!({"choices": []})),
         chat(json!({"content": ""}), "stop"),
         answer(json!({"status": "completed", "output": []})),
+        answer(json!({"status": "completed", "output": [
+            {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"}]})),
+        answer(json!({"status": "completed", "output": [
+            {"type": "mcp_approval_request", "id": "mcpr_1", "name": "f"}]})),
+        // Items without anything to use or to do
+        answer(json!({"object": "response", "status": "completed", "output": [{}]})),
+        answer(json!({"object": "response", "status": "completed", "output": [null]})),
         answer(json!({"status": "completed", "output": [{"type": "function_call"}]})),
+        answer(json!({"status": "completed", "output": [{"type": "something_new"}]})),
+        // The API ran this call itself.
+        answer(json!({"status": "completed", "output": [
+            {"type": "shell_call", "call_id": "c1"},
+            {"type": "shell_call_output", "call_id": "c1"}]})),
         answer(json!({"object": "list", "data": [{"object": "embedding", "embedding": [0.1]}]})),
         // Replies of the Responses API without an output
         answer(json!({"object": "response", "status": "incomplete", "output": null})),
@@ -333,14 +345,14 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     let report = api.generate_batch_report(&results, None, &report).await;
     let report = report.unwrap();
     assert_eq!(report.total_responses, lines.len());
-    assert_eq!(report.successful_responses, 9);
+    assert_eq!(report.successful_responses, 10);
     assert_eq!(report.yara_rules_found, 2);
     let mut types: Vec<_> = report.error_types.into_iter().collect();
     types.sort();
     let expected = [
         ("a new reason", 1),
         ("content_filter", 1),
-        ("empty", 17),
+        ("empty", 22),
         ("incomplete", 2),
         ("length", 1),
         ("max_output_tokens", 1),

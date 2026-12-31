@@ -184,11 +184,7 @@ async fn custom_parameters(client: &OpenAIClient) -> Result<(), Box<dyn std::err
             println!("Custom parameters: max_tokens=1000");
             println!("Instructions: Write in a whimsical, child-friendly style");
             common::print_answer("Response", &response);
-            if let Some(usage) = &response.usage {
-                println!("Tokens used: {}", common::show_tokens(usage.total_tokens));
-            } else {
-                println!("Usage: Not provided");
-            }
+            println!("Tokens used: {}", common::show_usage(&response));
         }
         Err(e) => {
             common::print_demo_error(&e);

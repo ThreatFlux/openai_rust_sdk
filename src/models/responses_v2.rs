@@ -146,9 +146,9 @@ pub struct InputTokenCountResponse {
 /// Detailed prompt token information including caching and audio metrics
 #[derive(Debug, Clone, Ser, De, Default)]
 pub struct PromptTokenDetails {
-    /// Number of tokens served from cache
-    #[serde(default)]
-    pub cached_tokens: u32,
+    /// Number of tokens served from cache. `None` if the reply leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u32>,
     /// Optional audio token count if provided
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_tokens: Option<u32>,
@@ -1318,7 +1318,7 @@ mod tests {
                 output_tokens: 4,
                 total_tokens: 16,
                 input_tokens_details: Some(PromptTokenDetails {
-                    cached_tokens: 2,
+                    cached_tokens: Some(2),
                     ..PromptTokenDetails::default()
                 }),
                 output_tokens_details: Some(CompletionTokenDetails {
@@ -1343,9 +1343,8 @@ mod tests {
             usage
                 .prompt_tokens_details
                 .as_ref()
-                .map(|d| d.cached_tokens)
-                .unwrap_or_default(),
-            2
+                .and_then(|details| details.cached_tokens),
+            Some(2)
         );
     }
 

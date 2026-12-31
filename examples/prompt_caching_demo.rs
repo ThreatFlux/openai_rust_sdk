@@ -117,23 +117,26 @@ fn system_prompt() -> String {
     SYSTEM_PROMPT.repeat(4)
 }
 
-/// Tokens read from the cache. `None` if the reply has no details about its input tokens.
+/// Tokens read from the cache. `None` if the reply doesn't report them.
 fn cached_tokens(response: &ResponseResult) -> Option<u32> {
     let details = response.usage.as_ref()?.prompt_tokens_details.as_ref()?;
-    Some(details.cached_tokens)
+    details.cached_tokens
 }
 
 /// Cached tokens and hit rate as text
 fn show_cache(response: &ResponseResult) -> String {
-    cached_tokens(response).map_or_else(
-        || "not reported".to_string(),
-        |cached| {
-            format!(
-                "{cached} tokens ({:.1}% hit rate)",
-                response.cache_hit_rate()
-            )
-        },
-    )
+    let prompt_tokens = response
+        .usage
+        .as_ref()
+        .map_or(0, |usage| usage.prompt_tokens);
+    match cached_tokens(response) {
+        None => "not reported".to_string(),
+        Some(cached) if prompt_tokens == 0 => format!("{cached} tokens"),
+        Some(cached) => format!(
+            "{cached} tokens ({:.1}% hit rate)",
+            response.cache_hit_rate()
+        ),
+    }
 }
 
 /// A repeated request
@@ -141,6 +144,15 @@ struct Sample {
     latency_ms: f64,
     prompt_tokens: u32,
     cached_tokens: Option<u32>,
+}
+
+/// What to add to a figure if only a part of the replies reported it
+fn reported_note(reported: usize, all: usize) -> String {
+    if reported == all {
+        String::new()
+    } else {
+        format!(" (only {reported} of {all} replies report it)")
+    }
 }
 
 /// Print the statistics of requests, of which the first fills the cache
@@ -160,7 +172,8 @@ fn print_cache_stats(samples: &[Sample]) {
     if later.is_empty() {
         println!("  • Later cache hits: not reported");
     } else {
-        println!("  • Later cache hits: {}/{}", hits.len(), later.len());
+        let note = reported_note(later.len(), samples.len() - 1);
+        println!("  • Later cache hits: {}/{}{note}", hits.len(), later.len());
     }
     if !hits.is_empty() {
         let sum: f64 = hits.iter().map(|sample| sample.latency_ms).sum();
@@ -173,7 +186,7 @@ fn print_cache_stats(samples: &[Sample]) {
     let reported = || {
         samples
             .iter()
-            .filter(|sample| sample.cached_tokens.is_some())
+            .filter(|sample| sample.cached_tokens.is_some() && sample.prompt_tokens > 0)
     };
     let prompt: u32 = reported().map(|sample| sample.prompt_tokens).sum();
     let cached: u32 = reported().filter_map(|sample| sample.cached_tokens).sum();
@@ -181,7 +194,8 @@ fn print_cache_stats(samples: &[Sample]) {
         println!("  • Total tokens cached: not reported");
     } else {
         let share = f64::from(cached) / f64::from(prompt) * 100.0;
-        println!("  • Total tokens cached: {cached}/{prompt} ({share:.1}%)");
+        let note = reported_note(reported().count(), samples.len());
+        println!("  • Total tokens cached: {cached}/{prompt} ({share:.1}%){note}");
     }
 }
 
@@ -206,16 +220,17 @@ async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error
 
         let response = api.create_response(&request).await?;
         let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
-        let prompt_tokens = response.usage.as_ref().map(|usage| usage.prompt_tokens);
+        let usage = response.usage.as_ref();
+        let prompt_tokens = usage.map_or(0, |usage| usage.prompt_tokens);
         samples.push(Sample {
             latency_ms,
-            prompt_tokens: prompt_tokens.unwrap_or_default(),
+            prompt_tokens,
             cached_tokens: cached_tokens(&response),
         });
 
         println!("Request #{i}: ");
         println!("  ⏱️  Latency: {latency_ms:.0}ms");
-        println!("  📝 Prompt tokens: {}", common::show(prompt_tokens));
+        println!("  📝 Prompt tokens: {}", common::show_tokens(prompt_tokens));
         println!("  💾 Cached: {}", show_cache(&response));
 
         // Small delay between requests

@@ -150,7 +150,9 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   was, also at the end of a function stream.
 - `WebhookVerifier::unwrap` accepts deliveries without `object`.
 - Partial and failed results no longer pass for good ones:
-  - A response that isn't finished has the finish reason `incomplete`, not `tool_calls`.
+  - A response that isn't finished has the finish reason `length` at the token limit, the
+    reason of the API such as `content_filter`, or else `incomplete`, but never `tool_calls`.
+    `is_incomplete()` covers them all.
   - Batch reports count answers that were refused or cut off, and lines that can't be
     read or have no answer, as errors, also when a cut-off response has no output at all.
     No YARA rule is taken from such answers, nor from text or a code block without a
@@ -159,8 +161,10 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
     `download_all_batch_files` writes them to the errors file, and batch reports count them.
   - `embed_texts` keeps the order of the texts. It and `moderate_texts` return an error
     unless each text has a result, and an empty embedding is an error too.
-  - `is_safe_with_threshold` goes by the flags when a violated category has no score. The
-    fields of `CategoryScores` are `None` for a missing score.
+  - `is_safe_with_threshold` is false when a violated category has no score, or when a
+    flagged result names no violated category, even if all its scores are low. The fields of
+    `CategoryScores` are `None` for a missing score.
+  - `cached_tokens` in `PromptTokenDetails` is `None` when the reply leaves it out.
   - Deleting a container or its file is an error when the API says that it wasn't deleted.
   - Helpers that read a whole list return an error when the list breaks off.
   - Waiting for a vector store or file batch goes on at a status that the crate doesn't

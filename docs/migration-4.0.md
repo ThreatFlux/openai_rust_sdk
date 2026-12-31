@@ -62,7 +62,7 @@ transcript of what was said.
 | `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page, and return an error if the list breaks off |
 | Batch reports counted refused, cut-off and empty answers as successes | They count as errors, with `refusal`, the finish reason or `empty` as the type. `process_yara_results` takes no rule from them, and only complete rules with a `condition` section from others. |
 | `get_batch_errors` had nothing for a batch that failed as a whole, and `download_all_batch_files` was an error | `get_batch_errors` returns the errors in the batch as JSON lines. `download_all_batch_files` writes them to the errors file, next to an empty results file, and returns the two counts, such as `(0, 1)`. |
-| A response that isn't finished had no finish reason, or `tool_calls` | It has `incomplete`, and `is_incomplete()` is true |
+| A response that isn't finished had no finish reason, or `tool_calls` | It has the reason: `length` at the token limit, others as the API names them, such as `content_filter`, and `incomplete` if there is none. Check `is_incomplete()`, which covers them all, instead of comparing the finish reason. |
 | `FunctionsApi` counted the calls of an answer that was cut off as pending | It doesn't, so `submit_function_results` refuses results for them |
 | `CustomToolsApi::parse_input` accepted any input and tool name | Input that doesn't match a regex grammar, and an unknown name, are errors |
 | `embed_texts` and `moderate_texts` returned what the reply had | A reply without a result for each text is an error, and so are embeddings that are empty or differ in length |
@@ -177,8 +177,10 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 - `ModerationInput::Items` carries text and images.
 - The fields of `CategoryScores` are `Option<f64>`, and `None` if the reply has no score for
   the category. `extra` holds categories that the crate doesn't know, also in
-  `ModerationCategories`. `is_safe_with_threshold` returns `false` when a violated category has
-  no score.
+  `ModerationCategories`.
+- `is_safe_with_threshold` returns `false` when a violated category has no score, and also when
+  a result is flagged without naming a violated category, however low its scores are.
+- `cached_tokens` in `PromptTokenDetails` is an `Option`, and `None` if the reply leaves it out.
 - `BatchRequestCounts` holds zeros when the API leaves the counts out. A completed batch can
   hold failed requests then too, so look at the errors file or the batch report.
 - `ModelUtils::sort_by_preference` and `get_recommended_model` prefer the newer model

@@ -20,10 +20,9 @@ async fn main() -> anyhow::Result<()> {
     let request = CreateResponseRequest::new_text("gpt-6-luna", "List three Rust advantages")
         .with_service_tier(ServiceTier::Auto);
     let response = client.create_response_v2(&request).await?;
-    let text = response.output_text();
-    println!("Response: {text}");
-    if !response.is_completed() || response.refusal().is_some() || text.trim().is_empty() {
-        bail!("the answer was refused or isn't complete");
+    println!("Response: {}", response.output_text());
+    if let Some(problem) = common::response_problem(&response) {
+        bail!(problem);
     }
 
     // Streaming response

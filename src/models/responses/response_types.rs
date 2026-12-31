@@ -154,7 +154,8 @@ impl ResponseResult {
         self.usage
             .as_ref()
             .and_then(|u| u.prompt_tokens_details.as_ref())
-            .map_or(0, |d| d.cached_tokens)
+            .and_then(|details| details.cached_tokens)
+            .unwrap_or_default()
     }
 
     /// Calculate the cache hit rate as a percentage
@@ -194,7 +195,7 @@ mod tests {
                 completion_tokens: 0,
                 total_tokens: prompt_tokens,
                 prompt_tokens_details: Some(PromptTokenDetails {
-                    cached_tokens,
+                    cached_tokens: Some(cached_tokens),
                     audio_tokens: None,
                 }),
                 completion_tokens_details: None,

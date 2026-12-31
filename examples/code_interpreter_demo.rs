@@ -11,15 +11,20 @@
 //! ```
 
 use openai_rust_sdk::{
-    api::{common::ApiClientConstructors, containers::ContainersApi},
+    api::{
+        common::{ApiClientConstructors, StandardListParams},
+        containers::ContainersApi,
+    },
     client::OpenAIClient,
     models::{
-        containers::{ContainerConfig, ContainerMemoryLimit, ContainerStatus},
+        containers::{
+            ContainerConfig, ContainerFileMetadata, ContainerMemoryLimit, ContainerStatus,
+        },
         responses::ResponseRequest,
         tools::ToolBuilder,
     },
 };
-use std::{env, path::Path};
+use std::{collections::HashSet, env, ffi::OsStr, path::Path};
 use tokio::fs;
 
 mod common;
@@ -140,6 +145,43 @@ async fn analyze_with_container(
     Ok(())
 }
 
+/// Print the files of a container, page by page, up to the page with a file of this name.
+///
+/// Returns that file, or `None` if no page has it. A list that breaks off is an error.
+async fn find_file(
+    containers_api: &ContainersApi,
+    container_id: &str,
+    name: &str,
+) -> Result<Option<ContainerFileMetadata>, Box<dyn std::error::Error>> {
+    let mut params = StandardListParams::default();
+    let mut cursors = HashSet::new();
+    loop {
+        let page = containers_api
+            .list_files_with_params(container_id, &params)
+            .await?;
+        for file in &page.data {
+            println!("  - {} ({} bytes) [{}]", file.path, file.bytes, file.id);
+        }
+        let is_named = |file: &ContainerFileMetadata| {
+            Path::new(&file.path).file_name() == Some(OsStr::new(name))
+        };
+        if let Some(file) = page.data.iter().find(|file| is_named(file)) {
+            return Ok(Some(file.clone()));
+        }
+        if !page.has_more {
+            return Ok(None);
+        }
+        let last = page
+            .last_id
+            .or_else(|| Some(page.data.last()?.id.clone()))
+            .ok_or("the file list goes on, but it has no cursor")?;
+        if !cursors.insert(last.clone()) {
+            return Err("the file list repeats a cursor".into());
+        }
+        params.after = Some(last);
+    }
+}
+
 async fn demo_file_management(
     containers_api: &ContainersApi,
     container_id: &str,
@@ -147,19 +189,9 @@ async fn demo_file_management(
     println!("\n📥 Example 3: File Management");
     println!("────────────────────────────");
 
-    let files = containers_api.list_files(container_id).await?;
-    println!(
-        "📂 Files in container{}:",
-        common::page_note(files.has_more)
-    );
-    for file in &files.data {
-        println!("  - {} ({} bytes) [{}]", file.path, file.bytes, file.id);
-    }
-
-    if let Some(result_file) = files
-        .data
-        .iter()
-        .find(|f| f.path.ends_with("analysis_report.txt"))
+    println!("📂 Files in container:");
+    if let Some(result_file) =
+        find_file(containers_api, container_id, "analysis_report.txt").await?
     {
         println!("\n⬇️ Downloading analysis_report.txt...");
         let content = containers_api
@@ -172,10 +204,7 @@ async fn demo_file_management(
         fs::write(output_path, content_str).await?;
         println!("💾 Saved to: {}", output_path.display());
     } else {
-        println!(
-            "\n⚠️ Found no analysis_report.txt to download{}.",
-            common::page_note(files.has_more)
-        );
+        println!("\n⚠️ The container has no analysis_report.txt to download.");
     }
 
     Ok(())
@@ -330,4 +359,64 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (containers_api, client) = initialize_apis(api_key)?;
     run_all_demos(&containers_api, &client).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{method, path, query_param, query_param_is_missing},
+    };
+
+    /// A page with one file. The next one starts after `last_id`.
+    fn page(name: &str, last_id: Option<&str>, has_more: bool) -> Value {
+        json!({"object": "list", "first_id": name, "last_id": last_id, "has_more": has_more,
+            "data": [{"id": format!("cfile_{name}"), "object": "container.file", "bytes": 1,
+                "container_id": "cntr_1", "created_at": 1, "source": "assistant",
+                "path": format!("/mnt/data/{name}")}]})
+    }
+
+    /// Look for `report.txt` in a list with these pages
+    async fn find(first: Value, second: Value) -> Result<Option<String>, String> {
+        let server = MockServer::start().await;
+        let files = || Mock::given(method("GET")).and(path("/v1/containers/cntr_1/files"));
+        files()
+            .and(query_param_is_missing("after"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(first))
+            .mount(&server)
+            .await;
+        files()
+            .and(query_param("after", "one"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(second))
+            .mount(&server)
+            .await;
+        let api = ContainersApi::new_with_base_url("test-key", &server.uri()).unwrap();
+        let file = find_file(&api, "cntr_1", "report.txt").await;
+        file.map(|file| file.map(|file| file.id))
+            .map_err(|error| error.to_string())
+    }
+
+    #[tokio::test]
+    async fn a_file_on_a_later_page_is_found() {
+        let first = || page("data.csv", Some("one"), true);
+        let report = Some("cfile_report.txt".to_string());
+        let found = find(first(), page("report.txt", Some("two"), false)).await;
+        assert_eq!(found, Ok(report.clone()));
+        let found = find(page("report.txt", None, true), json!({})).await;
+        assert_eq!(found, Ok(report));
+        let found = find(first(), page("old-report.txt", None, false)).await;
+        assert_eq!(found, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn a_file_list_that_breaks_off_is_an_error() {
+        let first = || page("data.csv", Some("one"), true);
+        let repeated = find(first(), first()).await.unwrap_err();
+        assert!(repeated.contains("repeats"), "{repeated}");
+        let empty = json!({"object": "list", "data": [], "has_more": true});
+        let missing = find(first(), empty).await.unwrap_err();
+        assert!(missing.contains("no cursor"), "{missing}");
+    }
 }

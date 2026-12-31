@@ -264,7 +264,8 @@ fn read_output(body: &Value) -> (bool, Option<String>, bool) {
         .filter_map(|item| item["content"].as_array())
         .flatten();
     let refused = parts.any(|part| part["type"] == "refusal");
-    (refused, unfinished(body), output.iter().any(is_answer))
+    let has_other = output.iter().any(|item| is_answer(item, output));
+    (refused, unfinished(body), has_other)
 }
 
 /// Why a reply with a status isn't complete. `None` if it is, or has no status.
@@ -300,23 +301,26 @@ fn is_result(item: &Value) -> bool {
             .any(|part| is_filled(&item[part]))
 }
 
-/// Whether an item of a response is an answer by itself. Hosted tools only prepare one, except
-/// for a generated image.
-fn is_answer(item: &Value) -> bool {
-    match item["type"].as_str().unwrap_or_default() {
-        "message"
-        | "reasoning"
-        | "compaction"
-        | "web_search_call"
-        | "file_search_call"
-        | "code_interpreter_call"
-        | "mcp_call"
-        | "mcp_list_tools" => false,
-        "image_generation_call" => item["result"]
-            .as_str()
-            .is_some_and(|image| !image.is_empty()),
-        _ => true,
+/// Whether an item of a response is an answer by itself: a generated image, or something that the
+/// client has to do. Hosted tools only prepare an answer.
+fn is_answer(item: &Value, output: &[Value]) -> bool {
+    let is_filled = |value: &Value| value.as_str().is_some_and(|text| !text.is_empty());
+    match item["type"].as_str() {
+        Some("image_generation_call") => is_filled(&item["result"]),
+        Some("mcp_approval_request") => is_filled(&item["id"]),
+        // A call that the API ran itself comes with its output.
+        Some(kind) if !is_output(kind) && is_filled(&item["call_id"]) => {
+            !output.iter().any(|other| {
+                other["type"].as_str().is_some_and(is_output) && other["call_id"] == item["call_id"]
+            })
+        }
+        _ => false,
     }
+}
+
+/// Whether an item of this type is the output of a call
+fn is_output(kind: &str) -> bool {
+    kind.ends_with("_output")
 }
 
 /// Whether the request of a batch output line failed. A successful line has an `error`

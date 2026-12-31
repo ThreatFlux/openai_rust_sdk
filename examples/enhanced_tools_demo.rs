@@ -276,7 +276,9 @@ async fn demo_image_generation(api: &OpenAIClient) -> Result<(), Box<dyn std::er
                 count => println!("✅ Image Generation Response: {count} image(s)"),
             }
             println!("{}", response.output_text());
-            if !response.is_completed() {
+            if let Some(refusal) = response.refusal() {
+                println!("(The model refused: {refusal})");
+            } else if !response.is_completed() {
                 println!("(The answer isn't complete: {:?})", response.status);
             }
         }

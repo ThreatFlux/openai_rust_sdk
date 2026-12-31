@@ -9,7 +9,7 @@ use openai_rust_sdk::api::functions::FunctionResponseResult;
 use openai_rust_sdk::api::streaming::ResponseStream;
 use openai_rust_sdk::models::responses::ResponseResult;
 use openai_rust_sdk::models::responses_v2::{
-    IncompleteReason, ResponseObject, ResponseStreamEvent,
+    IncompleteReason, ResponseObject, ResponseStatus, ResponseStreamEvent,
 };
 use openai_rust_sdk::{OpenAIError, Timestamp};
 use std::env;
@@ -118,6 +118,18 @@ pub fn get_api_key_or_default(default_key: &str) -> String {
 #[allow(dead_code)]
 pub fn show_tokens(tokens: u32) -> String {
     show((tokens > 0).then_some(tokens))
+}
+
+/// The tokens that an answer took, which a reply may leave out
+#[allow(dead_code)]
+pub fn show_usage(response: &ResponseResult) -> String {
+    match &response.usage {
+        Some(usage) if usage.total_tokens > 0 => format!(
+            "{} (prompt: {}, completion: {})",
+            usage.total_tokens, usage.prompt_tokens, usage.completion_tokens
+        ),
+        _ => "not reported".to_string(),
+    }
 }
 
 /// A size in bytes, which a reply may leave out
@@ -364,30 +376,42 @@ pub async fn print_stream(mut stream: ResponseStream) -> Streamed {
     }
 }
 
+/// Why a reply of the Responses API isn't a whole answer. `None` if it is.
+#[allow(dead_code)]
+pub fn response_problem(response: &ResponseObject) -> Option<String> {
+    if let Some(refusal) = response.refusal() {
+        return Some(format!("the model refused: {refusal}"));
+    }
+    match response.status {
+        ResponseStatus::Completed => {
+            let text = response.output_text();
+            (text.trim().is_empty()).then(|| "the answer has no text".to_string())
+        }
+        ResponseStatus::Failed => {
+            let error = response.error.as_ref();
+            let message = error.and_then(|error| error.message.as_ref());
+            Some(format!("the response failed: {}", show(message)))
+        }
+        ResponseStatus::Incomplete => {
+            let reason = response.incomplete_reason();
+            let reason = reason.as_ref().map(IncompleteReason::as_str);
+            Some(format!("the answer was cut off: {}", show(reason)))
+        }
+        _ => Some(format!("the answer isn't finished: {:?}", response.status)),
+    }
+}
+
 /// Whether an event ends a stream of the Responses API: with the whole answer, or with the reason
 /// why there is none. `None` if the stream goes on.
 #[allow(dead_code)]
 pub fn stream_end(event: ResponseStreamEvent) -> Option<Result<ResponseObject, String>> {
     let problem = match event {
-        ResponseStreamEvent::ResponseCompleted { response, .. } => {
-            if let Some(refusal) = response.refusal() {
-                format!("the model refused: {refusal}")
-            } else if response.output_text().trim().is_empty() {
-                "the answer has no text".to_string()
-            } else {
-                return Some(Ok(response));
-            }
+        ResponseStreamEvent::ResponseCompleted { response, .. }
+        | ResponseStreamEvent::ResponseIncomplete { response, .. }
+        | ResponseStreamEvent::ResponseFailed { response, .. } => {
+            return Some(response_problem(&response).map_or(Ok(response), Err));
         }
         ResponseStreamEvent::RefusalDone { refusal, .. } => format!("the model refused: {refusal}"),
-        ResponseStreamEvent::ResponseIncomplete { response, .. } => {
-            let reason = response.incomplete_reason();
-            let reason = reason.as_ref().map(IncompleteReason::as_str);
-            format!("the answer was cut off: {}", show(reason))
-        }
-        ResponseStreamEvent::ResponseFailed { response, .. } => {
-            let message = response.error.and_then(|error| error.message);
-            format!("the response failed: {}", show(message))
-        }
         ResponseStreamEvent::StreamError { error, .. } => {
             format!("stream error: {}", show(error.message))
         }
@@ -459,6 +483,17 @@ mod tests {
     fn reply(message: Value, finish_reason: &str) -> ResponseResult {
         let choice = json!({"index": 0, "message": message, "finish_reason": finish_reason});
         serde_json::from_value(json!({"choices": [choice]})).unwrap()
+    }
+
+    #[test]
+    fn missing_usage_is_not_shown_as_zero() {
+        let mut response = reply(json!({"content": "Hi"}), "stop");
+        assert_eq!(show_usage(&response), "not reported");
+        response.usage = Some(serde_json::from_value(json!({})).unwrap());
+        assert_eq!(show_usage(&response), "not reported");
+        let usage = json!({"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3});
+        response.usage = Some(serde_json::from_value(usage).unwrap());
+        assert_eq!(show_usage(&response), "3 (prompt: 2, completion: 1)");
     }
 
     #[test]
@@ -558,6 +593,8 @@ mod tests {
         let error = json!({"error": {"code": "server_error", "message": "boom"}});
         let failed = ends("response.failed", "failed", json!([]), error);
         assert_eq!(failed.unwrap_err(), "the response failed: boom");
+        let queued = ends("response.completed", "queued", json!([]), json!({}));
+        assert_eq!(queued.unwrap_err(), "the answer isn't finished: Queued");
 
         let place = json!({"sequence_number": 1, "item_id": "msg_1", "output_index": 0,
             "content_index": 0, "refusal": "No", "delta": "On", "logprobs": []});

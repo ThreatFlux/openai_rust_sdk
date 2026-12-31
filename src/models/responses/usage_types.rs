@@ -25,9 +25,9 @@ pub struct Usage {
 /// Detailed prompt token information including caching
 #[derive(Debug, Clone, Ser, De)]
 pub struct PromptTokenDetails {
-    /// Number of cached tokens used from prompt cache
-    #[serde(default)]
-    pub cached_tokens: u32,
+    /// Number of cached tokens used from prompt cache. `None` if the reply leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u32>,
     /// Audio tokens if applicable
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_tokens: Option<u32>,
