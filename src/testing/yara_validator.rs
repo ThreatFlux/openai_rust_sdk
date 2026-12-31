@@ -757,4 +757,22 @@ mod tests {
         let features = YaraValidator::new().analyze_features(text);
         assert!(!features.has_imports && !features.has_metadata);
     }
+
+    #[test]
+    fn comment_separated_regexes_do_not_expose_feature_words() {
+        for gap in ["/* meta: filesize */", "// meta: filesize\n"] {
+            let source =
+                format!("rule demo {{ strings: $a = {gap} /meta: filesize [}}]/ condition: $a }}");
+            let features = YaraValidator::new().analyze_features(&source);
+            assert!(
+                features.has_strings && features.has_regex_patterns,
+                "{source}"
+            );
+            assert!(
+                !features.has_metadata && !features.uses_external_vars,
+                "{source}"
+            );
+            assert_eq!(features.string_count, 1, "{source}");
+        }
+    }
 }

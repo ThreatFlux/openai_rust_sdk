@@ -416,6 +416,19 @@ async fn a_batch_report_counts_each_line_once() {
 }
 
 #[tokio::test]
+async fn an_incomplete_fenced_rule_does_not_write_its_quoted_example() {
+    let folder = tempfile::tempdir().unwrap();
+    let results = folder.path().join("results.jsonl");
+    let rules = folder.path().join("rules");
+    let reply = "```yara\nrule outer { strings: $a = \"rule inner { condition: true }\"\n```";
+    std::fs::write(&results, output_line("incomplete", reply)).unwrap();
+
+    let api = BatchApi::new("test-key").unwrap();
+    assert_eq!(api.process_yara_results(&results, &rules).await.unwrap(), 0);
+    assert_eq!(std::fs::read_dir(&rules).unwrap().count(), 0);
+}
+
+#[tokio::test]
 async fn rules_are_only_written_into_the_output_directory() {
     let folder = tempfile::tempdir().unwrap();
     let results = folder.path().join("results.jsonl");

@@ -25,7 +25,8 @@ impl YaraProcessor {
     /// such as `rule name { condition: true }`, it is `None`.
     pub fn extract_yara_rule(content: &str) -> Option<String> {
         let (mut blocks, mut text) = fenced_blocks(content);
-        if blocks.is_empty() {
+        let inline_fallback = blocks.is_empty();
+        if inline_fallback {
             (blocks, text) = split_code_blocks(content);
         }
         let (marked, others): (Vec<_>, Vec<_>) =
@@ -37,14 +38,19 @@ impl YaraProcessor {
                 if Self::validate_yara_rule(code) {
                     Some(code)
                 } else {
-                    first_rules(code, &blank_literals(code))
+                    first_rules(code, &blank_fenced_literals(code))
                 }
             })
             // Quotes and slashes in prose aren't literals.
             .or_else(|| text.iter().find_map(|text| first_rules(text, text)))
-            // The backticks may be in a string of the rule, though no rule goes on after a block.
+            // The inline splitter can cut through a string in a raw rule. Recover only that
+            // case, never rescan rejected line-fenced bodies as unmasked prose.
             .or_else(|| {
-                first_rules(content, content).filter(|rule| !blank_literals(rule).contains("```"))
+                if !inline_fallback {
+                    return None;
+                }
+                first_rules(content, content)
+                    .filter(|rule| rule.contains("```") && !blank_literals(rule).contains("```"))
             })
             .map(ToString::to_string)
     }
@@ -80,7 +86,9 @@ static LITERAL: LazyLock<Regex> = LazyLock::new(|| {
     let comment = r"//[^\n]*|/\*(?s:.*?)(?:\*/|\z)";
     let string = r#""(?:\\[^\n]|[^"\\\n])*"?"#;
     // Another slash is a division.
-    let regex = r"((?:[=(,]|\bmatches\b)\s*)/(?:\\[^\n]|[^/*\\\n])(?:\\[^\n]|[^/\\\n])*/?";
+    let gap = r"(?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)";
+    let regex =
+        format!(r"((?:[=(,]|\bmatches\b){gap}*)/(?:\\[^\n]|[^/*\\\n])(?:\\[^\n]|[^/\\\n])*/?");
     Regex::new(&format!("{comment}|{string}|{regex}")).expect("the pattern is valid")
 });
 
@@ -100,10 +108,32 @@ pub(crate) fn blank_literals(code: &str) -> String {
             if text.starts_with("//") || text.starts_with("/*") || text.len() < 2 {
                 " ".repeat(text.len())
             } else {
+                // A comment between the operator and the regex is not code either.
+                let before = blank_literals(before);
                 format!("{before}{mark}{}{mark}", " ".repeat(text.len() - 2))
             }
         })
         .into_owned()
+}
+
+/// A path glob, such as `src/*` or `/tmp/*`, in prose before a rule.
+static PATH_GLOB: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|\s)(?:[A-Za-z0-9_.-]+/|/)(?:[A-Za-z0-9_.-]+/)*\*")
+        .expect("the pattern is valid")
+});
+
+/// Mask the code block as YARA, but do not mistake a prose path glob before the first candidate
+/// rule for an opening block comment. The original text and all its byte offsets are preserved.
+fn blank_fenced_literals(code: &str) -> String {
+    let Some(first) = RULE_START.find(code) else {
+        return blank_literals(code);
+    };
+    let (prefix, rule) = code.split_at(first.start());
+    let prefix = PATH_GLOB.replace_all(prefix, |glob: &Captures<'_>| {
+        let path = &glob[0];
+        format!("{} ", &path[..path.len() - 1])
+    });
+    blank_literals(&format!("{prefix}{rule}"))
 }
 
 /// Imports and includes
@@ -325,6 +355,8 @@ mod tests {
             "I can't write a rule for that. Fill in {your indicators} first. No condition.",
             "```yara\nrule a { strings: $a = \"x\"\n```",
             "rule a { condition:",
+            "```yara\nrule outer { strings: $a = \"rule inner { condition: true }\"\n```",
+            "```yara rule outer { strings: $a = \"rule inner { condition: true }\" ```",
             "// rule demo { condition: true }",
             "Such as this one:\n// rule demo { condition: true }\nGood luck.",
             "/*\nrule demo { condition: true }\n*/",
@@ -421,6 +453,9 @@ mod tests {
         for rule in [
             "rule a { condition: filesize / 1024 > 500 }",
             "rule a { strings: $a = /x}\\/{2}/ condition: $a and (filesize)/2 > 1 }",
+            "rule demo { strings: $a = /* note */ /[}]/ condition: $a }",
+            "rule demo { strings: $a = // note\n /[}]/ condition: $a }",
+            "rule a { condition: \"a\" matches /* note */ /a}/ }",
             "rule a { condition: for any s in (/a}/, /b{/) : (s matches /c}/) }",
             "rule a {\n strings:\n  $a = \"```powershell\" nocase\n condition:\n  $a\n}",
         ] {
