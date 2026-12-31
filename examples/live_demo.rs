@@ -12,9 +12,11 @@ use openai_rust_sdk::models::live::{
     LiveSessionConfig, LiveTool, LiveTransport, LiveTransportAnswer,
 };
 
+mod common;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let api_key = std::env::var("OPENAI_API_KEY")?;
+    let api_key = common::try_get_api_key()?;
     let offer_file = std::env::var("SDP_OFFER_FILE").map_err(|_| "set SDP_OFFER_FILE")?;
 
     // The Live model talks. Work that needs tools goes to a Responses model.

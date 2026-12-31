@@ -15,7 +15,7 @@ pub async fn run_audio_api_test(api_key: &str) -> Result<()> {
 
     match api.create_transcription(&request, silent_wav()).await {
         Ok(transcript) => println!("   ✅ Transcription successful: {:?}", transcript.text),
-        Err(e) => println!("   ❌ Transcription failed: {e}"),
+        Err(e) => crate::common::print_problem(format_args!("   ❌ Transcription failed: {e}")),
     }
     Ok(())
 }

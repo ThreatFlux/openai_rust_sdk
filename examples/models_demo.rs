@@ -16,7 +16,8 @@
 //! ```
 
 use openai_rust_sdk::api::models::ModelsApi;
-use std::env;
+
+mod common;
 
 // Import our organized modules
 mod models_demo_modules;
@@ -58,9 +59,7 @@ async fn run_all_demos(api: &ModelsApi) -> Result<(), Box<dyn std::error::Error>
 
 /// Setup the API client
 fn setup_api() -> Result<ModelsApi, Box<dyn std::error::Error>> {
-    let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
-    })?;
+    let api_key = common::try_get_api_key()?;
     Ok(ModelsApi::new(api_key)?)
 }
 
@@ -73,5 +72,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_all_demos(&api).await?;
     print_demo_summary();
 
-    Ok(())
+    Ok(common::finish()?)
 }

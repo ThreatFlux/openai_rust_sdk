@@ -18,6 +18,9 @@ use openai_rust_sdk::testing::{BatchJobGenerator, YaraTestCases, YaraValidator};
 use std::collections::HashMap;
 
 #[cfg(feature = "yara")]
+mod common;
+
+#[cfg(feature = "yara")]
 fn main() -> Result<()> {
     println!("Error Handling Patterns Demo");
     println!("============================\n");
@@ -40,7 +43,10 @@ fn main() -> Result<()> {
     println!("\n============================");
     println!("Error handling demos completed!");
 
-    Ok(())
+    match common::problems() {
+        0 => Ok(()),
+        problems => anyhow::bail!("{problems} steps failed"),
+    }
 }
 
 #[cfg(feature = "yara")]
@@ -72,7 +78,7 @@ fn demo_validation_errors() -> Result<()> {
         match validator.validate_rule(rule) {
             Ok(result) => {
                 if result.is_valid {
-                    println!("  ⚠️  Unexpected: Rule was marked as valid");
+                    common::print_problem("  ⚠️  Unexpected: Rule was marked as valid");
                 } else {
                     println!("  ✓ Expected: Rule validation failed");
                     println!("    Errors ({}): ", result.errors.len());
@@ -82,7 +88,7 @@ fn demo_validation_errors() -> Result<()> {
                 }
             }
             Err(e) => {
-                println!("  ❌ Validation system error: {}", e);
+                common::print_problem(format_args!("  ❌ Validation system error: {}", e));
                 // In production, you might want to log this and continue
                 // or implement retry logic
             }
@@ -114,20 +120,18 @@ fn demo_batch_processing_errors() -> Result<()> {
                 println!("\n  Failed test details:");
                 for test_result in &results.test_results {
                     if !test_result.passed {
-                        println!(
+                        let error = test_result.error_message.as_deref();
+                        common::print_problem(format_args!(
                             "    ❌ {}: {}",
                             test_result.test_id,
-                            test_result
-                                .error_message
-                                .as_ref()
-                                .unwrap_or(&"Unknown error".to_string())
-                        );
+                            error.unwrap_or("Unknown error")
+                        ));
                     }
                 }
             }
         }
         Err(e) => {
-            eprintln!("❌ Test suite failed to execute: {}", e);
+            common::print_problem(format_args!("❌ Test suite failed to execute: {}", e));
 
             // Implement fallback strategy
             println!("  Attempting individual test validation...");
@@ -166,7 +170,7 @@ fn test_valid_file_operations(generator: &BatchJobGenerator) -> Result<()> {
             cleanup_temp_file(&temp_path);
         }
         Err(e) => {
-            println!("  ❌ Failed to generate batch file: {}", e);
+            common::print_problem(format_args!("  ❌ Failed to generate batch file: {}", e));
         }
     }
 
@@ -234,7 +238,10 @@ fn attempt_fallback_recovery(generator: &BatchJobGenerator) {
             let _ = std::fs::remove_file(fallback_path);
         }
         Err(fallback_err) => {
-            println!("    ❌ Fallback also failed: {}", fallback_err);
+            common::print_problem(format_args!(
+                "    ❌ Fallback also failed: {}",
+                fallback_err
+            ));
         }
     }
 }
@@ -341,7 +348,7 @@ fn implement_error_recovery() {
 
 #[cfg(feature = "yara")]
 fn handle_system_error(e: &anyhow::Error, error_count: usize, max_errors: usize) -> Result<()> {
-    println!("    ❌ System error: {}", e);
+    common::print_problem(format_args!("    ❌ System error: {}", e));
     if error_count >= max_errors {
         return Err(anyhow::anyhow!(e.to_string())).context("Too many system errors, aborting");
     }
@@ -423,11 +430,15 @@ fn attempt_individual_validation() -> Result<()> {
                 if result.is_valid {
                     println!("    ✓ Individual test {} passed", i + 1);
                 } else {
-                    println!("    ❌ Individual test {} failed", i + 1);
+                    common::print_problem(format_args!("    ❌ Individual test {} failed", i + 1));
                 }
             }
             Err(e) => {
-                println!("    ❌ Individual test {} error: {}", i + 1, e);
+                common::print_problem(format_args!(
+                    "    ❌ Individual test {} error: {}",
+                    i + 1,
+                    e
+                ));
             }
         }
     }

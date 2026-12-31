@@ -43,7 +43,9 @@ pub async fn demo_retrieve_specific_model(
         Ok(model) => {
             print_model_details(&model);
         }
-        Err(e) => println!("Error retrieving model {model_id}: {e}"),
+        Err(e) => {
+            crate::common::print_problem(format_args!("Error retrieving model {model_id}: {e}"))
+        }
     }
 
     Ok(())

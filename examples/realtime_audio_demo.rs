@@ -106,7 +106,7 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
         ));
     }
     if !audio_ended {
-        println!("The connection closed before the audio ended.");
+        common::print_problem("⚠️ The connection closed before the audio ended.");
     }
     Ok(())
 }
@@ -116,7 +116,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     demo_local_audio();
 
     let api = RealtimeAudioApi::new_with_config(
-        std::env::var("OPENAI_API_KEY")?,
+        common::try_get_api_key()?,
         RealtimeAudioConfig {
             // The SDK encodes G.711 itself. For Opus, bring your own codec.
             codec: RealtimeWebRtcCodec::Pcmu,
@@ -152,5 +152,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     api.close_session(&session.id).await?;
     println!("Heard {:.2} s of audio", listener.await?.as_secs_f64());
-    Ok(())
+    Ok(common::finish()?)
 }

@@ -11,12 +11,11 @@ use openai_rust_sdk::{
         responses::{Message, MessageContentInput, MessageRole, ResponseInput},
     },
 };
-use std::env;
 
 mod common;
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let api_key = setup_environment()?;
     let gpt5_api = initialize_api(api_key)?;
 
@@ -25,15 +24,11 @@ async fn main() -> Result<()> {
     run_all_tests(&gpt5_api).await;
     print_summary();
 
-    Ok(())
+    Ok(common::finish()?)
 }
 
 fn setup_environment() -> Result<String> {
-    env::var("OPENAI_API_KEY").map_err(|_| {
-        openai_rust_sdk::error::OpenAIError::authentication(
-            "Please set OPENAI_API_KEY environment variable",
-        )
-    })
+    common::try_get_api_key().map_err(openai_rust_sdk::error::OpenAIError::Authentication)
 }
 
 fn initialize_api(api_key: String) -> Result<GPT5Api> {

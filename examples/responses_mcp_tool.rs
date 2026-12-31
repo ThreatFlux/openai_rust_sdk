@@ -15,7 +15,7 @@
 use std::env;
 use std::io::{self, Write};
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use futures::StreamExt;
 use openai_rust_sdk::{
     api::responses_v2::ResponsesEventStream,
@@ -34,8 +34,7 @@ mod common;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let api_key =
-        env::var("OPENAI_API_KEY").context("Set the OPENAI_API_KEY environment variable")?;
+    let api_key = common::try_get_api_key().map_err(anyhow::Error::msg)?;
     let (mcp_url, used_default_server) = match env::var("MCP_SERVER_URL") {
         Ok(url) if !url.trim().is_empty() => (url, false),
         Ok(_) | Err(env::VarError::NotPresent) => (DEFAULT_MCP_URL.to_string(), true),

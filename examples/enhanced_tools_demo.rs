@@ -23,7 +23,6 @@ use openai_rust_sdk::{
         tools::{McpApproval, ToolBuilder, WebSearchContextSize},
     },
 };
-use std::env;
 
 mod common;
 
@@ -37,7 +36,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_all_demos(&api).await?;
     print_summary();
 
-    Ok(())
+    Ok(common::finish()?)
 }
 
 async fn run_all_demos(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Error>> {
@@ -67,9 +66,7 @@ async fn run_all_demos(api: &OpenAIClient) -> Result<(), Box<dyn std::error::Err
 }
 
 fn setup_api() -> Result<OpenAIClient, Box<dyn std::error::Error>> {
-    let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
-    })?;
+    let api_key = common::try_get_api_key()?;
 
     OpenAIClient::new(api_key).map_err(Into::into)
 }
@@ -83,12 +80,12 @@ async fn demo_basic_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std::er
         "What are the latest developments in quantum computing from 2025?",
     )
     .with_web_search()
-    .with_max_tokens(200);
+    .with_max_tokens(2000);
 
     println!("🔍 Searching the web for quantum computing updates...");
     let response = api.create_response(&web_search_request).await?;
     println!("{} Web Search Response:", common::mark(&response));
-    println!("{}", common::answer(&response));
+    println!("{}", common::checked_answer(&response));
 
     Ok(())
 }
@@ -107,12 +104,12 @@ async fn demo_advanced_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std:
         "Find recent research papers on transformer architectures",
     )
     .with_enhanced_tool(advanced_web_tool)
-    .with_max_tokens(300);
+    .with_max_tokens(2000);
 
     println!("🔬 Searching academic sources for transformer research...");
     let response = api.create_response(&filtered_search_request).await?;
     println!("{} Filtered Search Response:", common::mark(&response));
-    println!("{}", common::answer(&response));
+    println!("{}", common::checked_answer(&response));
 
     Ok(())
 }
@@ -131,17 +128,19 @@ async fn demo_file_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::
         "What does the documentation say about batch processing?",
     )
     .with_enhanced_tool(file_search_tool)
-    .with_max_tokens(200);
+    .with_max_tokens(2000);
 
     println!("📚 Searching uploaded files for batch processing information...");
     match api.create_response(&file_search_request).await {
         Ok(response) => {
             println!("{} File Search Response:", common::mark(&response));
-            println!("{}", common::answer(&response));
+            println!("{}", common::checked_answer(&response));
         }
-        Err(e) => {
-            println!("⚠️ File search requires valid vector store IDs: {e}");
+        // The ID is a placeholder, so this is what happens until you use your own.
+        Err(e) if e.to_string().contains("vs_example123") => {
+            println!("⚠️ File search needs the ID of one of your vector stores: {e}");
         }
+        Err(e) => common::print_failure("File search", &e),
     }
 
     Ok(())
@@ -160,16 +159,16 @@ async fn demo_mcp_server(api: &OpenAIClient) -> Result<(), Box<dyn std::error::E
         "What transport protocols are supported in the latest MCP specification?",
     )
     .with_enhanced_tool(mcp_tool)
-    .with_max_tokens(250);
+    .with_max_tokens(2000);
 
     println!("🌐 Querying DeepWiki MCP server...");
     match api.create_response(&mcp_request).await {
         Ok(response) => {
             println!("{} MCP Server Response:", common::mark(&response));
-            println!("{}", common::answer(&response));
+            println!("{}", common::checked_answer(&response));
         }
         Err(e) => {
-            println!("⚠️ MCP server query failed: {e}");
+            common::print_problem(format_args!("⚠️ MCP server query failed: {e}"));
         }
     }
 
@@ -187,12 +186,12 @@ async fn demo_multiple_tools(api: &OpenAIClient) -> Result<(), Box<dyn std::erro
     )
     .with_web_search()
     .with_file_search(vector_store_ids)
-    .with_max_tokens(300);
+    .with_max_tokens(2000);
 
     println!("🔄 Using multiple tools simultaneously...");
     let response = api.create_response(&multi_tool_request).await?;
     println!("{} Multi-Tool Response:", common::mark(&response));
-    println!("{}", common::answer(&response));
+    println!("{}", common::checked_answer(&response));
 
     Ok(())
 }
@@ -222,7 +221,7 @@ async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::er
     )
     .with_enhanced_tool(function_tool)
     .with_web_search()
-    .with_max_tokens(200);
+    .with_max_tokens(2000);
 
     println!("☁️ Checking weather and searching for patterns...");
     let response = api.create_response(&function_request).await?;
@@ -230,7 +229,7 @@ async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::er
         "{} Function + Web Search Response:",
         common::mark(&response)
     );
-    println!("{}", common::answer(&response));
+    println!("{}", common::checked_answer(&response));
     if response.is_incomplete() {
         println!("⚠️ Any function call may be cut off too, so none is listed.");
         return Ok(());
@@ -262,7 +261,7 @@ async fn demo_image_generation(api: &OpenAIClient) -> Result<(), Box<dyn std::er
         "Generate an image of a futuristic cybersecurity operations center",
     )
     .with_enhanced_tools(vec![image_tool])
-    .with_max_tokens(1000);
+    .with_max_tokens(2000);
 
     println!("🖼️ Generating image...");
     match api.create_response_v2(&image_request).await {
@@ -271,7 +270,11 @@ async fn demo_image_generation(api: &OpenAIClient) -> Result<(), Box<dyn std::er
                 let image = item.extra.get("result").and_then(|result| result.as_str());
                 item.item_type == "image_generation_call" && image.is_some_and(|i| !i.is_empty())
             });
-            match images.count() {
+            let count = images.count();
+            if count == 0 || response.refusal().is_some() || !response.is_completed() {
+                common::count_problem();
+            }
+            match count {
                 0 => println!("⚠️ No image was generated"),
                 count => println!("✅ Image Generation Response: {count} image(s)"),
             }
@@ -283,7 +286,9 @@ async fn demo_image_generation(api: &OpenAIClient) -> Result<(), Box<dyn std::er
             }
         }
         Err(e) => {
-            println!("⚠️ Image generation not available in this context: {e}");
+            common::print_problem(format_args!(
+                "⚠️ Image generation not available in this context: {e}"
+            ));
         }
     }
 
@@ -301,16 +306,16 @@ async fn demo_code_interpreter(api: &OpenAIClient) -> Result<(), Box<dyn std::er
         "Calculate the first 20 Fibonacci numbers and analyze their growth rate",
     )
     .with_enhanced_tool(code_tool)
-    .with_max_tokens(300);
+    .with_max_tokens(2000);
 
     println!("🧮 Running code interpreter...");
     match api.create_response(&code_request).await {
         Ok(response) => {
             println!("{} Code Interpreter Response:", common::mark(&response));
-            println!("{}", common::answer(&response));
+            println!("{}", common::checked_answer(&response));
         }
         Err(e) => {
-            println!("⚠️ Code interpreter not available: {e}");
+            common::print_problem(format_args!("⚠️ Code interpreter not available: {e}"));
         }
     }
 
@@ -329,12 +334,12 @@ async fn demo_tool_choice_control(api: &OpenAIClient) -> Result<(), Box<dyn std:
     )
     .with_web_search()
     .with_enhanced_tool_choice(EnhancedToolChoice::Required)
-    .with_max_tokens(200);
+    .with_max_tokens(2000);
 
     println!("🎯 Forcing tool usage...");
     let response = api.create_response(&controlled_request).await?;
     println!("{} Controlled Tool Response:", common::mark(&response));
-    println!("{}", common::answer(&response));
+    println!("{}", common::checked_answer(&response));
 
     Ok(())
 }

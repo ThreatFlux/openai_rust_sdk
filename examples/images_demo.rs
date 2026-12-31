@@ -24,7 +24,7 @@ const EDITED: &str = "demo_image_edited.png";
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let api = ImagesApi::new(common::get_api_key())?;
+    let api = ImagesApi::new(common::try_get_api_key().map_err(OpenAIError::Authentication)?)?;
 
     // Flare suits quick iterations; Sunburst suits fine detail.
     let mut request =

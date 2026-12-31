@@ -2,6 +2,7 @@
 //!
 //! This module contains utility functions, initialization, cleanup, and workflow orchestration.
 
+use crate::common::print_problem;
 use openai_rust_sdk::api::{
     common::ApiClientConstructors, files::FilesApi, vector_stores::VectorStoresApi,
 };
@@ -81,8 +82,8 @@ pub async fn demo_cleanup(
             Ok(delete_response) if delete_response.deleted => {
                 println!("✅ Deleted file: {file_id}");
             }
-            Ok(_) => println!("⚠️ File deletion not confirmed: {file_id}"),
-            Err(e) => println!("❌ Failed to delete file {file_id}: {e}"),
+            Ok(_) => print_problem(format_args!("⚠️ File deletion not confirmed: {file_id}")),
+            Err(e) => print_problem(format_args!("❌ Failed to delete file {file_id}: {e}")),
         }
     }
 
@@ -91,8 +92,12 @@ pub async fn demo_cleanup(
             Ok(delete_response) if delete_response.deleted => {
                 println!("✅ Deleted vector store: {store_id}");
             }
-            Ok(_) => println!("⚠️ Vector store deletion not confirmed: {store_id}"),
-            Err(e) => println!("❌ Failed to delete vector store {store_id}: {e}"),
+            Ok(_) => print_problem(format_args!(
+                "⚠️ Vector store deletion not confirmed: {store_id}"
+            )),
+            Err(e) => print_problem(format_args!(
+                "❌ Failed to delete vector store {store_id}: {e}"
+            )),
         }
     }
 

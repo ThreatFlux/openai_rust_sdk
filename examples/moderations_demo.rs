@@ -9,7 +9,8 @@ use openai_rust_sdk::{
     error::OpenAIError,
     models::moderations::{ModerationBuilder, SafetyThresholds},
 };
-use std::env;
+
+mod common;
 
 /// Helper function to display safety status
 fn display_safety_status(is_safe: bool) -> &'static str {
@@ -281,7 +282,7 @@ async fn run_all_demos(moderations: &ModerationsApi) -> Result<(), OpenAIError> 
 
 #[tokio::main]
 async fn main() -> Result<(), OpenAIError> {
-    let api_key = env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY environment variable not set");
+    let api_key = common::try_get_api_key().map_err(OpenAIError::Authentication)?;
     let moderations = ModerationsApi::new(api_key)?;
 
     println!("🛡️  OpenAI Moderations API Demo");

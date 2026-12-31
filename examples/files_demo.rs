@@ -69,5 +69,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     cleanup_demo_files(&files_api, &demo_files).await?;
 
     print_demo_summary();
-    Ok(())
+    Ok(common::finish()?)
 }

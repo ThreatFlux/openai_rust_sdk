@@ -1,6 +1,7 @@
 //! Core file operations: upload, list, retrieve, download
 
 use crate::common::page_note;
+use crate::common::print_problem;
 use crate::files_demo::utilities::{DemoFiles, upload_file_with_logging};
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::models::files::{File, FilePurpose, ListFilesParams, SortOrder};
@@ -89,7 +90,9 @@ async fn list_all_files(files_api: &FilesApi) {
             print_all_files_summary(&response);
             print_file_samples(&response.data);
         }
-        Err(e) => println!("      ❌ Failed to list files: {}", e),
+        Err(e) => {
+            print_problem(format_args!("      ❌ Failed to list files: {}", e));
+        }
     }
 }
 
@@ -140,7 +143,10 @@ async fn list_files_by_purpose(files_api: &FilesApi, purpose: &FilePurpose) {
             print_purpose_files_summary(&response, purpose);
             print_purpose_files_list(&response.data);
         }
-        Err(e) => println!("      ❌ Failed to list {} files: {}", purpose, e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to list {} files: {}",
+            purpose, e
+        )),
     }
 }
 
@@ -178,7 +184,10 @@ async fn list_files_with_pagination(files_api: &FilesApi) {
             print_paginated_files_summary(&response);
             print_paginated_files_list(&response.data);
         }
-        Err(e) => println!("      ❌ Failed to list files with pagination: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to list files with pagination: {}",
+            e
+        )),
     }
 }
 
@@ -209,14 +218,20 @@ async fn retrieve_file_demo(
     println!("   📄 Retrieving file metadata for {}...", file_id);
     match files_api.retrieve_file(file_id).await {
         Ok(file) => display_file_metadata(&file),
-        Err(e) => println!("      ❌ Failed to retrieve file metadata: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to retrieve file metadata: {}",
+            e
+        )),
     }
 
     // Retrieve file content
     println!("   📄 Retrieving file content for {}...", file_id);
     match files_api.retrieve_file_content(file_id).await {
         Ok(content) => display_file_content_preview(&content),
-        Err(e) => println!("      ❌ Failed to retrieve file content: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to retrieve file content: {}",
+            e
+        )),
     }
 
     // Check if file exists
@@ -277,10 +292,13 @@ async fn check_and_report_file_existence(
             if exists {
                 println!("      ✅ File exists and is accessible");
             } else {
-                println!("      ❌ File does not exist or is not accessible");
+                print_problem("      ❌ File does not exist or is not accessible");
             }
         }
-        Err(e) => println!("      ❌ Failed to check file existence: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to check file existence: {}",
+            e
+        )),
     }
     Ok(())
 }
@@ -313,7 +331,9 @@ async fn download_file_demo(
                 );
             }
         }
-        Err(e) => println!("      ❌ Failed to download file: {}", e),
+        Err(e) => {
+            print_problem(format_args!("      ❌ Failed to download file: {}", e));
+        }
     }
 
     Ok(())

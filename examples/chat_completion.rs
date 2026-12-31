@@ -58,7 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         0 => println!("\n=== All examples completed! ==="),
         problems => println!("\n=== {problems} calls failed or gave no whole answer ==="),
     }
-    Ok(())
+    Ok(common::finish()?)
 }
 
 /// Example 1: Simple text generation

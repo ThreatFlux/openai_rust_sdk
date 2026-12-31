@@ -30,9 +30,7 @@ mod common;
 /// Initialize the batch processing environment and API
 fn initialize_batch_environment()
 -> Result<(String, BatchJobGenerator, tempfile::TempDir), Box<dyn std::error::Error>> {
-    let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
-    })?;
+    let api_key = common::try_get_api_key()?;
     let model = env::var("OPENAI_MODEL")
         .ok()
         .map(|value| value.trim().to_owned())
@@ -277,7 +275,7 @@ fn display_completion_summary(completed: bool) {
     if completed {
         println!("\n✨ Batch processing demo completed!");
     } else {
-        println!("\n⚠️ The demo ended without a completed batch.");
+        common::print_problem("\n⚠️ The demo ended without a completed batch.");
     }
     println!("💡 Key takeaways:");
     println!("   • Batch API offers 50% cost savings vs real-time API");
@@ -306,5 +304,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = std::fs::remove_file(&batch_file);
 
     display_completion_summary(completed);
-    Ok(())
+    Ok(common::finish()?)
 }

@@ -24,7 +24,7 @@ use openai_rust_sdk::{
         tools::ToolBuilder,
     },
 };
-use std::{collections::HashSet, env, ffi::OsStr, path::Path};
+use std::{collections::HashSet, ffi::OsStr, path::Path};
 use tokio::fs;
 
 mod common;
@@ -43,16 +43,16 @@ async fn demo_auto_mode(client: &OpenAIClient) -> Result<(), Box<dyn std::error:
          Save the plot as 'curve_fit.png' and provide statistics about the fit quality."
     )
     .with_enhanced_tool(auto_code_tool)
-    .with_max_tokens(500);
+    .with_max_tokens(2000);
 
     println!("📊 Running data analysis with auto-managed container...");
     match client.create_response(&auto_request).await {
         Ok(response) => {
             println!("{} Auto Mode Response:", common::mark(&response));
-            println!("{}", common::answer(&response));
+            println!("{}", common::checked_answer(&response));
         }
         Err(e) => {
-            println!("⚠️ Auto mode execution failed: {e}");
+            common::print_problem(format_args!("⚠️ Auto mode execution failed: {e}"));
         }
     }
 
@@ -129,16 +129,16 @@ async fn analyze_with_container(
          Save your analysis as 'analysis_report.txt' and the visualization as 'trends.html'.",
     )
     .with_enhanced_tool(explicit_code_tool)
-    .with_max_tokens(500);
+    .with_max_tokens(2000);
 
     println!("\n📈 Analyzing data in explicit container...");
     match client.create_response(&explicit_request).await {
         Ok(response) => {
             println!("{} Explicit Mode Response:", common::mark(&response));
-            println!("{}", common::answer(&response));
+            println!("{}", common::checked_answer(&response));
         }
         Err(e) => {
-            println!("⚠️ Explicit mode execution failed: {e}");
+            common::print_problem(format_args!("⚠️ Explicit mode execution failed: {e}"));
         }
     }
 
@@ -204,7 +204,7 @@ async fn demo_file_management(
         fs::write(output_path, content_str).await?;
         println!("💾 Saved to: {}", output_path.display());
     } else {
-        println!("\n⚠️ The container has no analysis_report.txt to download.");
+        common::print_problem("\n⚠️ The container has no analysis_report.txt to download.");
     }
 
     Ok(())
@@ -254,16 +254,16 @@ async fn demo_multi_step_analysis(
          5. Document all findings with proper citations",
     )
     .with_enhanced_tool(analysis_code_tool)
-    .with_max_tokens(800);
+    .with_max_tokens(2000);
 
     println!("🔍 Running comprehensive analysis...");
     match client.create_response(&complex_request).await {
         Ok(response) => {
             println!("{} Analysis Response:", common::mark(&response));
-            println!("{}", common::answer(&response));
+            println!("{}", common::checked_answer(&response));
         }
         Err(e) => {
-            println!("⚠️ Complex analysis failed: {e}");
+            common::print_problem(format_args!("⚠️ Complex analysis failed: {e}"));
         }
     }
 
@@ -341,12 +341,6 @@ fn initialize_apis(
     Ok((containers_api, client))
 }
 
-fn get_api_key() -> Result<String, Box<dyn std::error::Error>> {
-    env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here".into()
-    })
-}
-
 fn print_header() {
     println!("🐍 Code Interpreter Demo");
     println!("=======================");
@@ -354,11 +348,11 @@ fn print_header() {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let api_key = get_api_key()?;
+    let api_key = common::try_get_api_key()?;
     print_header();
     let (containers_api, client) = initialize_apis(api_key)?;
     run_all_demos(&containers_api, &client).await?;
-    Ok(())
+    Ok(common::finish()?)
 }
 
 #[cfg(test)]

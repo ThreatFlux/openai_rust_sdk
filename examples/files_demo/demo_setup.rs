@@ -2,7 +2,6 @@
 
 use crate::files_demo::utilities::{DemoFiles, SAMPLE_BATCH_DATA, SAMPLE_DOCUMENT};
 use openai_rust_sdk::api::{common::ApiClientConstructors, files::FilesApi};
-use std::env;
 use tokio::fs;
 
 /// Initialize the Files API client and demo files tracker
@@ -11,8 +10,7 @@ pub fn initialize_demo() -> Result<(FilesApi, DemoFiles), Box<dyn std::error::Er
     println!("========================\n");
 
     // Get API key from environment
-    let api_key = env::var("OPENAI_API_KEY")
-        .map_err(|_| "Please set the OPENAI_API_KEY environment variable")?;
+    let api_key = crate::common::try_get_api_key()?;
 
     // Initialize the Files API client
     let files_api = FilesApi::new(api_key)?;

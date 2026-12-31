@@ -25,9 +25,7 @@ mod common;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize the client
-    let client = OpenAIClient::new(
-        std::env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY environment variable not set"),
-    )?;
+    let client = OpenAIClient::new(common::try_get_api_key()?)?;
 
     println!("=== OpenAI Function Calling Examples ===\n");
 
@@ -49,7 +47,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Example 6: Weather assistant
     weather_assistant_example(&client).await?;
 
-    Ok(())
+    Ok(common::finish()?)
 }
 
 /// Runs a function that the model called. Replace this with your own functions.
@@ -71,7 +69,9 @@ fn print_final(label: &str, response: &FunctionResponseResult) {
     println!("{label}: {}", common::function_answer(response));
     if !response.function_calls.is_empty() {
         let calls = response.function_calls.len();
-        println!("⚠️ The model asked for {calls} more calls, which aren't run.");
+        common::print_problem(format_args!(
+            "⚠️ The model asked for {calls} more calls, which aren't run."
+        ));
     }
 }
 
@@ -316,7 +316,7 @@ fn print_stream_event(event: FunctionStreamEvent) -> bool {
             return true;
         }
         FunctionStreamEvent::Error { message } => {
-            println!("\n❌ Error: {message}");
+            common::print_problem(format_args!("\n❌ Error: {message}"));
             return true;
         }
     }
@@ -330,10 +330,14 @@ fn stream_ending(response: &ResponseResult) -> String {
         .first()
         .and_then(|choice| choice.finish_reason.as_deref());
     if response.is_incomplete() {
+        common::count_problem();
         let reason = reason.unwrap_or("unknown reason");
         format!("⚠️ The answer ended early ({reason}), so its last call isn't run.")
     } else if !common::is_whole(response) {
-        format!("⚠️ The model didn't answer: {}", common::answer(response))
+        format!(
+            "⚠️ The model didn't answer: {}",
+            common::checked_answer(response)
+        )
     } else {
         "🏁 Stream completed".to_string()
     }
@@ -412,7 +416,7 @@ fn display_conversation_results(conversation_results: &[FunctionResponseResult])
         if result.is_incomplete() {
             println!("The answer was cut off, so its calls weren't run.");
         } else if i + 1 == conversation_results.len() && !result.function_calls.is_empty() {
-            println!("⚠️ The conversation ended before the final answer.");
+            common::print_problem("⚠️ The conversation ended before the final answer.");
         }
     }
 }
@@ -504,7 +508,7 @@ async fn execute_weather_assistant_flow(
             handle_weather_response(client, response, request, config).await?;
         }
         Err(e) => {
-            println!("❌ Error in function calling: {e}");
+            common::print_problem(format_args!("❌ Error in function calling: {e}"));
         }
     }
     Ok(())
@@ -561,7 +565,7 @@ async fn submit_weather_function_results(
             print_final("Assistant (final)", &final_response);
         }
         Err(e) => {
-            println!("❌ Error getting final response: {e}");
+            common::print_problem(format_args!("❌ Error getting final response: {e}"));
         }
     }
 }

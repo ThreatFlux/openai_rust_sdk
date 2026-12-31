@@ -67,7 +67,9 @@ pub async fn demo_model_availability_check(
                 );
             }
             Err(e) => {
-                println!("  {model_id}: ❓ Error checking availability: {e}");
+                crate::common::print_problem(format_args!(
+                    "  {model_id}: ❓ Error checking availability: {e}"
+                ));
             }
         }
     }

@@ -189,11 +189,15 @@ pub fn print_partial_files(batch: &Batch) {
     );
 }
 
-/// Say how a completed batch went, from its downloaded files and its counts
+/// Say how a completed batch went, from its downloaded files and its counts. A batch with
+/// requests that gave no answer counts as a problem.
 #[allow(dead_code)]
 pub fn batch_outcome(report: &BatchReport, counts: &BatchRequestCounts) -> String {
     let (failed, total) = (report.error_responses, report.total_responses);
     let missing = (counts.total as usize).saturating_sub(total);
+    if total == 0 || missing > 0 || failed > 0 || counts.failed > 0 {
+        count_problem();
+    }
     if total == 0 {
         "⚠️ The batch has no responses.".to_string()
     } else if missing > 0 || counts.failed as usize > failed {
@@ -211,10 +215,58 @@ pub fn batch_outcome(report: &BatchReport, counts: &BatchRequestCounts) -> Strin
 /// Calls that failed or gave no whole answer
 static PROBLEMS: AtomicUsize = AtomicUsize::new(0);
 
-/// How many calls failed or gave no whole answer, by the `print_` functions below
+/// How many calls failed or gave no whole answer, by the functions below
 #[allow(dead_code)]
 pub fn problems() -> usize {
     PROBLEMS.load(Ordering::Relaxed)
+}
+
+/// Count a step that failed
+#[allow(dead_code)]
+pub fn count_problem() {
+    PROBLEMS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Print a line about a step that failed, and count it
+#[allow(dead_code)]
+pub fn print_problem(line: impl std::fmt::Display) {
+    count_problem();
+    println!("{line}");
+}
+
+/// The end of an example. It is an error if a step before it failed, so that a script which runs
+/// the example sees that too.
+#[allow(dead_code)]
+pub fn finish() -> Result<(), String> {
+    outcome(problems(), api_key().is_some())
+}
+
+/// What [`finish`] returns
+fn outcome(problems: usize, has_key: bool) -> Result<(), String> {
+    let steps = match problems {
+        0 => return Ok(()),
+        1 => "1 step".to_string(),
+        problems => format!("{problems} steps"),
+    };
+    let hint = if has_key {
+        ""
+    } else {
+        ". OPENAI_API_KEY is not set"
+    };
+    Err(format!("{steps} failed or gave no whole answer{hint}"))
+}
+
+/// Whether the API says that something doesn't exist. Any other error, such as a wrong key, is not
+/// the answer to that question.
+#[allow(dead_code)]
+pub const fn is_not_found(error: &OpenAIError) -> bool {
+    matches!(
+        error,
+        OpenAIError::Api {
+            status_code: 404,
+            ..
+        } | OpenAIError::ApiError { status: 404, .. }
+    )
 }
 
 /// Why an answer isn't whole. `None` if the model finished it.
@@ -252,6 +304,15 @@ pub fn answer(response: &ResponseResult) -> String {
     answer_start(response, usize::MAX)
 }
 
+/// Like [`answer`], and count an answer that isn't whole
+#[allow(dead_code)]
+pub fn checked_answer(response: &ResponseResult) -> String {
+    if !is_whole(response) {
+        count_problem();
+    }
+    answer(response)
+}
+
 /// Like [`answer`], with only the first characters of a longer text
 #[allow(dead_code)]
 pub fn answer_start(response: &ResponseResult, limit: usize) -> String {
@@ -268,9 +329,13 @@ pub fn answer_start(response: &ResponseResult, limit: usize) -> String {
     }
 }
 
-/// Like [`answer`], for a reply of the function calling methods
+/// Like [`checked_answer`], for a reply of the function calling methods
 #[allow(dead_code)]
 pub fn function_answer(response: &FunctionResponseResult) -> String {
+    let has_answer = response.content.is_some() || !response.function_calls.is_empty();
+    if response.refusal.is_some() || response.is_incomplete() || !has_answer {
+        count_problem();
+    }
     if let Some(refusal) = &response.refusal {
         return format!("(refused: {refusal})");
     }
@@ -286,18 +351,14 @@ pub fn function_answer(response: &FunctionResponseResult) -> String {
 /// Print an answer after a label
 #[allow(dead_code)]
 pub fn print_answer(label: &str, response: &ResponseResult) {
-    if !is_whole(response) {
-        PROBLEMS.fetch_add(1, Ordering::Relaxed);
-    }
-    println!("{label}: {}", answer(response));
+    println!("{label}: {}", checked_answer(response));
 }
 
 /// Say whether a call gave a whole answer
 #[allow(dead_code)]
 pub fn print_outcome(name: &str, response: &ResponseResult) {
     if let Some(problem) = problem(response) {
-        PROBLEMS.fetch_add(1, Ordering::Relaxed);
-        println!("⚠️ {name} gave no whole answer ({problem})");
+        print_problem(format_args!("⚠️ {name} gave no whole answer ({problem})"));
     } else {
         println!("✅ {name} successful!");
     }
@@ -306,18 +367,16 @@ pub fn print_outcome(name: &str, response: &ResponseResult) {
 /// Say that a call failed
 #[allow(dead_code)]
 pub fn print_failure(name: &str, error: &OpenAIError) {
-    PROBLEMS.fetch_add(1, Ordering::Relaxed);
-    println!("❌ {name} failed: {error}");
+    print_problem(format_args!("❌ {name} failed: {error}"));
 }
 
 /// Print an error of an example that also runs without a key, where every call fails
 #[allow(dead_code)]
 pub fn print_demo_error(error: &OpenAIError) {
-    PROBLEMS.fetch_add(1, Ordering::Relaxed);
     if api_key().is_none() {
-        println!("Error (expected in demo mode): {error}");
+        print_problem(format_args!("Error (expected in demo mode): {error}"));
     } else {
-        println!("❌ Error: {error}");
+        print_problem(format_args!("❌ Error: {error}"));
     }
 }
 
@@ -367,7 +426,7 @@ pub async fn print_stream(mut stream: ResponseStream) -> Streamed {
     println!();
     let problem = problem.or_else(|| text.trim().is_empty().then(|| "no text".to_string()));
     if problem.is_some() {
-        PROBLEMS.fetch_add(1, Ordering::Relaxed);
+        count_problem();
     }
     Streamed {
         text,

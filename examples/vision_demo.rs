@@ -22,7 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_compatibility_examples(&client).await?;
 
     print_completion_message();
-    Ok(())
+    Ok(common::finish()?)
 }
 
 /// Initialize the OpenAI client
@@ -91,7 +91,7 @@ async fn simple_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std:
     );
 
     let request =
-        ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(500);
+        ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(2000);
 
     match client.create_response(&request).await {
         Ok(response) => {
@@ -135,7 +135,7 @@ async fn image_detail_levels(client: &OpenAIClient) -> Result<(), Box<dyn std::e
         println!("Estimated tokens for this message: {estimated_tokens}");
 
         let request =
-            ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(200);
+            ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(2000);
 
         match client.create_response(&request).await {
             Ok(response) => {
@@ -175,7 +175,7 @@ async fn multi_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std::
     println!("Text content only: {}", message.text_content());
 
     let request =
-        ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(600);
+        ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(2000);
 
     match client.create_response(&request).await {
         Ok(response) => {
@@ -219,7 +219,7 @@ async fn base64_image_processing(_client: &OpenAIClient) -> Result<(), Box<dyn s
             );
         }
         Err(e) => {
-            println!("Format validation error: {e}");
+            common::print_problem(format_args!("Format validation error: {e}"));
         }
     }
 
@@ -230,7 +230,7 @@ async fn base64_image_processing(_client: &OpenAIClient) -> Result<(), Box<dyn s
             println!("Original data matches: {}", decoded_data == png_data);
         }
         Err(e) => {
-            println!("Decode error: {e}");
+            common::print_problem(format_args!("Decode error: {e}"));
         }
     }
 
@@ -344,7 +344,7 @@ async fn backward_compatibility(client: &OpenAIClient) -> Result<(), Box<dyn std
     println!("Image URLs: {:?}", text_message.image_urls());
 
     let request =
-        ResponseRequest::new_messages("gpt-6-luna", vec![text_message]).with_max_tokens(100);
+        ResponseRequest::new_messages("gpt-6-luna", vec![text_message]).with_max_tokens(2000);
 
     match client.create_response(&request).await {
         Ok(response) => {

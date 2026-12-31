@@ -8,7 +8,8 @@
 //! - Type-safe parsing of structured responses
 
 use openai_rust_sdk::api::{ResponsesApi, common::ApiClientConstructors};
-use std::env;
+
+mod common;
 
 mod response_format_modules;
 
@@ -21,7 +22,7 @@ use response_format_modules::{
 
 /// Initialize the responses API client
 fn initialize_responses_api() -> Result<ResponsesApi, Box<dyn std::error::Error>> {
-    let api_key = env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY environment variable not set");
+    let api_key = common::try_get_api_key()?;
     Ok(ResponsesApi::new(api_key)?)
 }
 

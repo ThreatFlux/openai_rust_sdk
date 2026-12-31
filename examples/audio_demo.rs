@@ -32,7 +32,7 @@ async fn main() -> Result<()> {
         request = request.language(language);
     }
 
-    let api = AudioApi::new(common::get_api_key())?;
+    let api = AudioApi::new(common::try_get_api_key().map_err(OpenAIError::Authentication)?)?;
     let transcript = api.transcribe_file(&path, &request.build()).await?;
     println!("{}", transcript.text);
     Ok(())

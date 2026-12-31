@@ -14,6 +14,8 @@ use openai_rust_sdk::api::realtime_speech::{
 use openai_rust_sdk::models::realtime::RealtimeVoice;
 use std::io::Write as _;
 
+mod common;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = std::env::var("SPEECH_TEXT")
@@ -23,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let request = RealtimeSpeechRequest::new(&text)
         .with_voice(RealtimeVoice::Marin)
         .with_instructions("Calm and friendly, like an announcement in a library.");
-    let speech = RealtimeSpeech::new(std::env::var("OPENAI_API_KEY")?)?;
+    let speech = RealtimeSpeech::new(common::try_get_api_key()?)?;
 
     // `synthesize` returns the finished audio in one call. The stream lets you play it while
     // the model is still speaking.

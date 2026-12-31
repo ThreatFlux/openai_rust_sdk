@@ -1,11 +1,6 @@
 //! Core API test utilities
 
 use openai_rust_sdk::error::Result;
-use std::env;
-
-pub fn get_api_key() -> String {
-    env::var("OPENAI_API_KEY").expect("Please set OPENAI_API_KEY environment variable")
-}
 
 pub fn print_test_header() {
     println!("\n🧪 Comprehensive OpenAI API Testing\n");

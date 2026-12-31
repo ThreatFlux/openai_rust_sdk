@@ -8,7 +8,7 @@
 
 use openai_rust_sdk::{
     api::gpt5::GPT5Api,
-    error::{OpenAIError, Result},
+    error::OpenAIError,
     models::{
         gpt5::{ReasoningEffort, Verbosity, models},
         responses::{Message, MessageContentInput, MessageRole, ResponseInput},
@@ -307,7 +307,7 @@ fn print_followup_response_success(response: &openai_rust_sdk::models::responses
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api_key = common::get_api_key_or_default("test-key");
 
     println!("\n🚀 Testing GPT-5 API Capabilities\n");
@@ -331,5 +331,5 @@ async fn main() -> Result<()> {
     }
     println!("\nNote: A test fails if your project has no access to its model.");
 
-    Ok(())
+    Ok(common::finish()?)
 }

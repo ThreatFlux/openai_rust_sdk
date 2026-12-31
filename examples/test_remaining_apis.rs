@@ -4,7 +4,6 @@
 use openai_rust_sdk::api::{
     audio::AudioApi, common::ApiClientConstructors, files::FilesApi, vector_stores::VectorStoresApi,
 };
-use std::env;
 
 mod common;
 
@@ -17,9 +16,9 @@ async fn test_files_api(api_key: &str) {
                 files.data.len(),
                 common::page_note(files.has_more)
             ),
-            Err(e) => println!("❌ Files API error: {e}"),
+            Err(e) => common::print_problem(format_args!("❌ Files API error: {e}")),
         },
-        Err(e) => println!("❌ Failed to create Files API: {e}"),
+        Err(e) => common::print_problem(format_args!("❌ Failed to create Files API: {e}")),
     }
 }
 
@@ -32,9 +31,9 @@ async fn test_storage_apis(api_key: &str) {
                 stores.data.len(),
                 common::page_note(stores.has_more)
             ),
-            Err(e) => println!("❌ Vector Stores API error: {e}"),
+            Err(e) => common::print_problem(format_args!("❌ Vector Stores API error: {e}")),
         },
-        Err(e) => println!("❌ Failed to create Vector Stores API: {e}"),
+        Err(e) => common::print_problem(format_args!("❌ Failed to create Vector Stores API: {e}")),
     }
 }
 
@@ -42,13 +41,13 @@ fn test_audio_api(api_key: &str) {
     println!("\n🎤 Testing Audio Transcription API...");
     match AudioApi::new(api_key) {
         Ok(_api) => println!("⚠️  Audio transcription requires an actual audio file to test"),
-        Err(e) => println!("❌ Failed to create Audio API: {e}"),
+        Err(e) => common::print_problem(format_args!("❌ Failed to create Audio API: {e}")),
     }
 }
 
 #[tokio::main]
-async fn main() {
-    let api_key = env::var("OPENAI_API_KEY").unwrap_or_else(|_| "test".to_string());
+async fn main() -> Result<(), String> {
+    let api_key = common::get_api_key_or_default("test");
 
     println!("\n🧪 Testing Remaining OpenAI APIs\n");
     println!("{}", "=".repeat(50));
@@ -60,4 +59,5 @@ async fn main() {
     println!("\n");
     println!("{}", "=".repeat(50));
     println!("Test complete!");
+    common::finish()
 }

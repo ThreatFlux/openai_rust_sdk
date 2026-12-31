@@ -13,7 +13,7 @@ mod common;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let api_key = std::env::var("OPENAI_API_KEY").expect("Set OPENAI_API_KEY environment variable");
+    let api_key = common::try_get_api_key().map_err(anyhow::Error::msg)?;
     let client = OpenAIClient::new(api_key)?;
 
     // Basic response

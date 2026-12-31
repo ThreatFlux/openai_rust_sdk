@@ -1,5 +1,6 @@
 //! Utility constants, data structures and helper functions for the files demo
 
+use crate::common::print_problem;
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
 use std::path::Path;
@@ -103,7 +104,10 @@ pub async fn upload_file_with_logging(
             );
             demo_files.add_uploaded(file.id);
         }
-        Err(e) => println!("      ❌ Failed to upload {}: {}", description, e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to upload {}: {}",
+            description, e
+        )),
     }
     Ok(())
 }
@@ -121,10 +125,16 @@ pub async fn cleanup_demo_files(
                 println!("      ✅ Deleted file: {}", file_id);
             }
             Ok(_) => {
-                println!("      ⚠️  File deletion not confirmed: {}", file_id);
+                print_problem(format_args!(
+                    "      ⚠️  File deletion not confirmed: {}",
+                    file_id
+                ));
             }
             Err(e) => {
-                println!("      ❌ Failed to delete file {}: {}", file_id, e);
+                print_problem(format_args!(
+                    "      ❌ Failed to delete file {}: {}",
+                    file_id, e
+                ));
             }
         }
     }
@@ -134,7 +144,10 @@ pub async fn cleanup_demo_files(
     for path in &demo_files.local_file_paths {
         match fs::remove_file(path).await {
             Ok(_) => println!("      ✅ Deleted local file: {}", path),
-            Err(e) => println!("      ❌ Failed to delete local file {}: {}", path, e),
+            Err(e) => print_problem(format_args!(
+                "      ❌ Failed to delete local file {}: {}",
+                path, e
+            )),
         }
     }
 

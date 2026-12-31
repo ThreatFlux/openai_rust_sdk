@@ -23,7 +23,8 @@ use openai_rust_sdk::{
     },
     models::embeddings::{EmbeddingBuilder, EmbeddingModels},
 };
-use std::env;
+
+mod common;
 
 /// Demonstrates basic embedding creation
 async fn demo_basic_embeddings(api: &EmbeddingsApi) -> Result<(), Box<dyn std::error::Error>> {
@@ -378,9 +379,7 @@ fn display_summary() {
 
 /// Initialize the embeddings API client
 fn initialize_embeddings_api() -> Result<EmbeddingsApi, Box<dyn std::error::Error>> {
-    let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
-    })?;
+    let api_key = common::try_get_api_key()?;
 
     Ok(EmbeddingsApi::new(api_key)?)
 }

@@ -24,7 +24,7 @@ use openai_rust_sdk::{
     api::{common::ApiClientConstructors, responses::ResponsesApi},
     models::responses::{Message, ResponseRequest, ResponseResult},
 };
-use std::{env, time::Instant};
+use std::time::Instant;
 use tokio::time::{Duration, sleep};
 
 mod common;
@@ -468,7 +468,7 @@ async fn demo_conversation_caching(api: &ResponsesApi) -> Result<(), Box<dyn std
 
         if !common::is_whole(&response) {
             println!("⚠️ The conversation ends here, since this answer isn't whole:");
-            println!("{}", common::answer(&response));
+            println!("{}", common::checked_answer(&response));
             break;
         }
         conversation.push(Message::assistant(response.output_text()));
@@ -498,9 +498,7 @@ fn print_summary() {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Get API key from environment
-    let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
-    })?;
+    let api_key = common::try_get_api_key()?;
 
     println!("🚀 Prompt Caching Demo");
     println!("======================");
@@ -518,5 +516,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Print summary
     print_summary();
 
-    Ok(())
+    Ok(common::finish()?)
 }

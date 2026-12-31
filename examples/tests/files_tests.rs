@@ -64,7 +64,7 @@ async fn test_file_upload(api: &FilesApi, file_bytes: Vec<u8>) -> Result<Option<
             Ok(Some(file.id))
         }
         Err(e) => {
-            println!("   ❌ File upload failed: {e}");
+            crate::common::print_problem(format_args!("   ❌ File upload failed: {e}"));
             Ok(None)
         }
     }
@@ -77,7 +77,7 @@ async fn test_file_listing(api: &FilesApi) -> Result<()> {
             let note = page_note(files.has_more);
             println!("   ✅ Found {} files{note}", files.data.len());
         }
-        Err(e) => println!("   ❌ List files failed: {e}"),
+        Err(e) => crate::common::print_problem(format_args!("   ❌ List files failed: {e}")),
     }
     Ok(())
 }
@@ -92,7 +92,7 @@ async fn test_file_retrieval(api: &FilesApi, file_id: &str) -> Result<()> {
             );
             println!("   ✅ File retrieved: {size}");
         }
-        Err(e) => println!("   ❌ Retrieve file failed: {e}"),
+        Err(e) => crate::common::print_problem(format_args!("   ❌ Retrieve file failed: {e}")),
     }
     Ok(())
 }
@@ -101,8 +101,8 @@ async fn test_file_deletion(api: &FilesApi, file_id: &str) -> Result<()> {
     println!("   🗑️ Deleting file...");
     match api.delete_file(file_id).await {
         Ok(reply) if reply.deleted => println!("   ✅ File deleted successfully"),
-        Ok(_) => println!("   ❌ The API didn't delete the file"),
-        Err(e) => println!("   ❌ Delete file failed: {e}"),
+        Ok(_) => crate::common::print_problem("   ❌ The API didn't delete the file"),
+        Err(e) => crate::common::print_problem(format_args!("   ❌ Delete file failed: {e}")),
     }
     Ok(())
 }

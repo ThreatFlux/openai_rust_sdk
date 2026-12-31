@@ -6,6 +6,8 @@ fn main() {
 }
 
 #[cfg(feature = "yara")]
+use openai_rust_sdk::OpenAIError;
+#[cfg(feature = "yara")]
 use openai_rust_sdk::{
     OpenAIClient,
     api::{
@@ -24,11 +26,6 @@ use openai_rust_sdk::{
     schema::builder::SchemaBuilder,
     testing::{BatchJobGenerator, yara_validator::YaraValidator},
 };
-#[cfg(feature = "yara")]
-use std::{
-    env,
-    sync::atomic::{AtomicUsize, Ordering},
-};
 
 #[cfg(feature = "yara")]
 mod common;
@@ -36,22 +33,15 @@ mod common;
 #[cfg(feature = "yara")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let api_key = get_api_key()?;
+    let api_key = common::try_get_api_key()?;
     print_header();
 
     run_core_api_tests(&api_key).await?;
     run_advanced_api_tests(&api_key).await?;
-    run_validation_tests().await?;
+    run_validation_tests(&api_key).await?;
 
     print_summary();
-    Ok(())
-}
-
-#[cfg(feature = "yara")]
-fn get_api_key() -> Result<String, Box<dyn std::error::Error>> {
-    env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here".into()
-    })
+    Ok(common::finish()?)
 }
 
 #[cfg(feature = "yara")]
@@ -77,23 +67,18 @@ async fn run_advanced_api_tests(api_key: &str) -> Result<(), Box<dyn std::error:
 }
 
 #[cfg(feature = "yara")]
-async fn run_validation_tests() -> Result<(), Box<dyn std::error::Error>> {
+async fn run_validation_tests(api_key: &str) -> Result<(), Box<dyn std::error::Error>> {
     test_yara_validation().await?;
-    // Add error handling test with a mock API key since it's just for error testing
-    test_error_handling("mock-key-for-error-testing").await?;
+    test_error_handling(api_key).await?;
     Ok(())
 }
 
-/// Errors that were printed but didn't end the run
-#[cfg(feature = "yara")]
-static ERRORS: AtomicUsize = AtomicUsize::new(0);
-
 #[cfg(feature = "yara")]
 fn print_summary() {
-    let errors = ERRORS.load(Ordering::Relaxed);
+    let errors = common::problems();
     if errors > 0 {
         println!(
-            "\n⚠️ The API integration tests ended with {errors} errors, marked with ❌ above."
+            "\n⚠️ The API integration tests ended with {errors} error(s), marked with ❌ above."
         );
         return;
     }
@@ -117,8 +102,7 @@ fn print_success(message: &str) {
 
 #[cfg(feature = "yara")]
 fn print_error(message: &str) {
-    ERRORS.fetch_add(1, Ordering::Relaxed);
-    println!("❌ {message}");
+    common::print_problem(format_args!("❌ {message}"));
 }
 
 /// Print an answer, which counts as an error unless it's whole
@@ -328,13 +312,14 @@ async fn test_function_calling(api_key: &str) -> Result<(), Box<dyn std::error::
         )
         .await?;
 
-    let answered = response.content.is_some() || !response.function_calls.is_empty();
-    if answered && response.refusal.is_none() && !response.is_incomplete() {
+    let before = common::problems();
+    let content = common::function_answer(&response);
+    if common::problems() == before {
         print_success("Function calling successful:");
     } else {
-        print_error("Function calling gave no whole answer:");
+        println!("❌ Function calling gave no whole answer:");
     }
-    println!("   Content: {}", common::function_answer(&response));
+    println!("   Content: {content}");
 
     if !response.function_calls.is_empty() {
         println!("   Functions called: {}", response.function_calls.len());
@@ -365,7 +350,8 @@ async fn test_streaming_api(api_key: &str) -> Result<(), Box<dyn std::error::Err
     println!("   Received {} chunks", answer.chunks);
     match answer.problem {
         None => print_success("Streaming response successful"),
-        Some(problem) => print_error(&format!("Streaming gave no whole answer: {problem}")),
+        // `print_stream` has counted it.
+        Some(problem) => println!("❌ Streaming gave no whole answer: {problem}"),
     }
 
     Ok(())
@@ -414,6 +400,17 @@ rule test_api_integration {
     Ok(())
 }
 
+/// Whether the API refused the model. A wrong key or a lost connection says nothing about it.
+#[cfg(feature = "yara")]
+fn is_model_error(error: &OpenAIError) -> bool {
+    matches!(
+        error,
+        OpenAIError::Api { status_code: 400 | 404, message }
+        | OpenAIError::ApiError { status: 400 | 404, message }
+            if message.to_lowercase().contains("model")
+    )
+}
+
 #[cfg(feature = "yara")]
 async fn test_error_handling(api_key: &str) -> Result<(), Box<dyn std::error::Error>> {
     print_test_header(8, "Error Handling");
@@ -426,13 +423,14 @@ async fn test_error_handling(api_key: &str) -> Result<(), Box<dyn std::error::Er
         .create_response(&ResponseRequest::new_text("invalid-model", "test"))
         .await
     {
-        Err(e) => print_success(&format!("Error handling working: {e}")),
+        Err(e) if is_model_error(&e) => print_success(&format!("Error handling working: {e}")),
+        Err(e) => print_error(&format!("Expected an error about the model, but got: {e}")),
         Ok(_) => print_error("Expected error but got success"),
     }
 
     // Test YARA with invalid rule
     match validator.validate_rule("invalid yara rule syntax") {
-        Err(e) => print_success(&format!("YARA error handling working: {e}")),
+        Err(e) => print_error(&format!("YARA validation failed to run: {e}")),
         Ok(result) => {
             if result.is_valid {
                 print_error("Expected invalid rule but got valid");
@@ -443,4 +441,29 @@ async fn test_error_handling(api_key: &str) -> Result<(), Box<dyn std::error::Er
     }
 
     Ok(())
+}
+
+#[cfg(all(test, feature = "yara"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_error_about_the_model_passes() {
+        let api = |status_code, message: &str| OpenAIError::Api {
+            status_code,
+            message: message.to_string(),
+        };
+        let missing = "The model `invalid-model` does not exist or you do not have access to it.";
+        assert!(is_model_error(&api(404, missing)));
+        assert!(is_model_error(&api(400, "invalid model ID")));
+        assert!(!is_model_error(&api(401, "Incorrect API key provided")));
+        assert!(!is_model_error(&api(
+            429,
+            "Rate limit reached for the model"
+        )));
+        assert!(!is_model_error(&api(404, "Invalid URL")));
+        assert!(!is_model_error(&OpenAIError::RequestError(
+            "connection refused".to_string()
+        )));
+    }
 }

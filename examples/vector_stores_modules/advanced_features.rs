@@ -49,7 +49,9 @@ pub async fn demo_advanced_features(
     {
         Ok(store) => print_processed_store(&store),
         Err(e) => {
-            println!("⚠️ Timeout or error waiting for vector store: {e}");
+            crate::common::print_problem(format_args!(
+                "⚠️ Timeout or error waiting for vector store: {e}"
+            ));
         }
     }
     println!();
@@ -62,7 +64,7 @@ fn print_processed_store(store: &VectorStore) {
     if store.is_ready() {
         println!("✅ Vector store is ready!");
     } else {
-        println!("⚠️ Vector store is not ready");
+        crate::common::print_problem("⚠️ Vector store is not ready");
     }
     let counts = &store.file_counts;
     println!("   Status: {:?}", store.status);

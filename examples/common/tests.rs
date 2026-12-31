@@ -25,6 +25,7 @@ fn missing_values_are_not_shown_as_zero() {
 
 #[test]
 fn a_batch_without_counts_is_not_a_success() {
+    let _lock = PROBLEMS_LOCK.blocking_lock();
     let mut counts = BatchRequestCounts::default();
     assert_eq!(show_counts(&counts), "not reported");
     (counts.total, counts.completed, counts.failed) = (3, 1, 2);
@@ -107,6 +108,7 @@ fn other_answers_say_what_is_wrong() {
 
 #[test]
 fn function_answers_say_what_is_wrong() {
+    let _lock = PROBLEMS_LOCK.blocking_lock();
     let shown = |content: Option<&str>, refusal: Option<&str>, response: Value| {
         function_answer(&FunctionResponseResult {
             content: content.map(str::to_string),
@@ -217,8 +219,34 @@ fn problems_are_counted() {
     print_outcome("Test", &reply(json!({"refusal": "I can't"}), "stop"));
     print_failure("Test", &OpenAIError::streaming("closed"));
     assert_eq!(problems(), before + 3);
+    print_problem("⚠️ Test");
+    checked_answer(&reply(json!({"content": ""}), "stop"));
+    assert_eq!(problems(), before + 5);
     print_outcome("Test", &reply(json!({"content": "Hi"}), "stop"));
-    assert_eq!(problems(), before + 3);
+    checked_answer(&reply(json!({"content": "Hi"}), "stop"));
+    assert_eq!(problems(), before + 5);
+    assert!(finish().is_err());
+}
+
+#[test]
+fn an_example_with_a_failed_step_ends_with_an_error() {
+    assert_eq!(outcome(0, true), Ok(()));
+    assert_eq!(outcome(0, false), Ok(()));
+    let error = "1 step failed or gave no whole answer";
+    assert_eq!(outcome(1, true), Err(error.to_string()));
+    let error = "3 steps failed or gave no whole answer. OPENAI_API_KEY is not set";
+    assert_eq!(outcome(3, false), Err(error.to_string()));
+}
+
+#[test]
+fn only_a_404_means_that_something_does_not_exist() {
+    let api = |status_code| OpenAIError::Api {
+        status_code,
+        message: "sample".to_string(),
+    };
+    assert!(is_not_found(&api(404)));
+    assert!(!is_not_found(&api(401)));
+    assert!(!is_not_found(&OpenAIError::streaming("closed")));
 }
 
 #[test]

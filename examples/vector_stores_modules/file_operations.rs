@@ -3,6 +3,7 @@
 //! This module contains demonstrations of file upload, batch operations, and monitoring.
 
 use crate::common::page_note;
+use crate::common::print_problem;
 use openai_rust_sdk::api::{files::FilesApi, vector_stores::VectorStoresApi};
 use openai_rust_sdk::error::Result;
 use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
@@ -49,7 +50,7 @@ pub async fn demo_file_upload(files_api: &FilesApi) -> Result<Vec<String>> {
                 uploaded_file_ids.push(file.id);
             }
             Err(e) => {
-                println!("❌ Failed to upload {filename}: {e}");
+                print_problem(format_args!("❌ Failed to upload {filename}: {e}"));
             }
         }
     }
@@ -141,13 +142,13 @@ pub async fn demo_monitor_batch_processing(
         if current_batch.status.is_terminal() {
             let counts = &current_batch.file_counts;
             if counts.total == 0 {
-                println!("⚠️ Batch processing ended, but it reports no files.\n");
+                print_problem("⚠️ Batch processing ended, but it reports no files.\n");
                 break;
             }
             if current_batch.is_completed() && counts.completed == counts.total {
                 println!("✅ Batch processing completed!");
             } else {
-                println!("⚠️ Batch processing ended, but not every file was added.");
+                print_problem("⚠️ Batch processing ended, but not every file was added.");
             }
             println!(
                 "   Success rate: {:.1}%\n",

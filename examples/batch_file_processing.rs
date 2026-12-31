@@ -366,15 +366,9 @@ fn parse_command_line_args() -> Result<String, Box<dyn std::error::Error>> {
     Ok(batch_id)
 }
 
-fn get_api_key() -> Result<String, Box<dyn std::error::Error>> {
-    env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here".into()
-    })
-}
-
 /// Initialize and validate the batch processor
 async fn initialize_processor() -> Result<BatchProcessor, Box<dyn std::error::Error>> {
-    let api_key = get_api_key()?;
+    let api_key = common::try_get_api_key()?;
     let batch_id = parse_command_line_args()?;
 
     println!("🔄 Batch File Processing Demo");
@@ -433,5 +427,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let processor = initialize_processor().await?;
     let results = execute_batch_processing(&processor).await?;
     display_final_results(&processor, &results)?;
-    Ok(())
+    Ok(common::finish()?)
 }
