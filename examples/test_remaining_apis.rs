@@ -58,6 +58,6 @@ async fn main() -> Result<(), String> {
 
     println!("\n");
     println!("{}", "=".repeat(50));
-    println!("Test complete!");
+    common::print_end("Test complete!");
     common::finish()
 }

@@ -301,7 +301,7 @@ async fn demo_cleanup(
 }
 
 fn print_demo_summary() {
-    println!("\n✨ Code Interpreter Demo Complete!");
+    common::print_end("✨ Code Interpreter Demo Complete!");
     println!("💡 Key Takeaways:");
     println!("   • Auto mode creates and manages containers automatically");
     println!("   • Explicit mode gives you full control over container lifecycle");

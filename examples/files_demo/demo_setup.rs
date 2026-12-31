@@ -55,5 +55,5 @@ pub fn print_demo_summary() {
     println!("   • How to download and delete files");
     println!("   • How to perform bulk operations");
     println!("   • How to handle errors and validate files");
-    println!("\n🚀 You're ready to integrate the Files API into your applications!");
+    crate::common::print_end("🚀 You're ready to integrate the Files API into your applications!");
 }

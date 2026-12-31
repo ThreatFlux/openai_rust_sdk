@@ -273,7 +273,7 @@ async fn monitor_batch_progress(
 /// Display final completion message and key takeaways
 fn display_completion_summary(completed: bool) {
     if completed {
-        println!("\n✨ Batch processing demo completed!");
+        common::print_end("✨ Batch processing demo completed!");
     } else {
         common::print_problem("\n⚠️ The demo ended without a completed batch.");
     }

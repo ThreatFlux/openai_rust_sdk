@@ -406,7 +406,7 @@ fn display_final_results(
     processor.display_sample_yara_content(results.yara_count)?;
     processor.display_recommendations(&results.report, results.yara_count);
 
-    println!("\n✨ Batch file processing completed!");
+    common::print_end("✨ Batch file processing completed!");
     println!(
         "📁 All output files saved to: {}",
         processor.output_dir.display()

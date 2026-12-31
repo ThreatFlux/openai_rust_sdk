@@ -234,6 +234,24 @@ pub fn print_problem(line: impl std::fmt::Display) {
     println!("{line}");
 }
 
+/// Print the last line of an example, or how many steps failed if any did
+#[allow(dead_code)]
+pub fn print_end(line: &str) {
+    match failed_steps(problems()) {
+        None => println!("\n{line}"),
+        Some(steps) => println!("\n⚠️ {steps} failed or gave no whole answer."),
+    }
+}
+
+/// The number of failed steps in words, or `None` without one
+fn failed_steps(problems: usize) -> Option<String> {
+    match problems {
+        0 => None,
+        1 => Some("1 step".to_string()),
+        problems => Some(format!("{problems} steps")),
+    }
+}
+
 /// The end of an example. It is an error if a step before it failed, so that a script which runs
 /// the example sees that too.
 #[allow(dead_code)]
@@ -243,10 +261,8 @@ pub fn finish() -> Result<(), String> {
 
 /// What [`finish`] returns
 fn outcome(problems: usize, has_key: bool) -> Result<(), String> {
-    let steps = match problems {
-        0 => return Ok(()),
-        1 => "1 step".to_string(),
-        problems => format!("{problems} steps"),
+    let Some(steps) = failed_steps(problems) else {
+        return Ok(());
     };
     let hint = if has_key {
         ""

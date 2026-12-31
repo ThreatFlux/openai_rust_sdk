@@ -345,7 +345,7 @@ async fn demo_tool_choice_control(api: &OpenAIClient) -> Result<(), Box<dyn std:
 }
 
 fn print_summary() {
-    println!("\n✨ Enhanced Tools Demo Complete!");
+    common::print_end("✨ Enhanced Tools Demo Complete!");
     println!("💡 Key Takeaways:");
     println!("   • Web Search enables real-time internet data");
     println!("   • File Search queries your uploaded documents");

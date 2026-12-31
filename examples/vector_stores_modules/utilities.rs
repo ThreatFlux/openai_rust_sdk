@@ -2,7 +2,7 @@
 //!
 //! This module contains utility functions, initialization, cleanup, and workflow orchestration.
 
-use crate::common::print_problem;
+use crate::common::{print_end, print_problem};
 use openai_rust_sdk::api::{
     common::ApiClientConstructors, files::FilesApi, vector_stores::VectorStoresApi,
 };
@@ -101,7 +101,7 @@ pub async fn demo_cleanup(
         }
     }
 
-    println!("\n🎉 Vector Stores API Demo Complete!");
+    print_end("🎉 Vector Stores API Demo Complete!");
     println!("===================================");
     println!("Summary of demonstrated features:");
     println!("• Vector store creation with various configurations");
