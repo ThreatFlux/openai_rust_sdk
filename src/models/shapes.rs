@@ -235,7 +235,31 @@ macro_rules! setters {
     };
 }
 
-pub(crate) use {setters, string_enum, text_or_list};
+/// Serde for a tool enum that keeps an object as `Other` when it has settings that its
+/// variant without fields would drop
+macro_rules! keep_settings {
+    ($tool:ident: $($bare:ident)|+) => {
+        impl serde::Serialize for $tool {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                Self::serialize(self, serializer)
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $tool {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let raw = <Value as serde::Deserialize>::deserialize(deserializer)?;
+                let tool = Self::deserialize(&raw).map_err(serde::de::Error::custom)?;
+                let has_settings = raw.as_object().is_some_and(|fields| fields.len() > 1);
+                Ok(match tool {
+                    $(Self::$bare)|+ if has_settings => Self::Other(raw),
+                    tool => tool,
+                })
+            }
+        }
+    };
+}
+
+pub(crate) use {keep_settings, setters, string_enum, text_or_list};
 
 #[cfg(test)]
 mod tests {

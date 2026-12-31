@@ -145,7 +145,7 @@ impl<'a> BatchHelpers<'a> {
             // Not every reply has text, such as embeddings or a chat reply with only tool calls
             let text = reply_text(&parsed).unwrap_or_default();
             let has_yara = YaraProcessor::extract_yara_rule(&text).is_some();
-            report.add_successful_response(text.len(), has_yara);
+            report.add_successful_response(text.chars().count(), has_yara);
         }
     }
 
@@ -181,19 +181,27 @@ impl<'a> BatchHelpers<'a> {
 }
 
 /// Whether the request of a batch output line failed. A successful line has an `error`
-/// field as well, set to null.
+/// field as well, set to null. So has a reply of the Responses API, unless it failed.
 fn request_failed(line: &Value) -> bool {
     let status = line
         .pointer("/response/status_code")
         .and_then(Value::as_u64);
-    line.get("error").is_some_and(|error| !error.is_null())
+    ["/error", "/response/body/error"]
+        .iter()
+        .any(|path| line.pointer(path).is_some_and(|error| !error.is_null()))
         || status.is_some_and(|status| !(200..300).contains(&status))
 }
 
-/// Error code of a batch output line. `error` is null when the request ran and the API
-/// refused it. The reply then holds the error.
+/// Error code of a batch output line, or else the type of the error. `error` is null when
+/// the request ran and the API refused it. The reply then holds the error.
 fn error_code(line: &Value) -> Option<String> {
-    ["/error/code", "/response/body/error/code"]
+    let paths = [
+        "/error/code",
+        "/response/body/error/code",
+        "/error/type",
+        "/response/body/error/type",
+    ];
+    paths
         .iter()
         .find_map(|path| line.pointer(path)?.as_str())
         .map(ToString::to_string)

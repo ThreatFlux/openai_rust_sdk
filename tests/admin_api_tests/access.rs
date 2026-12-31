@@ -22,6 +22,14 @@ async fn audit_logs() {
         api => api.list_audit_logs(Some(&params))
     );
     assert_eq!(logs.data[0].effective_at, 1_722_461_446);
+    // A bound that isn't one must not widen the list without a word.
+    let wrong = ListAuditLogsParams {
+        effective_at: Some(json!(10)),
+        ..ListAuditLogsParams::default()
+    };
+    let api = AdminApi::new("test-key").unwrap();
+    let error = api.list_audit_logs(Some(&wrong)).await.unwrap_err();
+    assert!(matches!(error, OpenAIError::InvalidRequest(_)), "{error:?}");
     assert_eq!(logs.data[0].event_details().unwrap()["id"], "proj_abc");
 }
 

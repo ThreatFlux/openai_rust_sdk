@@ -4,6 +4,7 @@
 //! with a focus on eliminating code duplication while maintaining type safety and readability.
 
 use crate::api::base::HttpClient;
+use crate::api::base::response_handlers::body_error;
 use crate::error::{OpenAIError, Result};
 use reqwest::multipart::{Form, Part};
 use serde::de::DeserializeOwned;
@@ -300,16 +301,11 @@ impl AudioResponseHandler {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("application/json");
 
-        if content_type.contains("application/json") {
-            response
-                .json::<T>()
-                .await
-                .map_err(crate::parse_err!(to_string))
+        let is_json = content_type.contains("application/json");
+        let text = response.text().await.map_err(body_error)?;
+        if is_json {
+            serde_json::from_str(&text).map_err(crate::parse_err!(to_string))
         } else {
-            let text = response
-                .text()
-                .await
-                .map_err(crate::parse_err!(to_string))?;
             Ok(fallback_parser(text))
         }
     }

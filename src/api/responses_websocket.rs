@@ -138,7 +138,8 @@ impl ResponsesCreate {
     ///
     /// # Errors
     ///
-    /// Like [`new`](Self::new), and if the body isn't an object
+    /// Like [`new`](Self::new), and if the body isn't an object, or its `stream_id` or
+    /// `generate` has the wrong type
     pub fn from_json(body: Value) -> Result<Self> {
         let Value::Object(mut request) = body else {
             return Err(OpenAIError::invalid_request(
@@ -151,9 +152,13 @@ impl ResponsesCreate {
                 "Background mode isn't supported over a WebSocket",
             ));
         }
+        // These have fields of their own, and each key may be sent only once.
+        request.remove("type");
+        let mut take = |name| request.remove(name).unwrap_or_default();
+        let (stream_id, generate) = (take("stream_id"), take("generate"));
         Ok(Self {
-            stream_id: None,
-            generate: None,
+            stream_id: serde_json::from_value(stream_id)?,
+            generate: serde_json::from_value(generate)?,
             request,
         })
     }
@@ -561,7 +566,7 @@ impl TryFrom<Value> for ResponsesServerEvent {
             Some("content_part_buffer.appended") => decode_payload(event).map(Self::BufferAppended),
             Some("content_part_buffer.deleted") => decode_payload(event).map(Self::BufferDeleted),
             // The API also writes errors flat, without an `error` object.
-            Some("error") if event.get("error").is_none() => {
+            Some("error") if event.get("error").is_none_or(Value::is_null) => {
                 decode_payload(nest_error(&event)).map(Self::Error)
             }
             Some("error") => decode_payload(event).map(Self::Error),

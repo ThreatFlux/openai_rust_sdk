@@ -1,6 +1,6 @@
 //! Tools an agent can use
 
-use crate::models::shapes::{Secret, setters, string_enum};
+use crate::models::shapes::{Secret, keep_settings, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -177,7 +177,7 @@ setters! {
 
 /// A tool of an agent or session. Settings that only a session accepts say so.
 #[derive(Debug, Clone, Ser, De)]
-#[serde(tag = "type")]
+#[serde(tag = "type", remote = "Self")]
 #[non_exhaustive]
 pub enum AgentTool {
     /// A function defined by the application.
@@ -233,6 +233,8 @@ pub enum AgentTool {
     #[serde(untagged)]
     Other(Value),
 }
+
+keep_settings! { AgentTool: ToolSearch | Automations }
 
 /// A function that the caller runs.
 #[derive(Debug, Clone, Ser, De)]

@@ -61,7 +61,7 @@ impl<'a> ToolCallExtractor<'a> {
 /// The arguments of a custom tool's call are its raw input text.
 pub(crate) fn parse_single_tool_call(call: &Value) -> Result<FunctionCall> {
     let extractor = ToolCallExtractor::new(call);
-    if let Some(custom) = call.get("custom") {
+    if let Some(custom) = call.get("custom").filter(|custom| !custom.is_null()) {
         let input = custom
             .get("input")
             .and_then(Value::as_str)
@@ -76,4 +76,17 @@ pub(crate) fn parse_single_tool_call(call: &Value) -> Result<FunctionCall> {
 /// Parse tool calls from the API response using functional approach
 pub(crate) fn parse_tool_calls(tool_calls: &[Value]) -> Result<Vec<FunctionCall>> {
     tool_calls.iter().map(parse_single_tool_call).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_call_with_an_empty_custom_field_is_a_function_call() {
+        let call = json!({"id": "call_1", "type": "function", "custom": null,
+            "function": {"name": "f", "arguments": "{}"}});
+        assert_eq!(parse_single_tool_call(&call).unwrap().name, "f");
+    }
 }

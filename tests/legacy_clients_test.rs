@@ -479,6 +479,36 @@ async fn chat_function_streams_send_the_tools_and_keep_the_order_of_calls() {
 }
 
 #[tokio::test]
+async fn a_streamed_call_starts_once_and_keeps_its_id_and_name() {
+    let call = |delta: Value| chunk(json!({"tool_calls": [delta]}), Value::Null);
+    let events = [
+        // Some servers repeat the ID and the name, or send them empty after the first piece.
+        chunk(call_delta(0, Some("call_a"), "{"), Value::Null),
+        chunk(call_delta(0, Some("call_a"), "}"), Value::Null),
+        call(json!({"index": 0, "id": "", "function": {"name": "", "arguments": " "}})),
+        // The ID can come after the first arguments, and on its own.
+        call(json!({"index": 1, "function": {"name": "f", "arguments": "[1"}})),
+        call(json!({"index": 1, "id": "call_b"})),
+        call(json!({"index": 1, "function": {"arguments": "]"}})),
+        chunk(json!({}), json!("tool_calls")),
+    ];
+    let events = function_events("gpt-4.1", CHAT, &chat_request(), sse(&events)).await;
+    let expected = [
+        "start call_a get_weather",
+        "delta call_a {",
+        "delta call_a }",
+        "delta call_a  ",
+        "start call_b f",
+        "delta call_b [1",
+        "delta call_b ]",
+        "call call_a {} ",
+        "call call_b [1]",
+        "end tool_calls text=None calls={} |[1]",
+    ];
+    assert_eq!(events, ok(&expected));
+}
+
+#[tokio::test]
 async fn chat_function_streams_deliver_custom_tool_calls() {
     let custom = |delta: Value| chunk(json!({"tool_calls": [delta]}), Value::Null);
     let events = [

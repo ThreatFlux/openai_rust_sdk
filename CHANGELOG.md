@@ -132,9 +132,15 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics`
   read every page of the list.
 - `upload_files_parallel` with a limit of 0 waited for ever.
+- Dropping the future of `upload_files_parallel` ends the uploads.
 - Batch reports counted each successful line as an error too, and left out replies
-  without text, such as embeddings, and the error code of refused requests. `process_yara_results` wrote outside the output directory
-  if a custom ID in the results named another path.
+  without text, such as embeddings, and the error code of refused requests.
+- `process_yara_results` wrote outside the output directory if a custom ID in the
+  results named another path.
+- `generate_and_save_images` writes no file when an image of the reply is unusable,
+  and `download_image` follows the client's timeout and retry policy.
+- `find_suitable_models` accepts every kind of model when the requirements name no
+  completion type.
 - `WebhookVerifier::unwrap` accepts deliveries without `object`.
 - Timestamps beyond the range of the system clock no longer panic when formatted.
 

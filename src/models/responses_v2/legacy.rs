@@ -318,10 +318,10 @@ fn parse_call_payload(
     }
 
     if let Some(name) = map.get("name").and_then(|v| v.as_str()) {
-        let raw = map
-            .get("arguments")
-            .or_else(|| map.get("input"))
-            .or_else(|| map.get("payload"));
+        let raw = ["arguments", "input", "payload"]
+            .iter()
+            .filter_map(|key| map.get(*key))
+            .find(|value| !value.is_null());
         let (arguments_value, arguments_text) = normalize_arguments(raw);
         let identifier = select_identifier(item, map, None, fallback_index);
         return Some(ParsedCall {
@@ -429,5 +429,21 @@ mod tests {
         };
         let call = extract_call_from_item(&item, 1).expect("should parse");
         assert_eq!(call.name, "search");
+    }
+
+    #[test]
+    fn empty_arguments_do_not_hide_the_input() {
+        let payload = json!({"name": "f", "arguments": null, "input": "{\"a\":1}"});
+        let extra = payload.as_object().unwrap().clone().into_iter().collect();
+        let item = ResponseItem {
+            item_type: "tool_call".to_string(),
+            id: None,
+            status: None,
+            role: None,
+            content: Vec::new(),
+            extra,
+        };
+        let call = extract_call_from_item(&item, 0).expect("should parse");
+        assert_eq!(call.arguments_text, "{\"a\":1}");
     }
 }

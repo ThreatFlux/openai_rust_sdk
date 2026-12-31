@@ -58,6 +58,14 @@ fn flat_error_and_future_events_preserve_their_payloads() {
         if error.message.as_deref() == Some("request failed"))
     );
     assert_eq!(envelope.payload, error);
+    // `error` can be there and empty.
+    let mut error = error;
+    error["error"] = Value::Null;
+    let envelope = ResponseStreamEnvelope::from_payload(error).unwrap();
+    assert!(
+        matches!(envelope.event, ResponseStreamEvent::StreamError { error, .. }
+        if error.message.as_deref() == Some("request failed"))
+    );
     let future = json!({"type":"response.future_event","sequence_number":7,"data":[1,{"x":true}]});
     let envelope = ResponseStreamEnvelope::from_payload(future.clone()).unwrap();
     assert!(matches!(envelope.event, ResponseStreamEvent::Unknown));

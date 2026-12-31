@@ -106,16 +106,17 @@ impl SkillUpload {
     ///
     /// Returns an error if the directory can't be read or a name isn't valid UTF-8.
     pub async fn from_dir(directory: impl AsRef<Path>) -> Result<Self> {
-        let root = directory.as_ref();
+        let given = directory.as_ref();
         let failed = |path: &Path, error: std::io::Error| {
             OpenAIError::FileError(format!("Failed to read {}: {error}", path.display()))
         };
-        // Resolved first, so that "." and "skills/.." have a name as well.
-        let root = tokio::fs::canonicalize(root)
+        // "." and "skills/.." have a name only once they are resolved. A link keeps its own.
+        let root = tokio::fs::canonicalize(given)
             .await
-            .map_err(|error| failed(root, error))?;
+            .map_err(|error| failed(given, error))?;
+        let named = given.file_name().map_or(root.as_path(), |_| given);
         let mut files = Vec::new();
-        let mut pending: Vec<(PathBuf, String)> = vec![(root.clone(), utf8_name(&root)?)];
+        let mut pending: Vec<(PathBuf, String)> = vec![(root.clone(), utf8_name(named)?)];
         while let Some((directory, prefix)) = pending.pop() {
             let mut entries = tokio::fs::read_dir(&directory)
                 .await

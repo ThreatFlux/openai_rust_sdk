@@ -3,12 +3,14 @@
 #![allow(deprecated)] // Image variations stay callable until they are removed.
 
 use super::{ImageEditFiles, ImageFormBuilder, ImageRequestBuilder, ImagesApi};
+use crate::api::base::response_handlers::described_body_error;
 use crate::api::multipart::FilePart;
 use crate::error::{OpenAIError, Result};
 use crate::models::images::{
     ImageEditRequest, ImageGenerationRequest, ImageModels, ImageQuality, ImageResponse,
     ImageResponseFormat, ImageSize, ImageVariationRequest,
 };
+use base64::{Engine as _, engine::general_purpose};
 use std::path::Path;
 use tokio::fs;
 
@@ -167,8 +169,14 @@ impl ImagesApi {
             .iter()
             .map(|image| image.b64_json.as_deref())
             .collect();
+        let inline = inline.ok_or_else(|| {
+            OpenAIError::ParseError("The reply has an image without base64 data".to_string())
+        })?;
         let images = inline
-            .ok_or_else(|| OpenAIError::parsing("The reply has an image without base64 data"))?;
+            .into_iter()
+            .map(|image| general_purpose::STANDARD.decode(image))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| OpenAIError::ParseError(format!("Failed to decode base64: {e}")))?;
         let output_dir = output_dir.as_ref();
 
         // Create output directory if it doesn't exist
@@ -178,29 +186,21 @@ impl ImagesApi {
 
         let mut saved_files = Vec::new();
 
-        for (i, b64_data) in images.into_iter().enumerate() {
-            use base64::{Engine as _, engine::general_purpose};
-
+        for (i, image) in images.iter().enumerate() {
             let file_path = output_dir.join(format!("generated_image_{}.png", i + 1));
-            let decoded_data = general_purpose::STANDARD
-                .decode(b64_data)
-                .map_err(|e| OpenAIError::ParseError(format!("Failed to decode base64: {e}")))?;
-            crate::helpers::write_bytes(&file_path, &decoded_data).await?;
+            crate::helpers::write_bytes(&file_path, image).await?;
             saved_files.push(file_path.to_string_lossy().to_string());
         }
 
         Ok(saved_files)
     }
 
-    /// Download image from URL and save to file
+    /// Download image from URL and save to file.
+    ///
+    /// The client's timeout and retry policy apply. Its credentials aren't sent.
     pub async fn download_image(&self, url: &str, output_path: impl AsRef<Path>) -> Result<()> {
-        let response = self
-            .http_client
-            .client()
-            .get(url)
-            .send()
-            .await
-            .map_err(crate::request_err!("Failed to download image: {}"))?;
+        let request = self.http_client.client().get(url);
+        let response = self.http_client.send(request).await?;
 
         if !response.status().is_success() {
             return Err(OpenAIError::RequestError(format!(
@@ -212,7 +212,7 @@ impl ImagesApi {
         let bytes = response
             .bytes()
             .await
-            .map_err(crate::request_err!("Failed to read image data: {}"))?;
+            .map_err(|error| described_body_error("Failed to read image data", error))?;
 
         crate::helpers::write_bytes(output_path, &bytes).await?;
 

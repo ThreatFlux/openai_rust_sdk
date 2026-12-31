@@ -886,3 +886,13 @@ async fn api_errors_and_bad_ids_are_reported() {
     let vaults = VaultsApi::new_with_base_url("k".to_string(), server.uri()).unwrap();
     assert!(vaults.retrieve_vault("missing").await.is_err());
 }
+
+#[test]
+fn a_tool_with_settings_this_sdk_does_not_know_keeps_them() {
+    let wire = json!({"type": "tool_search", "execution": "server"});
+    let tool: AgentTool = serde_json::from_value(wire.clone()).unwrap();
+    assert!(matches!(&tool, AgentTool::Other(_)));
+    assert_eq!(serde_json::to_value(&tool).unwrap(), wire);
+    let bare: AgentTool = serde_json::from_value(json!({"type": "tool_search"})).unwrap();
+    assert!(matches!(bare, AgentTool::ToolSearch));
+}

@@ -43,6 +43,7 @@ class ScanGateTests(unittest.TestCase):
         raw=None,
         broken=(),
         secrets=None,
+        empty=(),
         platforms="linux/amd64,linux/arm64",
     ):
         """Run the gate against fake reports; return its code, output and reports."""
@@ -61,7 +62,7 @@ class ScanGateTests(unittest.TestCase):
                 raise SCAN.subprocess.CalledProcessError(1, command)
             report = {
                 "ArtifactType": "container_image",
-                "Results": [
+                "Results": [] if architecture in empty else [
                     {"Packages": [{}], "Vulnerabilities": findings.get(architecture)},
                     {"Target": "/app/config", "Secrets": (secrets or {}).get(architecture)},
                 ],
@@ -105,6 +106,11 @@ class ScanGateTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("linux/arm64: the scan did not finish", output)
         self.assertEqual(reports, ["trivy-amd64.sarif"])
+
+    def test_a_scan_that_recognized_nothing_fails(self):
+        code, output, _ = self.gate({}, empty=("arm64",))
+        self.assertEqual(code, 1)
+        self.assertIn("linux/arm64: the scan did not finish: Trivy found no packages", output)
 
     def test_missing_platform_fails(self):
         code, output, _ = self.gate({}, raw=index("amd64"))

@@ -101,7 +101,7 @@ fn normalize_error(event_type: &str, payload: &Value) -> Result<Value> {
     if event_type != "error" {
         return Ok(payload.clone());
     }
-    if let Some(error) = payload.get("error") {
+    if let Some(error) = payload.get("error").filter(|error| !error.is_null()) {
         if error.get("message").and_then(Value::as_str).is_none() {
             return Err(OpenAIError::streaming(
                 "Responses error event has no message",

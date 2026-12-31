@@ -77,8 +77,22 @@ pub struct ApiError {
     /// Error type classification
     #[serde(rename = "type")]
     pub error_type: Option<String>,
-    /// Error code for programmatic handling
+    /// Error code for programmatic handling. Some compatible servers send a number.
+    #[serde(default, deserialize_with = "text_or_number")]
     pub code: Option<String>,
+}
+
+/// Read a code that is text or a number
+fn text_or_number<'de, D>(deserializer: D) -> std::result::Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let code = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(match code {
+        serde_json::Value::String(code) => Some(code),
+        serde_json::Value::Number(code) => Some(code.to_string()),
+        _ => None,
+    })
 }
 
 /// Result type for `OpenAI` operations

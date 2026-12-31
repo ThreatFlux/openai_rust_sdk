@@ -1,7 +1,7 @@
 //! Tools of the Responses model behind a session
 
 use crate::models::containers::{ContainerMemoryLimit, ContainerNetworkPolicy, ContainerSkill};
-use crate::models::shapes::{Secret, setters, string_enum};
+use crate::models::shapes::{Secret, keep_settings, setters, string_enum};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -313,10 +313,11 @@ pub enum LiveShellEnvironment {
 
 /// A tool for the Responses model behind a session.
 ///
-/// OpenAI documents only the `type` of the tools without fields here. Use
-/// [`Other`](Self::Other) to send a tool object this enum cannot express.
+/// OpenAI documents only the `type` of the tools without fields here. One that has further
+/// fields is read as [`Other`](Self::Other), which also sends a tool object this enum cannot
+/// express.
 #[derive(Debug, Clone, Ser, De)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", remote = "Self")]
 #[non_exhaustive]
 pub enum LiveTool {
     /// A function that the application runs.
@@ -352,6 +353,11 @@ pub enum LiveTool {
     /// A tool this SDK doesn't model, kept as raw JSON.
     #[serde(untagged)]
     Other(Value),
+}
+
+keep_settings! {
+    LiveTool: WebSearch | FileSearch | CodeInterpreter | ImageGeneration | Custom | Namespace
+        | ToolSearch | ProgrammaticToolCalling | Computer | ApplyPatch
 }
 
 string_enum! {

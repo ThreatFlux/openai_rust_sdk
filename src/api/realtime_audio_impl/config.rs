@@ -25,7 +25,7 @@ pub enum RealtimeWebRtcCodec {
 }
 
 /// Configuration for real-time audio API
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RealtimeAudioConfig {
     /// ICE servers for WebRTC connection
     pub ice_servers: Vec<RTCIceServer>,
@@ -64,6 +64,27 @@ pub struct RealtimeAudioConfig {
     pub enable_agc: bool,
 }
 
+/// Shows only the addresses of the ICE servers, not their user names and passwords
+impl std::fmt::Debug for RealtimeAudioConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let servers: Vec<_> = self.ice_servers.iter().map(|server| &server.urls).collect();
+        f.debug_struct("RealtimeAudioConfig")
+            .field("ice_servers", &servers)
+            .field("local_addrs", &self.local_addrs)
+            .field("codec", &self.codec)
+            .field("sample_rate", &self.sample_rate)
+            .field("channels", &self.channels)
+            .field("buffer_size_ms", &self.buffer_size_ms)
+            .field("vad_config", &self.vad_config)
+            .field("connection_timeout", &self.connection_timeout)
+            .field("max_reconnect_attempts", &self.max_reconnect_attempts)
+            .field("enable_aec", &self.enable_aec)
+            .field("enable_noise_suppression", &self.enable_noise_suppression)
+            .field("enable_agc", &self.enable_agc)
+            .finish()
+    }
+}
+
 impl Default for RealtimeAudioConfig {
     fn default() -> Self {
         Self {
@@ -83,5 +104,28 @@ impl Default for RealtimeAudioConfig {
             enable_noise_suppression: true,
             enable_agc: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_output_hides_the_password_of_an_ice_server() {
+        let config = RealtimeAudioConfig {
+            ice_servers: vec![RTCIceServer {
+                urls: vec!["turn:turn.example.com".to_owned()],
+                username: "caller".to_owned(),
+                credential: "hidden".to_owned(),
+            }],
+            ..Default::default()
+        };
+        let text = format!("{config:?}");
+        assert!(text.contains("turn:turn.example.com"), "{text}");
+        assert!(
+            !text.contains("hidden") && !text.contains("caller"),
+            "{text}"
+        );
     }
 }

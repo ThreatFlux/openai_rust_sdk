@@ -70,6 +70,19 @@ mod tests {
     }
 
     #[test]
+    fn requirements_without_completion_types_accept_any() {
+        let model = |id: &str| serde_json::json!({"id": id, "object": "model", "created": 1, "owned_by": "openai"});
+        let models: crate::models::models::ListModelsResponse =
+            serde_json::from_value(serde_json::json!({"object": "list", "data": [
+                model("gpt-6-luna"), model("text-embedding-3-small")]}))
+            .unwrap();
+        let any = ModelRequirements::default();
+        assert_eq!(models.find_suitable_models(&any).len(), 2);
+        let chat = ModelRequirements::chat();
+        assert_eq!(models.find_suitable_models(&chat).len(), 1);
+    }
+
+    #[test]
     fn test_model_tier_classification() {
         assert_eq!(
             ModelCapabilities::classify_tier("text-davinci-003"),

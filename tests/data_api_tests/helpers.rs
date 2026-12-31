@@ -85,6 +85,42 @@ async fn paging_ends_when_the_server_repeats_itself() {
 }
 
 #[tokio::test]
+async fn paging_goes_on_without_a_last_id() {
+    let server = MockServer::start().await;
+    for list in ["/v1/vector_stores", "/v1/files"] {
+        let item = |id| {
+            if list == "/v1/files" {
+                file(id)
+            } else {
+                store(id, "completed")
+            }
+        };
+        let first = json!({"object": "list", "data": [item("a")], "has_more": true});
+        let second = json!({"object": "list", "data": [item("b")], "has_more": false});
+        Mock::given(path(list))
+            .and(query_param_is_missing("after"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(first))
+            .mount(&server)
+            .await;
+        Mock::given(path(list))
+            .and(query_param("after", "a"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(second))
+            .mount(&server)
+            .await;
+    }
+    let stats = client::<VectorStoresApi>(&server)
+        .get_usage_statistics()
+        .await
+        .unwrap();
+    assert_eq!(stats["total_stores"], "2");
+    let stats = client::<FilesApi>(&server)
+        .get_file_usage_stats()
+        .await
+        .unwrap();
+    assert_eq!(stats["user_data"], (2, 10));
+}
+
+#[tokio::test]
 async fn bulk_delete_covers_every_page_up_to_the_limit() {
     for (most, expected) in [
         (None, vec!["a", "b", "c"]),
@@ -229,6 +265,23 @@ async fn uploads_start_without_a_concurrency_limit_of_their_own() {
 }
 
 #[tokio::test]
+async fn giving_up_on_parallel_uploads_ends_them() {
+    let server = MockServer::start().await;
+    let reply = ResponseTemplate::new(200).set_body_json(file("file_1"));
+    Mock::given(method("POST"))
+        .respond_with(reply.set_delay(Duration::from_millis(300)))
+        .mount(&server)
+        .await;
+    let api: FilesApi = client(&server);
+    let request = FileUploadRequest::new(b"x".to_vec(), "a.txt".into(), FilePurpose::UserData);
+    let uploads = api.upload_files_parallel(vec![request; 4], Some(1));
+    let limit = Duration::from_millis(100);
+    assert!(tokio::time::timeout(limit, uploads).await.is_err());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(server.received_requests().await.unwrap().len() <= 1);
+}
+
+#[tokio::test]
 async fn ids_stay_one_path_segment() {
     let server = MockServer::start().await;
     let (files, stores, batches, uploads, models) = (
@@ -303,12 +356,16 @@ async fn a_batch_report_counts_each_line_once() {
     let failed = json!({"custom_id": "g", "error": {"code": null}, "response": {
         "status_code": 500, "body": {"choices": [{"message": {"content": "partial"}}],
             "error": {"code": "server_error"}}}});
+    // A reply of the Responses API can fail although its HTTP status is fine.
+    let refused = json!({"custom_id": "h", "error": null, "response": {"status_code": 200,
+        "body": {"status": "failed", "output": [], "error": {"type": "content_filter"}}}});
     let lines = [
-        output_line("a", "hello"),
+        output_line("a", "h\u{e9}llo"),
         responses.to_string(),
         embedding.to_string(),
         tool_only.to_string(),
         failed.to_string(),
+        refused.to_string(),
         String::new(),
     ];
     std::fs::write(&results, lines.join("\n")).unwrap();
@@ -333,11 +390,12 @@ async fn a_batch_report_counts_each_line_once() {
         .await
         .unwrap();
     assert_eq!(report.successful_responses, 4);
-    assert_eq!(report.error_responses, 3);
-    assert_eq!(report.total_responses, 7);
+    assert_eq!(report.error_responses, 4);
+    assert_eq!(report.total_responses, 8);
     assert_eq!(report.yara_rules_found, 0);
     assert_eq!(report.total_tokens, "helloworld".len());
     assert_eq!(report.error_types["server_error"], 1);
+    assert_eq!(report.error_types["content_filter"], 1);
     assert_eq!(report.error_types["invalid_model"], 1);
     assert_eq!(report.error_types["batch_expired"], 1);
 }

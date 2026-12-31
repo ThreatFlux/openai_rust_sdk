@@ -101,6 +101,8 @@ def scan_platforms(args):
             report = scan(reference, platform, args)
             results = report.get("Results") or []
             packages = sum(len(result.get("Packages") or []) for result in results)
+            if not packages:
+                raise ScanError("Trivy found no packages, so nothing was checked")
             found = blocking_findings(report, args.severities.split(","), args.fixable_only)
         except (ScanError, ValueError) as error:
             print(f"::error::{platform}: the scan did not finish: {error}")

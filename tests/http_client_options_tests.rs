@@ -2,8 +2,11 @@
 
 #![allow(clippy::pedantic, clippy::nursery)]
 
+use openai_rust_sdk::api::audio::AudioApi;
 use openai_rust_sdk::api::base::{HttpClient, HttpClientBuilder, RetryPolicy};
 use openai_rust_sdk::api::common::ApiClientConstructors;
+use openai_rust_sdk::api::images::ImagesApi;
+use openai_rust_sdk::models::audio::AudioTranscriptionRequest;
 use openai_rust_sdk::{AgentsApi, LiveApi, OpenAIError};
 use reqwest::Method;
 use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
@@ -410,8 +413,11 @@ async fn a_reply_that_stalls_runs_into_the_timeout() {
 
 #[tokio::test]
 async fn a_download_that_stalls_runs_into_the_timeout() {
+    let url = stalling_server("200 OK").await;
+    let folder = tempfile::tempdir().unwrap();
+    let transcription = AudioTranscriptionRequest::new("a.wav", "whisper-1");
     let http = HttpClient::builder("test-key")
-        .base_url(stalling_server("200 OK").await)
+        .base_url(&url)
         .timeout(Duration::from_millis(200))
         .build()
         .unwrap();
@@ -427,6 +433,14 @@ async fn a_download_that_stalls_runs_into_the_timeout() {
             http.get_bytes("/v1/files/f/content").await.map(drop),
             http.get_text("/v1/files/f/content").await.map(drop),
             http.post_bytes_with_content_type("/v1/audio/speech", &json!({}))
+                .await
+                .map(drop),
+            AudioApi::from_http_client(http.clone())
+                .create_transcription(&transcription, b"RIFF".to_vec())
+                .await
+                .map(drop),
+            ImagesApi::from_http_client(http.clone())
+                .download_image(&format!("{url}/image.png"), folder.path().join("i.png"))
                 .await
                 .map(drop),
         ]
@@ -464,4 +478,24 @@ async fn credentials_stay_out_of_errors_and_debug_output() {
     let debug = format!("{request:?}");
     assert!(debug.contains("/v1/thing"), "{debug}");
     assert!(!debug.contains("hidden"), "{debug}");
+}
+
+#[tokio::test]
+async fn an_error_with_a_number_as_its_code_keeps_its_message() {
+    let server = MockServer::start().await;
+    let body = json!({"error": {"message": "busy", "type": "server_error", "code": 503}});
+    Mock::given(path("/v1/thing"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(body))
+        .mount(&server)
+        .await;
+    let http = HttpClient::builder("test-key")
+        .base_url(server.uri())
+        .build()
+        .unwrap();
+    let request = http.request(Method::GET, "/v1/thing").send::<Value>();
+    let error = request.await.unwrap_err();
+    assert!(
+        matches!(&error, OpenAIError::Api { status_code: 400, message } if message == "busy"),
+        "{error:?}"
+    );
 }

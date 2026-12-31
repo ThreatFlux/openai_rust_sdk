@@ -55,7 +55,8 @@ impl FunctionStreamState {
         }
         for delta in choice.delta.tool_calls.iter().flatten() {
             let builder = self.calls.entry(delta.index).or_default();
-            if let Some(id) = &delta.id {
+            // Some servers repeat the fields of the first piece, but empty.
+            if let Some(id) = delta.id.as_ref().filter(|id| !id.is_empty()) {
                 builder.call_id = Some(id.clone());
             }
             if let Some(function) = &delta.function {
@@ -66,6 +67,7 @@ impl FunctionStreamState {
                 let (name, input) = (&custom.name, &custom.input);
                 read_call(builder, name.as_deref(), input.as_deref(), events);
             }
+            start_call(builder, events);
         }
     }
 
@@ -125,22 +127,36 @@ fn read_call(
     arguments: Option<&str>,
     events: &mut Vec<FunctionStreamEvent>,
 ) {
-    if let Some(name) = name {
+    if let Some(name) = name.filter(|name| !name.is_empty()) {
         builder.name = Some(name.to_string());
-        if let Some(call_id) = &builder.call_id {
-            events.push(FunctionStreamEvent::FunctionCallStarted {
-                call_id: call_id.clone(),
-                function_name: name.to_string(),
-            });
-        }
     }
+    start_call(builder, events);
     if let Some(arguments) = arguments {
         builder.arguments.push_str(arguments);
-        if let Some(call_id) = &builder.call_id {
+        if let Some(call_id) = builder.call_id.as_ref().filter(|_| builder.started) {
             events.push(FunctionStreamEvent::FunctionCallArgumentsDelta {
                 call_id: call_id.clone(),
                 arguments_delta: arguments.to_string(),
             });
         }
     }
+}
+
+/// Report the start of a call once its ID and name are known, with the arguments so far
+fn start_call(builder: &mut FunctionCallBuilder, events: &mut Vec<FunctionStreamEvent>) {
+    let (Some(call_id), Some(name), false) = (&builder.call_id, &builder.name, builder.started)
+    else {
+        return;
+    };
+    events.push(FunctionStreamEvent::FunctionCallStarted {
+        call_id: call_id.clone(),
+        function_name: name.clone(),
+    });
+    if !builder.arguments.is_empty() {
+        events.push(FunctionStreamEvent::FunctionCallArgumentsDelta {
+            call_id: call_id.clone(),
+            arguments_delta: builder.arguments.clone(),
+        });
+    }
+    builder.started = true;
 }

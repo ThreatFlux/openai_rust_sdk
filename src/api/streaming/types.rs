@@ -85,6 +85,8 @@ pub(crate) struct FunctionCallBuilder {
     pub name: Option<String>,
     /// JSON arguments of a function, or the raw input of a custom tool
     pub arguments: String,
+    /// Whether the start of the call was reported
+    pub started: bool,
 }
 
 impl FunctionCallBuilder {
@@ -94,6 +96,7 @@ impl FunctionCallBuilder {
             call_id: None,
             name: None,
             arguments: String::new(),
+            started: false,
         }
     }
 

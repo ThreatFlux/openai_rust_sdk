@@ -40,6 +40,8 @@ const DEFAULT_MODEL: &str = "gpt-6-luna";
 /// This module is also compiled into the command-line binary, so it cannot use
 /// the library's model helpers.
 fn is_reasoning_model(model: &str) -> bool {
+    let model = model.trim_start();
+    let model = model.strip_prefix("ft:").unwrap_or(model);
     ["gpt-5", "gpt-6", "o1", "o3", "o4"]
         .iter()
         .any(|prefix| model.starts_with(prefix))
@@ -294,6 +296,12 @@ mod tests {
         let generator = BatchJobGenerator::new(None);
         assert_eq!(generator.model, "gpt-6-luna");
         assert_ne!(generator.system_prompt.len(), 0);
+    }
+
+    #[test]
+    fn fine_tuned_reasoning_models_are_known() {
+        assert!(is_reasoning_model("ft:gpt-5-mini:acme::1"));
+        assert!(!is_reasoning_model("ft:gpt-4.1:acme::1"));
     }
 
     #[test]

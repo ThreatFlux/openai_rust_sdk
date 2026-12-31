@@ -15,7 +15,7 @@ GitHub Container Registry (GHCR) is the primary registry and is always published
   `vX.Y.Z` tags. `X.Y` and `X` move only for the newest release of their line, and a pre-release
   gets only its exact version. The build pushes only the commit SHA tags. The others are added
   after the image has passed every check below and is signed, so a version tag never points to an
-  image that failed its scan.
+  image that failed its scan. The `base-rust-*` build images aren't scanned.
 - Signature: runs on `main` and on `v*` tags sign the multi-arch index with keyless cosign once
   the Trivy scan and the startup tests on both platforms have succeeded.
 - SBOM: the image carries a CycloneDX SBOM at `/usr/share/doc/openai-rust-sdk/sbom.cdx.json`, and

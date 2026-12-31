@@ -3,7 +3,7 @@
 //! Peer connection setup and the SDP exchange with `/v1/realtime/calls`.
 
 use super::client::RealtimeAudioApi;
-use super::config::RealtimeWebRtcCodec;
+use super::config::{RealtimeAudioConfig, RealtimeWebRtcCodec};
 use super::session::{AudioTrack, RealtimeAudioPacket, RealtimeSession, Shared};
 use crate::Timestamp;
 use crate::error::{OpenAIError, Result};
@@ -36,55 +36,23 @@ const EVENT_CHANNEL: &str = "oai-events";
 /// How long to look for further ICE candidates, for example when a STUN server is silent
 const GATHERING_TIMEOUT: Duration = Duration::from_secs(5);
 
-impl RealtimeAudioApi {
-    /// Prepare a peer connection with an audio track and the event channel
+impl RealtimeAudioConfig {
+    /// Prepare a peer connection with an audio track and the event channel.
+    ///
+    /// Run this in a task of its own. The peer connection has a task that only `close` ends,
+    /// so it would stay for good if a caller gave up half way.
     pub(super) async fn build_session(
-        &self,
+        self,
         config: Option<RealtimeSessionConfig>,
     ) -> Result<RealtimeSession> {
-        let codec = codec_parameters(self.config.codec);
-        let shared = Arc::new(Shared::new(self.config.codec));
+        let codec = codec_parameters(self.codec);
+        let shared = Arc::new(Shared::new(self.codec));
         let peer_connection = Box::pin(self.build_peer_connection(&codec, shared.clone())).await?;
-
-        let data_channel = peer_connection
-            .create_data_channel(EVENT_CHANNEL, None)
-            .await
-            .map_err(crate::streaming_err!("Failed to create data channel: {}"))?;
-        let (event_sender, event_receiver) = mpsc::unbounded_channel();
-        let event_task = tokio::spawn(read_events(
-            peer_connection.clone(),
-            data_channel.clone(),
-            shared.clone(),
-            event_sender,
-        ))
-        .abort_handle();
-
-        let ssrc = rand::random::<u32>();
-        let track = audio_track(&codec, ssrc)?;
-        peer_connection
-            .add_track(track.clone())
-            .await
-            .map_err(crate::streaming_err!("Failed to add audio track: {}"))?;
-
-        Ok(RealtimeSession {
-            id: uuid::Uuid::new_v4().to_string(),
-            config,
-            used: AtomicBool::new(false),
-            call_id: OnceLock::new(),
-            peer_connection,
-            data_channel,
-            audio_track: AudioTrack {
-                track,
-                ssrc,
-                payload_type: codec.payload_type,
-                outgoing: tokio::sync::Mutex::default(),
-            },
-            runtime: tokio::runtime::Handle::current(),
-            events: Mutex::new(Some(event_receiver)),
-            event_task,
-            shared,
-            started_at: Timestamp::now(),
-        })
+        let session = fill_session(peer_connection.clone(), config, &codec, shared).await;
+        if session.is_err() {
+            let _ = peer_connection.close().await;
+        }
+        session
     }
 
     /// Create the peer connection
@@ -101,7 +69,7 @@ impl RealtimeAudioApi {
             crate::invalid_request_err!("Failed to register interceptors: {}"),
         )?;
         let configuration = RTCConfigurationBuilder::default()
-            .with_ice_servers(self.config.ice_servers.clone())
+            .with_ice_servers(self.ice_servers.clone())
             .build();
         let peer_connection = Box::pin(
             PeerConnectionBuilder::new()
@@ -109,7 +77,7 @@ impl RealtimeAudioApi {
                 .with_media_engine(media_engine)
                 .with_interceptor_registry(registry)
                 .with_handler(Arc::new(Handler { shared }))
-                .with_udp_addrs(self.config.local_addrs.clone())
+                .with_udp_addrs(self.local_addrs.clone())
                 .build(),
         )
         .await
@@ -118,7 +86,9 @@ impl RealtimeAudioApi {
         ))?;
         Ok(Arc::new(peer_connection))
     }
+}
 
+impl RealtimeAudioApi {
     /// Connect a session that [`create_session`](Self::create_session) prepared.
     ///
     /// Sends the SDP offer to `/v1/realtime/calls`, applies the answer, and returns once the
@@ -195,6 +165,55 @@ impl RealtimeAudioApi {
             )),
         }
     }
+}
+
+/// Add the event channel and the audio track to a peer connection
+async fn fill_session(
+    peer_connection: Arc<dyn PeerConnection>,
+    config: Option<RealtimeSessionConfig>,
+    codec: &RTCRtpCodecParameters,
+    shared: Arc<Shared>,
+) -> Result<RealtimeSession> {
+    let data_channel = peer_connection
+        .create_data_channel(EVENT_CHANNEL, None)
+        .await
+        .map_err(crate::streaming_err!("Failed to create data channel: {}"))?;
+    let ssrc = rand::random::<u32>();
+    let track = audio_track(codec, ssrc)?;
+    peer_connection
+        .add_track(track.clone())
+        .await
+        .map_err(crate::streaming_err!("Failed to add audio track: {}"))?;
+
+    // Last, because it has to end with the session.
+    let (event_sender, event_receiver) = mpsc::unbounded_channel();
+    let event_task = tokio::spawn(read_events(
+        peer_connection.clone(),
+        data_channel.clone(),
+        shared.clone(),
+        event_sender,
+    ))
+    .abort_handle();
+
+    Ok(RealtimeSession {
+        id: uuid::Uuid::new_v4().to_string(),
+        config,
+        used: AtomicBool::new(false),
+        call_id: OnceLock::new(),
+        peer_connection,
+        data_channel,
+        audio_track: AudioTrack {
+            track,
+            ssrc,
+            payload_type: codec.payload_type,
+            outgoing: tokio::sync::Mutex::default(),
+        },
+        runtime: tokio::runtime::Handle::current(),
+        events: Mutex::new(Some(event_receiver)),
+        event_task,
+        shared,
+        started_at: Timestamp::now(),
+    })
 }
 
 /// Closes a session whose connection attempt is cancelled, which nobody else would do
@@ -297,7 +316,7 @@ impl PeerConnectionEventHandler for Handler {
         tokio::spawn(async move {
             while let Some(event) = track.poll().await {
                 match event {
-                    TrackRemoteEvent::OnRtpPacket(packet) if !packet.payload.is_empty() => {
+                    TrackRemoteEvent::OnRtpPacket(packet) => {
                         shared.receive_audio(RealtimeAudioPacket {
                             payload: packet.payload,
                             sequence_number: packet.header.sequence_number,

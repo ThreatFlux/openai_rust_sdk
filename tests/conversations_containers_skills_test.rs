@@ -406,6 +406,18 @@ async fn skills_are_uploaded_as_files_or_zip() {
             SkillFile::new("csv-report/scripts/run.py", "print()"),
         ])
     );
+    // A link gives the skill its own name.
+    #[cfg(unix)]
+    {
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let linked = SkillUpload::from_dir(link).await.unwrap();
+        let expected = SkillUpload::files([
+            SkillFile::new("link/SKILL.md", "# CSV"),
+            SkillFile::new("link/scripts/run.py", "print()"),
+        ]);
+        assert_eq!(linked, expected);
+    }
     Mock::given(method("POST"))
         .and(path("/v1/skills"))
         .respond_with(ResponseTemplate::new(200).set_body_json(skill()))

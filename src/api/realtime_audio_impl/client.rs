@@ -120,7 +120,11 @@ impl RealtimeAudioApi {
         &self,
         config: Option<RealtimeSessionConfig>,
     ) -> Result<Arc<RealtimeSession>> {
-        let session = Arc::new(Box::pin(self.build_session(config)).await?);
+        // The task goes on if this call is cancelled, and dropping the session closes it.
+        let session = tokio::spawn(self.config.clone().build_session(config))
+            .await
+            .map_err(crate::streaming_err!("Failed to prepare the session: {}"))??;
+        let session = Arc::new(session);
         let mut sessions = self.sessions.write().await;
         // A session that has ended by itself would stay here for good otherwise.
         sessions.retain(|_, session| session.is_active());

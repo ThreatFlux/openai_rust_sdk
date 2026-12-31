@@ -850,8 +850,9 @@ impl VectorStoresApi {
         loop {
             let page = self.list_vector_stores(Some(params.clone())).await?;
             let more = page.has_more && !page.data.is_empty();
+            let last = page.data.last().map(|store| store.id.clone());
             stores.extend(page.data);
-            match page.last_id {
+            match page.last_id.or(last) {
                 // The same cursor again would read the same page for ever
                 Some(last_id) if more && params.after.as_ref() != Some(&last_id) => {
                     params = params.with_after(last_id);
@@ -908,9 +909,10 @@ impl VectorStoresApi {
         }
 
         // Total file counts across all stores
-        let total_files: u32 = stores.data.iter().map(|s| s.file_counts.total).sum();
-        let completed_files: u32 = stores.data.iter().map(|s| s.file_counts.completed).sum();
-        let failed_files: u32 = stores.data.iter().map(|s| s.file_counts.failed).sum();
+        let counts = || stores.data.iter().map(|store| &store.file_counts);
+        let total_files: u64 = counts().map(|counts| u64::from(counts.total)).sum();
+        let completed_files: u64 = counts().map(|counts| u64::from(counts.completed)).sum();
+        let failed_files: u64 = counts().map(|counts| u64::from(counts.failed)).sum();
 
         stats.insert("total_files".to_string(), total_files.to_string());
         stats.insert("completed_files".to_string(), completed_files.to_string());

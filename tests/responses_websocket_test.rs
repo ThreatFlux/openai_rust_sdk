@@ -185,14 +185,35 @@ fn background_mode_is_refused() {
 
 #[test]
 fn a_flat_error_keeps_its_message_and_lane() {
-    let event = json!({"type": "error", "code": "server_error", "message": "boom",
+    let flat = json!({"type": "error", "code": "server_error", "message": "boom",
         "param": null, "sequence_number": 3, "stream_id": "lane"});
-    let Ok(ResponsesServerEvent::Error(event)) = ResponsesServerEvent::try_from(event) else {
-        panic!("no error event");
-    };
-    assert_eq!(event.error.message, "boom");
-    assert_eq!(event.error.code.as_deref(), Some("server_error"));
-    assert_eq!(event.stream_id.as_deref(), Some("lane"));
+    let mut empty = flat.clone();
+    empty["error"] = json!(null);
+    for event in [flat, empty] {
+        let Ok(ResponsesServerEvent::Error(event)) = ResponsesServerEvent::try_from(event) else {
+            panic!("no error event");
+        };
+        assert_eq!(event.error.message, "boom");
+        assert_eq!(event.error.code.as_deref(), Some("server_error"));
+        assert_eq!(event.stream_id.as_deref(), Some("lane"));
+    }
+}
+
+#[test]
+fn a_raw_create_event_sends_each_key_once() {
+    let raw = json!({"type": "response.create", "model": "m", "stream_id": "lane",
+        "generate": false});
+    let mut create = ResponsesCreate::from_json(raw).unwrap();
+    assert_eq!(create.stream_id.as_deref(), Some("lane"));
+    assert_eq!(create.generate, Some(false));
+    create.stream_id = Some("other".to_string());
+    let sent = serde_json::to_string(&create).unwrap();
+    assert_eq!(sent.matches("stream_id").count(), 1, "{sent}");
+    assert_eq!(sent.matches("generate").count(), 1, "{sent}");
+    assert!(!sent.contains("lane"), "{sent}");
+    for wrong in [json!({"generate": "no"}), json!({"stream_id": 1})] {
+        assert!(ResponsesCreate::from_json(wrong).is_err());
+    }
 }
 
 #[test]

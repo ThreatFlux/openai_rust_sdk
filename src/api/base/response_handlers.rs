@@ -4,16 +4,22 @@ use crate::api::base::client::HttpClient;
 use crate::error::{OpenAIError, Result};
 use serde::de::DeserializeOwned;
 
-/// Mask API keys and ephemeral keys in text that goes into an error
+/// Mask API keys, ephemeral keys and webhook secrets in text that goes into an error
 fn redact(text: &str) -> String {
     let is_token = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
     let mut redacted = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find(is_token) {
         let (before, tail) = rest.split_at(start);
-        let (token, after) = tail.split_at(tail.find(|c| !is_token(c)).unwrap_or(tail.len()));
+        let (token, mut after) = tail.split_at(tail.find(|c| !is_token(c)).unwrap_or(tail.len()));
         redacted.push_str(before);
-        let secret = token.starts_with("sk-") || token.starts_with("ek_");
+        // A webhook secret is Base64, whose slashes JSON may escape.
+        let webhook = token.starts_with("whsec_");
+        if webhook {
+            after =
+                after.trim_start_matches(|c| is_token(c) || matches!(c, '+' | '/' | '=' | '\\'));
+        }
+        let secret = webhook || token.starts_with("sk-") || token.starts_with("ek_");
         redacted.push_str(if secret { "***" } else { token });
         rest = after;
     }
@@ -22,7 +28,7 @@ fn redact(text: &str) -> String {
 }
 
 /// Convert an error that came up while reading a reply
-fn body_error(error: reqwest::Error) -> OpenAIError {
+pub(crate) fn body_error(error: reqwest::Error) -> OpenAIError {
     if error.is_timeout() {
         OpenAIError::Timeout("the reply didn't arrive completely in time".to_string())
     } else {
@@ -31,7 +37,7 @@ fn body_error(error: reqwest::Error) -> OpenAIError {
 }
 
 /// Like [`body_error`], with a description of what was being read
-fn described_body_error(context: &str, error: reqwest::Error) -> OpenAIError {
+pub(crate) fn described_body_error(context: &str, error: reqwest::Error) -> OpenAIError {
     if error.is_timeout() {
         body_error(error)
     } else {
@@ -208,6 +214,10 @@ mod tests {
         assert_eq!(
             redact(r#"{"value":"ek_68af-1_x","key":"sk-proj-1","task":"desk-1 é"}"#),
             r#"{"value":"***","key":"***","task":"desk-1 é"}"#
+        );
+        assert_eq!(
+            redact(r#"{"a":"whsec_c2Vj+mV0/c2V\/y==","b":1} whsec_x"#),
+            r#"{"a":"***","b":1} ***"#
         );
         assert_eq!(redact(""), "");
     }

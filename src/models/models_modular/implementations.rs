@@ -158,10 +158,8 @@ impl ListModelsResponse {
         caps: &ModelCapabilities,
         requirements: &ModelRequirements,
     ) -> bool {
-        requirements
-            .completion_types
-            .iter()
-            .any(|ct| caps.completion_types.contains(ct))
+        let wanted = &requirements.completion_types;
+        wanted.is_empty() || wanted.iter().any(|ct| caps.completion_types.contains(ct))
     }
 
     /// Check if model meets minimum max tokens requirement

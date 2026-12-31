@@ -166,6 +166,10 @@ impl Shared {
             counters.stats.audio_packets_received += 1;
             counters.receive(packet.sequence_number);
         }
+        // A packet with only padding carries no audio, but has a sequence number.
+        if packet.payload.is_empty() {
+            return;
+        }
         let mut audio = lock(&self.audio);
         if let Some(listener) = audio.as_ref()
             && let Some(samples) = g711::decode(self.codec, &packet.payload)
@@ -500,5 +504,31 @@ impl RealtimeSession {
         self.shared.set_state(WebRtcConnectionState::Closed);
         self.event_task.abort();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_packet_with_only_padding_is_counted_but_not_heard() {
+        let shared = Shared::new(RealtimeWebRtcCodec::Pcmu);
+        let mut packets = shared.listen(&shared.packets);
+        for (sequence_number, payload) in [(1, "a"), (2, ""), (3, "b")] {
+            shared.receive_audio(RealtimeAudioPacket {
+                sequence_number,
+                timestamp: 0,
+                payload: payload.into(),
+            });
+        }
+        let stats = shared.stats();
+        assert_eq!(
+            (stats.audio_packets_received, stats.audio_packets_expected),
+            (3, 3)
+        );
+        assert_eq!(packets.try_recv().unwrap().sequence_number, 1);
+        assert_eq!(packets.try_recv().unwrap().sequence_number, 3);
+        assert!(packets.try_recv().is_err());
     }
 }

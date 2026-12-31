@@ -135,7 +135,7 @@ fn list_query(params: &ListAdminParams) -> Vec<(String, String)> {
 
 /// Query parameters of an audit log call. The API names its lists `name[]` and
 /// takes the time range as `effective_at[gte]`.
-fn audit_log_query(params: &ListAuditLogsParams) -> Vec<(String, String)> {
+fn audit_log_query(params: &ListAuditLogsParams) -> Result<Vec<(String, String)>> {
     let mut query = Vec::new();
     let mut push = |name: String, value: String| query.push((name, value));
     if let Some(limit) = params.limit {
@@ -146,13 +146,18 @@ fn audit_log_query(params: &ListAuditLogsParams) -> Vec<(String, String)> {
             push(name.to_string(), value.clone());
         }
     }
-    for (bound, value) in params
-        .effective_at
-        .iter()
-        .filter_map(Value::as_object)
-        .flatten()
-    {
-        push(format!("effective_at[{bound}]"), value.to_string());
+    match &params.effective_at {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(range)) => {
+            for (bound, value) in range {
+                push(format!("effective_at[{bound}]"), value.to_string());
+            }
+        }
+        Some(_) => {
+            return Err(OpenAIError::invalid_request(
+                "effective_at must be an object with bounds, such as {\"gte\": 1767225600}",
+            ));
+        }
     }
     for (name, values) in [
         ("project_ids", &params.project_ids),
@@ -168,7 +173,7 @@ fn audit_log_query(params: &ListAuditLogsParams) -> Vec<(String, String)> {
     if let Some(tenant_only) = params.tenant_only {
         push("tenant_only".to_string(), tenant_only.to_string());
     }
-    query
+    Ok(query)
 }
 
 /// Generates calls that only send an ID or body and decode the reply
@@ -256,11 +261,9 @@ impl AdminApi {
         &self,
         params: Option<&ListAuditLogsParams>,
     ) -> Result<AuditLogList> {
+        let query = params.map(audit_log_query).transpose()?.unwrap_or_default();
         self.client
-            .get_with_query(
-                "/v1/organization/audit_logs",
-                &params.map(audit_log_query).unwrap_or_default(),
-            )
+            .get_with_query("/v1/organization/audit_logs", &query)
             .await
     }
 

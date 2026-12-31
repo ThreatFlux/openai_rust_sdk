@@ -442,6 +442,16 @@ fn session_settings_have_the_documented_shape() {
     ));
 }
 
+#[test]
+fn a_tool_with_settings_this_sdk_does_not_know_keeps_them() {
+    let wire = json!({"type": "web_search", "search_context_size": "low"});
+    let tool: LiveTool = serde_json::from_value(wire.clone()).unwrap();
+    assert!(matches!(&tool, LiveTool::Other(_)));
+    assert_eq!(serde_json::to_value(&tool).unwrap(), wire);
+    let bare = serde_json::to_value(LiveTool::WebSearch).unwrap();
+    assert_eq!(bare, json!({"type": "web_search"}));
+}
+
 #[path = "support/ws.rs"]
 mod ws;
 

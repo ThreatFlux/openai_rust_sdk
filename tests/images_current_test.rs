@@ -399,17 +399,25 @@ async fn api_errors_and_invalid_requests_are_reported() {
 
 #[tokio::test]
 async fn images_that_are_not_inline_are_not_reported_as_saved() {
-    let server = MockServer::start().await;
-    Mock::given(path("/v1/images/generations"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(
-            json!({"created": 1, "data": [{"b64_json": "aGk="}, {"url": "https://x.test/y.png"}]}),
-        ))
-        .mount(&server)
-        .await;
-    let folder = tempfile::tempdir().unwrap();
-    let saved = api(&server)
-        .generate_and_save_images("a cat", folder.path(), None, None, None, None)
-        .await;
-    assert!(saved.is_err());
-    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    for second in [
+        json!({"url": "https://x.test/y.png"}),
+        json!({"b64_json": "?"}),
+    ] {
+        let server = MockServer::start().await;
+        let reply = json!({"created": 1, "data": [{"b64_json": "aGk="}, second]});
+        Mock::given(path("/v1/images/generations"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(reply))
+            .mount(&server)
+            .await;
+        let folder = tempfile::tempdir().unwrap();
+        let output = folder.path().join("images");
+        let saved = api(&server)
+            .generate_and_save_images("a cat", &output, None, None, None, None)
+            .await;
+        assert!(
+            matches!(saved, Err(OpenAIError::ParseError(_))),
+            "{saved:?}"
+        );
+        assert!(!output.exists());
+    }
 }

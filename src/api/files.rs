@@ -61,6 +61,7 @@ use crate::error::{OpenAIError, Result};
 use crate::models::files::{
     File, FileDeleteResponse, FilePurpose, FileUploadRequest, ListFilesParams, ListFilesResponse,
 };
+use futures::StreamExt;
 use reqwest::multipart;
 use std::collections::HashMap;
 
@@ -364,8 +365,9 @@ impl FilesApi {
         while files.len() < most {
             let page = self.list_files(Some(params.clone())).await?;
             let more = page.has_more && !page.data.is_empty();
+            let last = page.data.last().map(|file| file.id.clone());
             files.extend(page.data);
-            match page.last_id {
+            match page.last_id.or(last) {
                 // The same cursor again would read the same page for ever
                 Some(last_id) if more && params.after.as_ref() != Some(&last_id) => {
                     params = params.with_after(last_id);
@@ -536,34 +538,15 @@ impl FilesApi {
         requests: Vec<FileUploadRequest>,
         max_concurrent: Option<usize>,
     ) -> Vec<Result<File>> {
-        let semaphore =
-            // Without a permit no upload would ever start
-            std::sync::Arc::new(tokio::sync::Semaphore::new(max_concurrent.unwrap_or(5).max(1)));
-        let api = std::sync::Arc::new(self.clone());
-
-        let handles: Vec<_> = requests
+        // Without a place no upload would ever start
+        let at_once = max_concurrent.unwrap_or(5).max(1);
+        let uploads = requests
             .into_iter()
-            .map(|request| {
-                let semaphore = semaphore.clone();
-                let api = api.clone();
-                tokio::spawn(async move {
-                    let _permit = semaphore.acquire().await;
-                    api.upload_file(request).await
-                })
-            })
-            .collect();
-
-        let mut results = Vec::new();
-        for handle in handles {
-            match handle.await {
-                Ok(result) => results.push(result),
-                Err(e) => results.push(Err(OpenAIError::RequestError(format!(
-                    "Task join error: {e}"
-                )))),
-            }
-        }
-
-        results
+            .map(|request| self.upload_file(request));
+        futures::stream::iter(uploads)
+            .buffered(at_once)
+            .collect()
+            .await
     }
 }
 
