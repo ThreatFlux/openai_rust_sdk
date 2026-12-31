@@ -13,6 +13,7 @@ use super::types::{
     Bytes, OpenAIError, Path, Result, StreamExt, Voice,
 };
 use crate::api::audio::AudioApi;
+use crate::api::base::response_handlers::is_media_type;
 use crate::api::event_stream::{EventStream, decode_events};
 use crate::models::audio::{SpeechStreamEvent, SpeechStreamFormat};
 use reqwest::header::CONTENT_TYPE;
@@ -41,7 +42,7 @@ fn refuse_events(request: &AudioSpeechRequest) -> Result<()> {
 
 /// Whether a reply holds JSON, such as an error, in place of audio
 fn is_json(content_type: &str) -> bool {
-    content_type.starts_with("application/json")
+    is_media_type(content_type, "application/json")
 }
 
 /// The error for a reply without audio
@@ -68,7 +69,7 @@ impl AudioApi {
             return Err(no_audio());
         }
 
-        let content_type = if content_type == "application/octet-stream" {
+        let content_type = if is_media_type(&content_type, "application/octet-stream") {
             requested_type(request.response_format.as_ref()).to_string()
         } else {
             content_type

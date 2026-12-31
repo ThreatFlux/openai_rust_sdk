@@ -22,6 +22,13 @@ pub(crate) fn described_body_error(context: &str, error: reqwest::Error) -> Open
     }
 }
 
+/// Whether a `Content-Type` value names this media type. Its case and parameters, such as
+/// `charset`, don't matter.
+pub(crate) fn is_media_type(content_type: &str, expected: &str) -> bool {
+    let media_type = content_type.split(';').next().unwrap_or_default();
+    media_type.trim().eq_ignore_ascii_case(expected)
+}
+
 impl HttpClient {
     /// Read the whole body of a reply, whatever it holds
     pub(crate) async fn read_bytes(&self, response: reqwest::Response) -> Result<bytes::Bytes> {

@@ -169,9 +169,13 @@ The validator returns a `ValidationResult` with:
 - scan results for the built-in PE-header and email-text byte samples.
 
 Feature detection is intentionally lightweight source inspection, not semantic
-analysis. `warnings` is currently empty, and `metrics.pattern_count` is reserved
-but currently remains `0`; use `features.string_count` for the detected source
-pattern count.
+analysis. `warnings` is currently empty.
+
+Two fields count patterns. `metrics.pattern_count` comes from the compiled rules: it
+adds up the patterns of every rule in the source, private ones included, and is `0`
+when the source doesn't compile. `features.string_count` is an estimate from the
+source text, which is there for an invalid rule too, so use it only for that or as a
+hint of how complex a rule is.
 
 Library example:
 

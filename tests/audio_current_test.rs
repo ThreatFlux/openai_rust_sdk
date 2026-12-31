@@ -496,6 +496,7 @@ async fn untyped_speech_has_the_requested_type() {
     for (format, sent, expected) in [
         (AudioFormat::Wav, "application/octet-stream", "audio/wav"),
         (AudioFormat::Mp3, "application/octet-stream", "audio/mpeg"),
+        (AudioFormat::Flac, "Application/Octet-Stream", "audio/flac"),
         (AudioFormat::Pcm, "audio/pcm", "audio/pcm"),
     ] {
         server.reset().await;
@@ -505,18 +506,26 @@ async fn untyped_speech_has_the_requested_type() {
         assert_eq!(speech.content_type(), expected);
     }
 
-    for reply in [
-        ResponseTemplate::new(200).set_body_raw(Vec::new(), "audio/mpeg"),
-        ResponseTemplate::new(200).set_body_json(json!({"error": "overloaded"})),
+    let empty = ResponseTemplate::new(200).set_body_raw(Vec::new(), "audio/mpeg");
+    server.reset().await;
+    answer(&server, "POST", "/v1/audio/speech", empty).await;
+    let (api, request) = (api(&server), request());
+    let error = api.create_speech(&request).await.unwrap_err();
+    assert!(error.to_string().contains("no audio"), "{error}");
+    for mime in [
+        "application/json",
+        "Application/JSON; charset=utf-8",
+        " application/json ;charset=utf-8",
     ] {
+        let body = br#"{"error": "overloaded"}"#.to_vec();
+        let reply = ResponseTemplate::new(200).set_body_raw(body, mime);
         server.reset().await;
         answer(&server, "POST", "/v1/audio/speech", reply).await;
-        let error = api(&server).create_speech(&request()).await.unwrap_err();
-        assert!(error.to_string().contains("no audio"), "{error}");
+        let error = api.create_speech(&request).await.unwrap_err();
+        assert!(error.to_string().contains("no audio"), "{mime}: {error}");
+        let error = api.create_speech_stream(&request).await.err().unwrap();
+        assert!(error.to_string().contains("no audio"), "{mime}: {error}");
     }
-    let (api, request) = (api(&server), request());
-    let error = api.create_speech_stream(&request).await.err().unwrap();
-    assert!(error.to_string().contains("no audio"), "{error}");
 
     server.reset().await;
     let events = request.with_stream_format(SpeechStreamFormat::Sse);

@@ -188,8 +188,12 @@ fn rule_end(code: &str, body: usize) -> Option<(usize, bool)> {
 
 /// Whether the mark of a code block, such as `yara` or `yara-x title="a.yar"`, says it has rules
 fn is_yara(mark: &str) -> bool {
-    mark.get(..3)
-        .is_some_and(|start| start.eq_ignore_ascii_case("yar"))
+    // Attributes can follow in braces too, as in `yara{title="a.yar"}`.
+    let mut words = mark.split(|c: char| c.is_whitespace() || "{,:".contains(c));
+    let language = words.next().unwrap_or_default();
+    ["yara", "yar", "yara-x", "yara_x", "yarax"]
+        .iter()
+        .any(|name| language.eq_ignore_ascii_case(name))
 }
 
 /// The closed Markdown code blocks of a text, each with its mark, which can be empty, and the text
@@ -374,6 +378,9 @@ mod tests {
             format!("```\n{old}\n```\n```yara-x\n{new}\n```"),
             format!("```\n{old}\n```\n```yara title=\"new.yar\"\n{new}\n```"),
             format!("~~~\n{old}\n~~~\n  ~~~~ YARA\n{new}\n~~~~"),
+            format!("```yarn\n{old}\n```\n```yara\n{new}\n```"),
+            format!("```yarn title=\"a.yar\"\n{old}\n```\n```YAR title=\"new.yar\"\n{new}\n```"),
+            format!("```yaml\n{old}\n```\n```yara{{title=\"new.yar\"}}\n{new}\n```"),
         ] {
             let found = YaraProcessor::extract_yara_rule(&text);
             assert_eq!(found.as_deref(), Some(new), "{text}");

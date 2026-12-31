@@ -1,5 +1,6 @@
 //! Server-sent event framing, as the HTML standard defines it
 
+use crate::api::base::response_handlers::is_media_type;
 use crate::error::{OpenAIError, Result};
 use futures::{Stream, StreamExt};
 use reqwest::header::CONTENT_TYPE;
@@ -165,7 +166,7 @@ pub fn events(
         .headers()
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("application/json"));
+        .is_some_and(|value| is_media_type(value, "application/json"));
     if is_json {
         return Err(OpenAIError::streaming(
             "the API answered with plain JSON; the model may not support streaming",

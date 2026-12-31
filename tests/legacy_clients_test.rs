@@ -849,10 +849,10 @@ async fn collected_text_is_complete_or_an_error() {
     let text = collect(events, sse(&[first.clone(), second, last])).await;
     assert_eq!(text.unwrap(), "Transfer 100 dollars");
     let plain = completion(json!({"role": "assistant", "content": "Hi"}), "stop");
-    let error = collect("application/json", plain.to_string())
-        .await
-        .unwrap_err();
-    assert!(error.contains("plain JSON"), "{error}");
+    for mime in ["application/json", "Application/JSON; charset=utf-8"] {
+        let error = collect(mime, plain.to_string()).await.unwrap_err();
+        assert!(error.contains("plain JSON"), "{error}");
+    }
 }
 
 #[test]

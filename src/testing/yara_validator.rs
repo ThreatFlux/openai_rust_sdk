@@ -88,7 +88,8 @@ pub struct RuleFeatures {
     pub uses_external_vars: bool,
     /// Whether the rule uses iterators (any of, all of)
     pub uses_iterators: bool,
-    /// Number of string patterns in the rule
+    /// Number of string patterns, estimated from the source text. For a rule that compiles,
+    /// [`ValidationMetrics::pattern_count`] is exact.
     pub string_count: usize,
     /// Complexity score from 1-10 based on rule features
     pub complexity_score: u8,
@@ -101,7 +102,8 @@ pub struct ValidationMetrics {
     pub compilation_time_ms: u64,
     /// Size of the rule source code in bytes
     pub rule_size_bytes: usize,
-    /// Number of patterns in the compiled rule
+    /// Number of patterns in the compiled rules, private ones included. It is 0 when the source
+    /// doesn't compile.
     pub pattern_count: usize,
 }
 
