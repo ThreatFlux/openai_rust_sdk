@@ -88,16 +88,18 @@ impl ModerationsApi {
         }
     }
 
-    /// Check if text is safe according to `OpenAI`'s policies (convenience method)
+    /// Check if text is safe according to `OpenAI`'s policies: neither flagged nor in violation of
+    /// a category
     pub async fn is_safe(&self, text: &str) -> Result<bool> {
         let result = self.moderate_text(text).await?;
-        Ok(!result.flagged)
+        Ok(!result.flagged && result.violated_categories().is_empty())
     }
 
     /// Check if text is safe with a custom confidence threshold.
     ///
     /// The scores count, so flagged text can be safe. It isn't if the scores don't tell why it is
-    /// flagged: when a violated category has none, or the reply names no violated category.
+    /// flagged: when a violated category has none, or the reply names no violated category. Without
+    /// any score, no text is safe.
     pub async fn is_safe_with_threshold(&self, text: &str, threshold: f64) -> Result<bool> {
         let result = self.moderate_text(text).await?;
 

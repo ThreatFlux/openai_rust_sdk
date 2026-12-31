@@ -1,5 +1,5 @@
 use crate::error::{OpenAIError, Result};
-use crate::models::functions::FunctionCallOutput;
+use crate::models::functions::{FunctionCall, FunctionCallOutput};
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -77,8 +77,15 @@ pub fn chat_outputs(results: &[FunctionCallOutput]) -> impl Iterator<Item = Valu
     )
 }
 
-/// Turns by the IDs of their calls, oldest first
-type OpenTurns = VecDeque<(Vec<String>, Turn)>;
+/// Turns with their calls, oldest first
+type OpenTurns = VecDeque<(Vec<FunctionCall>, Turn)>;
+
+/// Whether each result answers one of the calls
+fn answers(results: &[FunctionCallOutput], calls: &[FunctionCall]) -> bool {
+    results
+        .iter()
+        .all(|result| calls.iter().any(|call| call.call_id == result.call_id))
+}
 
 /// Replies whose calls wait for results. Clones share them, since `OpenAIClient` works on a
 /// clone of its client in each call.
@@ -92,12 +99,28 @@ impl TurnMemory {
     }
 
     /// Remember a reply with calls
-    pub fn remember(&self, call_ids: Vec<String>, turn: Turn) {
+    pub fn remember(&self, calls: Vec<FunctionCall>, turn: Turn) {
         let mut turns = self.lock();
         if turns.len() == MAX_OPEN_TURNS {
             turns.pop_front();
         }
-        turns.push_back((call_ids, turn));
+        turns.push_back((calls, turn));
+    }
+
+    /// The calls of all remembered replies
+    pub fn calls(&self) -> Vec<FunctionCall> {
+        let turns = self.lock();
+        turns.iter().flat_map(|(calls, _)| calls.clone()).collect()
+    }
+
+    /// Whether no call waits for a result
+    pub fn is_empty(&self) -> bool {
+        self.lock().is_empty()
+    }
+
+    /// Forget every reply
+    pub fn clear(&self) {
+        self.lock().clear();
     }
 
     /// Find the reply that made all the calls these results answer
@@ -106,7 +129,7 @@ impl TurnMemory {
         turns
             .iter()
             .rev()
-            .find(|(ids, _)| results.iter().all(|result| ids.contains(&result.call_id)))
+            .find(|(calls, _)| answers(results, calls))
             .map(|(_, turn)| turn.clone())
             .ok_or_else(|| {
                 OpenAIError::invalid_request(
@@ -119,9 +142,7 @@ impl TurnMemory {
     /// Forget the newest reply that made the calls, once their results were accepted
     pub fn forget(&self, results: &[FunctionCallOutput]) {
         let mut turns = self.lock();
-        let position = turns
-            .iter()
-            .rposition(|(ids, _)| results.iter().all(|result| ids.contains(&result.call_id)));
+        let position = turns.iter().rposition(|(calls, _)| answers(results, calls));
         if let Some(position) = position {
             turns.remove(position);
         }

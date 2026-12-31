@@ -32,8 +32,8 @@ pub use endpoint_requests::{
     CompactResponseRequest, CompactedResponse, CompactionTokenDetails, CompactionUsage,
     RetrieveResponseOptions,
 };
-pub(crate) use legacy::function_call_of;
 pub use legacy::{from_legacy_request, to_legacy_response};
+pub(crate) use legacy::{function_call_of, is_cut_off, read_calls};
 pub use multi_agent::{
     AgentMessage, MultiAgentAction, MultiAgentCall, MultiAgentCallOutput, MultiAgentConfig,
     MultiAgentItem,

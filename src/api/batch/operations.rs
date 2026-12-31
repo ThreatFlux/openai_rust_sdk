@@ -80,7 +80,9 @@ impl<'a> BatchOperations<'a> {
             .await
     }
 
-    /// Waits for a batch to complete, polling the status at regular intervals.
+    /// Waits until a batch is over, polling the status at regular intervals.
+    ///
+    /// Check `status` on the result, as the batch can also have failed, expired or been cancelled.
     ///
     /// `max_wait_secs` (24 hours by default) covers the pauses and the requests. With 0 the
     /// status is checked once.

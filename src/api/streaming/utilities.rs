@@ -1,7 +1,8 @@
 //! Utility functions for streaming operations
 
+use crate::api::legacy_responses::error_text;
 use crate::api::sse::SseEvent;
-use crate::error::{ApiErrorResponse, OpenAIError, Result};
+use crate::error::{OpenAIError, Result};
 use crate::models::responses::{ResponseChoice, ResponseOutput, ResponseResult, StreamChunk};
 use serde::Serialize;
 
@@ -57,15 +58,16 @@ pub fn process_stream_event(event_result: Result<SseEvent>) -> Option<Result<Str
                 return None; // End of stream
             }
 
-            Some(serde_json::from_str(&event.data).map_err(|error| {
-                // An answer that fails on the way ends with an error object.
-                OpenAIError::streaming(
-                    serde_json::from_str::<ApiErrorResponse>(&event.data).map_or_else(
-                        |_| format!("Failed to parse chunk: {error}"),
-                        |reply| reply.error.message,
-                    ),
-                )
-            }))
+            // An answer that fails on the way ends with an error object, or a chunk that holds one.
+            let chunk = serde_json::from_str::<serde_json::Value>(&event.data);
+            if let Some(message) = chunk.as_ref().ok().and_then(error_text) {
+                return Some(Err(OpenAIError::streaming(message)));
+            }
+            Some(
+                chunk.and_then(serde_json::from_value).map_err(|error| {
+                    OpenAIError::streaming(format!("Failed to parse chunk: {error}"))
+                }),
+            )
         }
         Err(e) => Some(Err(OpenAIError::streaming(format!("Stream error: {e}")))),
     }

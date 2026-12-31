@@ -94,7 +94,8 @@ async fn each_text_needs_a_moderation_result() {
     let new = json!({"hate": true, "new": true});
     for (flagged, categories, scores, safe) in [
         (true, &none, json!({}), false),
-        (false, &none, json!({}), true),
+        (false, &none, json!({}), false),
+        (false, &none, json!({"hate": 0.1}), true),
         (true, &none, json!({"hate": 0.4}), false),
         (false, &none, json!({"hate": 0.6}), false),
         (true, &hate, json!({}), false),
@@ -117,6 +118,11 @@ async fn each_text_needs_a_moderation_result() {
         let outcome = api.is_safe_with_threshold("a", 0.5).await;
         assert_eq!(outcome.unwrap(), safe, "{note}");
     }
+    // Not flagged, although a category says so
+    let odd = reply(json!([result(false, hate.clone(), json!({"hate": 0.9}))]));
+    let (_server, api) = client::<ModerationsApi>(vec![odd]).await;
+    assert!(!api.is_safe("a").await.unwrap());
+
     let scores = json!({"hate": 0.0});
     let (_server, api) =
         client::<ModerationsApi>(vec![reply(json!([result(true, hate, scores)]))]).await;
@@ -261,10 +267,51 @@ async fn errors_of_a_batch_that_failed_as_a_whole_are_returned() {
         assert_eq!(report.error_types["invalid_json_line"], 1);
     }
 
-    let (_server, api) = client::<BatchApi>(vec![batch(Value::Null)]).await;
+    // A batch that failed isn't one without errors, even if it names none.
+    for errors in [Value::Null, json!({"object": "list", "data": []})] {
+        let (_server, api) = client::<BatchApi>(vec![batch(errors)]).await;
+        let error = api.get_batch_errors("batch_1").await.unwrap_err();
+        assert!(error.to_string().contains("batch_1 failed"), "{error}");
+        let saved = folder.path().join("none.jsonl");
+        assert!(api.download_batch_errors("batch_1", &saved).await.is_err());
+        let files = api.download_all_batch_files("batch_1", folder.path()).await;
+        assert!(files.is_err());
+    }
+    let mut done = batch(Value::Null);
+    done["status"] = json!("completed");
+    let (_server, api) = client::<BatchApi>(vec![done]).await;
     assert_eq!(api.get_batch_errors("batch_1").await.unwrap(), None);
-    let files = api.download_all_batch_files("batch_1", folder.path()).await;
-    assert!(files.is_err());
+}
+
+#[tokio::test]
+async fn embeddings_that_cannot_be_compared_are_an_error() {
+    let reply = |vectors: &[&[f32]]| {
+        let data: Vec<_> = vectors
+            .iter()
+            .enumerate()
+            .map(|(i, vector)| json!({"object": "embedding", "index": i, "embedding": vector}))
+            .collect();
+        json!({"object": "list", "model": "m", "data": data,
+            "usage": {"prompt_tokens": 1, "total_tokens": 1}})
+    };
+    let query: &[f32] = &[1.0, 0.0];
+    for (query, candidates, best) in [
+        (query, [&[-1.0, 1.0][..], &[1.0, 0.1]], Some(1)),
+        // Other lengths, or only zeros, which would beat the opposite direction
+        (query, [&[1.0], &[1.0]], None),
+        (query, [&[-1.0, 0.0], &[0.0, 0.0]], None),
+        (&[0.0, 0.0], [&[1.0, 0.0], &[0.0, 1.0]], None),
+    ] {
+        let replies = vec![reply(&[query]), reply(&candidates)];
+        let (_server, api) = client::<EmbeddingsApi>(replies).await;
+        let found = api.find_most_similar("m", "q", strings(&["a", "b"])).await;
+        assert_eq!(found.ok().map(|(i, _)| i), best, "{query:?} {candidates:?}");
+    }
+
+    let (_server, api) = client::<EmbeddingsApi>(vec![reply(&[query])]).await;
+    assert!(api.embed_with_dimensions("m", "a", 2).await.is_ok());
+    let outcome = api.embed_with_dimensions("m", "a", 3).await;
+    assert!(matches!(outcome, Err(OpenAIError::ParseError(_))));
 }
 
 /// A batch output line with an answer of the Responses API or of Chat Completions
@@ -313,6 +360,16 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         answer(json!({"status": "completed", "output": []})),
         answer(json!({"status": "completed", "output": [
             {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"}]})),
+        // The same call, cut off and without its arguments
+        answer(
+            json!({"status": "completed", "output": [{"type": "function_call",
+            "call_id": "c1", "name": "f", "arguments": "{", "status": "incomplete"}]}),
+        ),
+        answer(json!({"status": "completed", "output": [
+            {"type": "function_call", "call_id": "c1", "name": "f"}]})),
+        answer(json!({"status": "completed", "output": [
+            {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"},
+            {"type": "function_call", "name": "f", "arguments": "{}"}]})),
         answer(json!({"status": "completed", "output": [
             {"type": "mcp_approval_request", "id": "mcpr_1", "name": "f"}]})),
         // Items without anything to use or to do
@@ -354,10 +411,14 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
             "tool_calls",
         ),
         chat(
-            json!({"content": null, "tool_calls": [null, call()]}),
+            json!({"content": null, "tool_calls": [call(), call()]}),
             "tool_calls",
         ),
         // Calls that nobody can answer
+        chat(
+            json!({"content": null, "tool_calls": [null, call()]}),
+            "tool_calls",
+        ),
         chat(json!({"content": null, "tool_calls": [null]}), "tool_calls"),
         chat(
             json!({"content": null, "tool_calls": [{"id": "c1"}]}),
@@ -385,19 +446,21 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     ];
     let folder = tempfile::tempdir().unwrap();
     let (results, report) = (folder.path().join("r.jsonl"), folder.path().join("r.md"));
-    std::fs::write(&results, lines.join("\n")).unwrap();
+    let numbered = lines.iter().enumerate();
+    let numbered = numbered.map(|(i, line)| line.replace("\"a\"", &format!("\"a{i}\"")));
+    std::fs::write(&results, numbered.collect::<Vec<_>>().join("\n")).unwrap();
     let api = BatchApi::new("test-key").unwrap();
     let report = api.generate_batch_report(&results, None, &report).await;
     let report = report.unwrap();
     assert_eq!(report.total_responses, lines.len());
-    assert_eq!(report.successful_responses, 13);
+    assert_eq!(report.successful_responses, 12);
     assert_eq!(report.yara_rules_found, 2);
     let mut types: Vec<_> = report.error_types.into_iter().collect();
     types.sort();
     let expected = [
         ("a new reason", 1),
         ("content_filter", 1),
-        ("empty", 25),
+        ("empty", 30),
         ("incomplete", 5),
         ("length", 1),
         ("max_output_tokens", 1),
@@ -408,6 +471,59 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
 
     let rules = folder.path().join("rules");
     assert_eq!(api.process_yara_results(&results, &rules).await.unwrap(), 2);
+}
+
+#[tokio::test]
+async fn each_custom_id_of_a_batch_counts_once() {
+    let line = |id: Value, rule: &str| {
+        let text = format!("```yara\nrule {rule} {{ condition: true }}\n```");
+        json!({"custom_id": id, "error": null, "response": {"status_code": 200, "body":
+            {"choices": [{"message": {"content": text}, "finish_reason": "stop"}]}}})
+        .to_string()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let path = |name: &str| folder.path().join(name);
+    let results = [
+        line(json!("a"), "one"),
+        line(json!("a"), "two"),
+        line(json!("b"), "three"),
+        line(Value::Null, "four"),
+        line(json!(""), "five"),
+    ];
+    std::fs::write(path("results"), results.join("\n")).unwrap();
+    let failed = |id: &str| json!({"custom_id": id, "error": {"code": "expired"}}).to_string();
+    // The errors of a batch as a whole have no ID.
+    let whole = json!({"code": "invalid"}).to_string();
+    let errors = [failed("b"), failed("c"), whole.clone(), whole];
+    std::fs::write(path("errors"), errors.join("\n")).unwrap();
+
+    let api = BatchApi::new("test-key").unwrap();
+    let report = api
+        .generate_batch_report(&path("results"), Some(&path("errors")), &path("report"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (report.total_responses, report.successful_responses),
+        (9, 2)
+    );
+    let mut types: Vec<_> = report.error_types.into_iter().collect();
+    types.sort();
+    let expected = [
+        ("duplicate", 2),
+        ("expired", 1),
+        ("invalid", 2),
+        ("unreadable", 2),
+    ];
+    assert_eq!(types, expected.map(|(name, n)| (name.to_string(), n)));
+
+    // Neither rule may replace the other.
+    let error = api
+        .process_yara_results(&path("results"), &path("rules"))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("\"a\""), "{error}");
+    assert_eq!(std::fs::read_dir(path("rules")).unwrap().count(), 0);
 }
 
 #[tokio::test]

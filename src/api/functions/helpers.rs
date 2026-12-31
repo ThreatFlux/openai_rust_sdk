@@ -38,15 +38,11 @@ impl FunctionResponseResult {
 }
 
 impl FunctionsApi {
-    /// Update conversation state with function calls
+    /// Add the calls of a reply to the history
     pub(crate) fn update_conversation_state(&mut self, result: &FunctionResponseResult) {
         let timestamp = self.current_timestamp();
 
         for call in &result.function_calls {
-            self.conversation_state
-                .pending_calls
-                .insert(call.call_id.clone(), call.clone());
-
             self.conversation_state
                 .call_history
                 .push(FunctionCallEvent::CallInitiated {

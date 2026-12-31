@@ -229,6 +229,14 @@ impl YaraValidator {
         match self.compile_rule(rule_source) {
             Ok(rules) => {
                 result.is_valid = true;
+                result.rule_name = rules
+                    .iter()
+                    .next()
+                    .map(|rule| rule.identifier().to_string());
+                result.metrics.pattern_count = rules
+                    .iter()
+                    .map(|rule| rule.patterns().include_private(true).len())
+                    .sum();
                 result.metrics.compilation_time_ms = start_time.elapsed().as_millis() as u64;
                 result.pattern_tests = self.test_patterns(&rules)?;
             }
@@ -264,7 +272,7 @@ impl YaraValidator {
         Ok(rules)
     }
 
-    /// Extracts the rule name from YARA rule source code
+    /// Extracts the rule name from YARA rule source code that may not compile
     ///
     /// Parses the rule source to find and extract the rule name from
     /// the rule definition line.
@@ -459,6 +467,16 @@ mod tests {
         assert!(!validator.test_samples.is_empty());
         assert!(validator.test_samples.contains_key("pe_sample"));
         assert!(validator.test_samples.contains_key("text_sample"));
+    }
+
+    #[test]
+    fn name_and_pattern_count_come_from_the_compiled_rules() {
+        let source = "/*\nrule old { condition: true }\n*/\nprivate rule new: tag {
+            strings: $a = \"a\" $b = \"b\" private condition: any of them }";
+        let result = YaraValidator::new().validate_rule(source).unwrap();
+        assert!(result.is_valid, "{:?}", result.errors);
+        assert_eq!(result.rule_name.as_deref(), Some("new"));
+        assert_eq!(result.metrics.pattern_count, 2);
     }
 
     #[test]

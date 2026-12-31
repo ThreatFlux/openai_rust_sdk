@@ -11,6 +11,7 @@ use std::path::Path;
 use tokio::fs;
 
 use super::models::{Batch, FileUploadResponse};
+use super::types::BatchStatus;
 
 /// File operations implementation for batch processing
 pub struct FileOperations<'a> {
@@ -66,7 +67,8 @@ impl<'a> FileOperations<'a> {
     /// Retrieves error information for a batch (if any errors occurred), as JSON lines.
     ///
     /// These are the requests that failed. For a batch that failed as a whole, for example
-    /// because its input file is invalid, they are the errors in the batch itself.
+    /// because its input file is invalid, they are the errors in the batch itself. If it names
+    /// none, that is an error.
     pub async fn get_batch_errors(&self, batch_id: &str) -> Result<Option<String>> {
         let batch = self.get_batch_status(batch_id).await?;
 
@@ -85,6 +87,12 @@ impl<'a> FileOperations<'a> {
             .flatten()
             .map(ToString::to_string)
             .collect();
+        if lines.is_empty() && batch.status == BatchStatus::Failed {
+            return Err(OpenAIError::ApiError {
+                status: 400,
+                message: format!("Batch {} failed without saying why", batch.id),
+            });
+        }
         Ok((!lines.is_empty()).then(|| lines.join("\n") + "\n"))
     }
 

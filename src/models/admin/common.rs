@@ -114,7 +114,8 @@ pub struct AdminList<T> {
 }
 
 impl<T> AdminList<T> {
-    /// The value to pass to [`ListAdminParams::with_after`] for the next page.
+    /// The value to pass to [`ListAdminParams::with_after`] for the next page. `None` although
+    /// `has_more` is set means that the list broke off.
     ///
     /// Health alert rules take it as a `page` filter instead.
     #[must_use]

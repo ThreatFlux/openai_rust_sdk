@@ -47,6 +47,11 @@ impl AudioApi {
             .http_client()
             .post_bytes_with_content_type("/v1/audio/speech", request)
             .await?;
+        if audio_data.is_empty() || content_type.starts_with("application/json") {
+            return Err(OpenAIError::ParseError(
+                "The reply has no audio".to_string(),
+            ));
+        }
 
         let content_type = if content_type == "application/octet-stream" {
             requested_type(request.response_format.as_ref()).to_string()

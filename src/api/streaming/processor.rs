@@ -4,7 +4,7 @@ use crate::api::legacy_responses::ensure_answered;
 use crate::api::responses_v2::ResponsesEventStream;
 use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
-    ResponseItem, ResponseObject, ResponseStreamEvent, function_call_of, to_legacy_response,
+    ResponseObject, ResponseStreamEvent, function_call_of, is_cut_off, to_legacy_response,
 };
 use futures::StreamExt;
 use std::collections::HashMap;
@@ -101,7 +101,7 @@ fn function_event(
         }
         ResponseStreamEvent::ResponseCompleted { response, .. }
         | ResponseStreamEvent::ResponseIncomplete { response, .. } => {
-            return Ok((Some(completed(&response)), true));
+            return Ok((Some(completed(&response)?), true));
         }
         other => {
             check_failure(other)?;
@@ -128,14 +128,10 @@ fn check_failure(event: ResponseStreamEvent) -> Result<()> {
     }
 }
 
-/// Whether the model was stopped while it wrote this item
-fn is_cut_off(item: &ResponseItem) -> bool {
-    item.status.as_deref() == Some("incomplete")
-}
-
 /// The event that ends the stream
-fn completed(response: &ResponseObject) -> FunctionStreamEvent {
-    FunctionStreamEvent::Completed {
+fn completed(response: &ResponseObject) -> Result<FunctionStreamEvent> {
+    ensure_answered(response)?;
+    Ok(FunctionStreamEvent::Completed {
         response: to_legacy_response(response),
-    }
+    })
 }

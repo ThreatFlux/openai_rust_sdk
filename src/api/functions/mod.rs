@@ -18,7 +18,7 @@ pub use client::{ConversationState, FunctionCallEvent, FunctionConfig, Functions
 pub use helpers::FunctionResponseResult;
 
 // Re-export extraction utilities that might be useful publicly
-pub(crate) use extraction::ToolCallExtractor;
+pub(crate) use extraction::{ToolCallExtractor, check_calls};
 
 #[cfg(test)]
 mod tests {
@@ -41,14 +41,9 @@ mod tests {
 
     #[test]
     fn test_conversation_state() {
-        let mut state = ConversationState::default();
-        assert!(state.pending_calls.is_empty());
+        let state = ConversationState::default();
         assert!(state.completed_calls.is_empty());
         assert!(state.call_history.is_empty());
-
-        let call = crate::models::functions::FunctionCall::new("call-1", "test_fn", "{}");
-        state.pending_calls.insert("call-1".to_string(), call);
-        assert_eq!(state.pending_calls.len(), 1);
     }
 
     #[test]
@@ -86,26 +81,26 @@ mod tests {
         use extraction::parse_tool_calls;
 
         // Test data simulating OpenAI API response
-        let tool_calls = vec![
-            json!({
+        let tool_calls = json!([
+            {
                 "id": "call_1",
                 "type": "function",
                 "function": {
                     "name": "get_weather",
                     "arguments": r#"{"location": "New York"}"#
                 }
-            }),
-            json!({
+            },
+            {
                 "id": "call_2",
                 "type": "function",
                 "function": {
                     "name": "get_time",
                     "arguments": r#"{"timezone": "UTC"}"#
                 }
-            }),
-        ];
+            },
+        ]);
 
-        let result = parse_tool_calls(&tool_calls).unwrap();
+        let result = parse_tool_calls(&json!({"message": {"tool_calls": tool_calls}})).unwrap();
 
         assert_eq!(result.len(), 2);
         assert_eq!(result[0].call_id, "call_1");

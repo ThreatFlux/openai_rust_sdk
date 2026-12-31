@@ -377,7 +377,8 @@ impl FineTuningApi {
     ///
     /// # Returns
     ///
-    /// The final fine-tuning job object
+    /// The final fine-tuning job object. Check its `status`, as the job can also have failed or
+    /// been cancelled.
     ///
     /// # Example
     ///
@@ -472,7 +473,8 @@ impl FineTuningApi {
     ///
     /// # Returns
     ///
-    /// The final fine-tuning job object
+    /// The final fine-tuning job object. Check its `status`, as the job can also have failed or
+    /// been cancelled.
     ///
     /// # Example
     ///
@@ -538,7 +540,8 @@ impl FineTuningApi {
     ///
     /// # Returns
     ///
-    /// The final fine-tuning job object
+    /// The final fine-tuning job object. Check its `status`, as the job can also have failed or
+    /// been cancelled.
     ///
     /// # Example
     ///

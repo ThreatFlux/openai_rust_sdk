@@ -170,23 +170,45 @@ fn collect_legacy_text(response: &ResponseObject) -> Option<String> {
     }
 }
 
-/// The call that an output item asks for, if it is one.
+/// The call that an output item asks for, if it is one and has an ID and a name.
 pub fn function_call_of(item: &ResponseItem) -> Option<FunctionCall> {
-    extract_call_from_item(item, 0)
-        .map(|call| FunctionCall::new(call.id, call.name, call.arguments_text))
+    let call = extract_call_from_item(item)?;
+    let arguments = call.arguments_text.unwrap_or_default();
+    Some(FunctionCall::new(call.id?, call.name, arguments))
+}
+
+/// Whether the model was stopped while it wrote this item. Not every item has a status.
+pub fn is_cut_off(item: &ResponseItem) -> bool {
+    item.status.as_deref().unwrap_or("completed") != "completed"
+}
+
+/// The calls of a complete response. The error says why one can't be answered.
+pub fn read_calls(response: &ResponseObject) -> Result<Vec<FunctionCall>, &'static str> {
+    let items = response.output.iter().filter(|item| is_call_item(item));
+    items
+        .map(|item| {
+            if is_cut_off(item) {
+                return Err("a tool call of the response isn't complete");
+            }
+            extract_call_from_item(item)
+                .filter(|call| call.arguments_text.is_some())
+                .and_then(|_| function_call_of(item))
+                .ok_or("a tool call of the response has no ID, name or arguments")
+        })
+        .collect()
 }
 
 /// Normalized representation of a tool or function call extracted from a response.
 #[derive(Debug)]
 struct ParsedCall {
-    /// Unique identifier inferred for the call.
-    id: String,
+    /// ID to answer the call with.
+    id: Option<String>,
     /// Name of the tool or function requested by the model.
     name: String,
     /// Parsed JSON arguments supplied with the call.
     arguments_value: Value,
     /// Raw textual arguments supplied with the call when available.
-    arguments_text: String,
+    arguments_text: Option<String>,
 }
 
 /// Item type of a custom tool call, whose `input` is plain text.
@@ -207,51 +229,31 @@ fn extract_tool_and_function_calls(
     Vec<crate::models::responses::ToolCall>,
     Vec<crate::models::functions::FunctionCall>,
 ) {
-    let mut calls: Vec<ParsedCall> = Vec::new();
-    let mut positions: BTreeMap<String, usize> = BTreeMap::new();
-
-    for (index, item) in response.output.iter().enumerate() {
-        let Some(parsed) = extract_call_from_item(item, index) else {
-            continue;
-        };
-        if let Some(&position) = positions.get(&parsed.id) {
-            let call = &mut calls[position];
-            call.name = parsed.name;
-            if call.arguments_text.is_empty() {
-                call.arguments_text = parsed.arguments_text;
-            }
-        } else {
-            positions.insert(parsed.id.clone(), calls.len());
-            calls.push(parsed);
-        }
-    }
-
-    calls
-        .into_iter()
-        .map(|call| {
+    let items = response.output.iter().enumerate();
+    items
+        .filter_map(|(index, item)| {
+            let call = extract_call_from_item(item)?;
+            let id = call.id.or_else(|| item.id.clone());
+            let id = id.unwrap_or_else(|| format!("call_{index}"));
+            let arguments = call.arguments_text.unwrap_or_else(|| "null".to_string());
             let tool_call = crate::models::responses::ToolCall {
-                id: call.id.clone(),
+                id: id.clone(),
                 name: call.name.clone(),
                 arguments: call.arguments_value,
             };
-            let function_call = crate::models::functions::FunctionCall {
-                call_id: call.id,
-                name: call.name,
-                arguments: call.arguments_text,
-            };
-            (tool_call, function_call)
+            Some((tool_call, FunctionCall::new(id, call.name, arguments)))
         })
         .unzip()
 }
 
 /// Extracts a parsed call from a single response item, normalizing identifiers and arguments.
-fn extract_call_from_item(item: &ResponseItem, index: usize) -> Option<ParsedCall> {
+fn extract_call_from_item(item: &ResponseItem) -> Option<ParsedCall> {
     if !is_call_item(item) {
         return None;
     }
 
     if item.item_type == CUSTOM_TOOL_CALL {
-        return custom_call(item, index);
+        return custom_call(item);
     }
 
     // Older and proxied replies nest the call under one of these keys.
@@ -275,51 +277,51 @@ fn extract_call_from_item(item: &ResponseItem, index: usize) -> Option<ParsedCal
     nested
         .chain(function)
         .chain(flat)
-        .find_map(|payload| parse_call_payload(item, &payload, index))
+        .find_map(|payload| parse_call_payload(item, &payload))
 }
 
 /// Reads a call of a custom tool. Its input is text, even where it happens to be valid JSON.
-fn custom_call(item: &ResponseItem, index: usize) -> Option<ParsedCall> {
+fn custom_call(item: &ResponseItem) -> Option<ParsedCall> {
     let input = item.extra.get("input")?.as_str()?.to_string();
     Some(ParsedCall {
-        id: select_identifier(item, &Map::new(), None, index),
-        name: item.extra.get("name")?.as_str()?.to_string(),
+        id: select_identifier(item, &Map::new(), None),
+        name: read_name(item.extra.get("name"))?,
         arguments_value: Value::String(input.clone()),
-        arguments_text: input,
+        arguments_text: Some(input),
     })
 }
 
+/// Reads the name of a function or tool, which can't be empty.
+fn read_name(value: Option<&Value>) -> Option<String> {
+    let name = value?.as_str().filter(|name| !name.is_empty())?;
+    Some(name.to_string())
+}
+
 /// Parses the payload map for a tool/function call, returning a structured representation.
-fn parse_call_payload(
-    item: &ResponseItem,
-    payload: &Value,
-    fallback_index: usize,
-) -> Option<ParsedCall> {
+fn parse_call_payload(item: &ResponseItem, payload: &Value) -> Option<ParsedCall> {
     let map = payload.as_object()?;
 
     if let Some(function_map) = map.get("function").and_then(|v| v.as_object())
-        && let Some(name) = function_map.get("name").and_then(|v| v.as_str())
+        && let Some(name) = read_name(function_map.get("name"))
     {
         let (arguments_value, arguments_text) = normalize_arguments(function_map.get("arguments"));
-        let identifier = select_identifier(item, map, Some(function_map), fallback_index);
         return Some(ParsedCall {
-            id: identifier,
-            name: name.to_string(),
+            id: select_identifier(item, map, Some(function_map)),
+            name,
             arguments_value,
             arguments_text,
         });
     }
 
-    if let Some(name) = map.get("name").and_then(|v| v.as_str()) {
+    if let Some(name) = read_name(map.get("name")) {
         let raw = ["arguments", "input", "payload"]
             .iter()
             .filter_map(|key| map.get(*key))
             .find(|value| !value.is_null());
         let (arguments_value, arguments_text) = normalize_arguments(raw);
-        let identifier = select_identifier(item, map, None, fallback_index);
         return Some(ParsedCall {
-            id: identifier,
-            name: name.to_string(),
+            id: select_identifier(item, map, None),
+            name,
             arguments_value,
             arguments_text,
         });
@@ -328,31 +330,30 @@ fn parse_call_payload(
     None
 }
 
-/// Normalizes raw argument data into a JSON value alongside its string representation.
-fn normalize_arguments(raw: Option<&Value>) -> (Value, String) {
+/// Normalizes raw argument data into a JSON value alongside its string representation, if any.
+fn normalize_arguments(raw: Option<&Value>) -> (Value, Option<String>) {
     match raw {
         Some(Value::String(s)) => {
             if let Ok(parsed) = serde_json::from_str::<Value>(s) {
-                (parsed, s.clone())
+                (parsed, Some(s.clone()))
             } else {
-                (Value::String(s.clone()), s.clone())
+                (Value::String(s.clone()), Some(s.clone()))
             }
         }
-        Some(Value::Null) | None => (Value::Null, "null".to_string()),
+        Some(Value::Null) | None => (Value::Null, None),
         Some(value) => {
             let text = serde_json::to_string(value).unwrap_or_else(|_| value.to_string());
-            (value.clone(), text)
+            (value.clone(), Some(text))
         }
     }
 }
 
-/// Determines the most appropriate identifier for a tool/function call, falling back to order.
+/// Determines the ID to answer a call with. The ID of the item isn't one.
 fn select_identifier(
     item: &ResponseItem,
     map: &Map<String, Value>,
     function_map: Option<&Map<String, Value>>,
-    fallback_index: usize,
-) -> String {
+) -> Option<String> {
     let mut candidates: Vec<Option<&str>> = Vec::new();
     candidates.extend(
         ["id", "call_id", "tool_call_id"]
@@ -370,15 +371,10 @@ fn select_identifier(
 
     candidates.push(item.extra.get("call_id").and_then(|v| v.as_str()));
     candidates.push(item.extra.get("tool_call_id").and_then(|v| v.as_str()));
-    candidates.push(item.id.as_deref());
 
-    for candidate in candidates.into_iter().flatten() {
-        if !candidate.is_empty() {
-            return candidate.to_string();
-        }
-    }
-
-    format!("call_{}", fallback_index)
+    let mut candidates = candidates.into_iter().flatten();
+    let id = candidates.find(|candidate| !candidate.is_empty())?;
+    Some(id.to_string())
 }
 
 #[cfg(test)]
@@ -401,7 +397,7 @@ mod tests {
             content: Vec::new(),
             extra,
         };
-        let call = extract_call_from_item(&item, 0).expect("should parse");
+        let call = extract_call_from_item(&item).expect("should parse");
         assert_eq!(call.name, "greet");
     }
 
@@ -420,7 +416,7 @@ mod tests {
             content: Vec::new(),
             extra,
         };
-        let call = extract_call_from_item(&item, 1).expect("should parse");
+        let call = extract_call_from_item(&item).expect("should parse");
         assert_eq!(call.name, "search");
     }
 
@@ -436,7 +432,7 @@ mod tests {
             content: Vec::new(),
             extra,
         };
-        let call = extract_call_from_item(&item, 0).expect("should parse");
-        assert_eq!(call.arguments_text, "{\"a\":1}");
+        let call = extract_call_from_item(&item).expect("should parse");
+        assert_eq!(call.arguments_text.as_deref(), Some("{\"a\":1}"));
     }
 }

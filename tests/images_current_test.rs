@@ -402,6 +402,7 @@ async fn images_that_are_not_inline_are_not_reported_as_saved() {
     for second in [
         json!({"url": "https://x.test/y.png"}),
         json!({"b64_json": "?"}),
+        json!({"b64_json": ""}),
     ] {
         let server = MockServer::start().await;
         let reply = json!({"created": 1, "data": [{"b64_json": "aGk="}, second]});
@@ -420,4 +421,18 @@ async fn images_that_are_not_inline_are_not_reported_as_saved() {
         );
         assert!(!output.exists());
     }
+
+    let server = MockServer::start().await;
+    Mock::given(path("/image.png"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let file = tempfile::tempdir().unwrap().path().join("image.png");
+    let url = format!("{}/image.png", server.uri());
+    let saved = api(&server).download_image(&url, &file).await;
+    assert!(
+        matches!(saved, Err(OpenAIError::ParseError(_))),
+        "{saved:?}"
+    );
+    assert!(!file.exists());
 }

@@ -28,6 +28,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   have, such as `previous_response_id` and `enhanced_tools`, instead of ignoring them.
 - `ResponseOutput` and `StreamDelta` have a new field, `refusal`, and `ToolCallDelta`
   has `custom`.
+- `FunctionsApi::get_pending_calls` returns the calls themselves instead of references,
+  because clones of a client share them.
 - `AdminApiKey.value` is a `Secret`, and `BatchApi::wait_for_completion` returns
   `Timeout` at its deadline.
 
@@ -148,6 +150,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   `FunctionsApi` doesn't count them as pending.
   `is_incomplete` of `FunctionResponseResult` and `ResponseResult` tells whether one
   was, also at the end of a function stream.
+- Clones of `FunctionsApi` agree on the calls that wait for results: once one of them has sent
+  the results, the others no longer list the calls. `clear_state` clears them for all.
 - `WebhookVerifier::unwrap` accepts deliveries without `object`.
 - Partial and failed results no longer pass for good ones:
   - A response that isn't finished has the finish reason `length` at the token limit, the
@@ -179,7 +183,25 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
     complete, so its calls aren't run.
   - `size_human_readable` of a file says `unknown` when the API doesn't tell the size.
   - `monitor_fine_tuning_job` reports every event once, oldest first, also the last ones.
-  - `YaraValidator` doesn't accept a source without rules.
+  - `YaraValidator` doesn't accept a source without rules. The name and the number of patterns
+    come from the compiled rules. The command line tool exits with an error for an invalid rule
+    or a failed test.
+  - Tool calls that can't be answered are errors: without an ID, a name or arguments, with the ID
+    of another call, or cut off in a response that is complete otherwise. So is an answer that
+    ends with tool calls but has none.
+  - `ResponsesApi` and `FunctionsApi` return an error for a reply that holds one but has the
+    status 200, and for one without choices. Chat streams do so for a chunk with an error.
+  - Chat streams with several answers give the first one instead of a mix.
+  - The methods that return only text give an error for a response that isn't finished, or has
+    neither text nor a refusal.
+  - Two rules with the same custom ID are an error in `process_yara_results`, which overwrote the
+    first. Batch reports count the second line with an ID as `duplicate`, and a reply without an
+    ID as `unreadable`.
+  - `get_batch_errors` returns an error for a batch that failed without saying why.
+  - `find_most_similar` and `embed_with_dimensions` return an error for embeddings that can't be
+    compared or have another length.
+  - `is_safe_with_threshold` is false without any score, and `is_safe` when a category is violated.
+  - Empty images and speech are errors and aren't saved.
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
 

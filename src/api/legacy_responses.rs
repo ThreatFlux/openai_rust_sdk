@@ -1,13 +1,15 @@
 //! Checks shared by the clients that take a Chat Completions shaped request and send it to
 //! `POST /v1/responses`
 
+use crate::api::functions::check_calls;
 use crate::error::{OpenAIError, Result, redact};
 use crate::models::gpt5::{ReasoningEffort, gpt5_minor_version, is_gpt6_model};
 use crate::models::responses::{
     ResponseFormat, ResponseRequest, ResponseResult, SchemaValidationResult,
 };
 use crate::models::responses_v2::{
-    CreateResponseRequest, ResponseObject, ResponseStatus, from_legacy_request, to_legacy_response,
+    CreateResponseRequest, ResponseObject, ResponseStatus, from_legacy_request, read_calls,
+    to_legacy_response,
 };
 
 /// Refuse a request with `stream: true`, whose reply a method that reads JSON can't parse.
@@ -46,11 +48,43 @@ pub fn to_modern_request(request: &ResponseRequest) -> CreateResponseRequest {
     modern
 }
 
+/// Turn a reply that only holds an error into one. Some gateways send it with the status 200.
+pub fn reject_error_reply(reply: &serde_json::Value) -> Result<()> {
+    match error_text(reply) {
+        Some(text) => Err(OpenAIError::ApiError {
+            status: 200,
+            message: redact(text),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The message of a reply or stream chunk that holds an error
+pub fn error_text(reply: &serde_json::Value) -> Option<String> {
+    let error = &reply["error"];
+    let text = error["message"].as_str().or_else(|| error.as_str());
+    (!error.is_null()).then(|| text.map_or_else(|| error.to_string(), ToString::to_string))
+}
+
+/// The text of an answer. It is empty for a refusal, and an error if there is neither.
+pub fn text_or_refusal(text: Option<String>, is_refusal: bool) -> Result<String> {
+    text.filter(|text| !text.is_empty())
+        .or_else(|| is_refusal.then(String::new))
+        .ok_or_else(|| OpenAIError::parsing("the answer has no text"))
+}
+
 /// Turn a reply that reports a failure into an error, as legacy results have no field for it.
+///
+/// A complete reply with a call that can't be answered is an error too.
 pub fn ensure_answered(response: &ResponseObject) -> Result<()> {
     let outcome = match response.status {
         ResponseStatus::Failed => "failed",
         ResponseStatus::Cancelled => "was cancelled",
+        ResponseStatus::Completed => {
+            let calls = read_calls(response).map_err(OpenAIError::parsing)?;
+            return check_calls(&calls, None);
+        }
+        // The last call of an answer that was stopped may be partial.
         _ => return Ok(()),
     };
     let mut message = format!("response {} {outcome}", response.id);

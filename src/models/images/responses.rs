@@ -111,12 +111,19 @@ pub struct SvgUsage {
     pub extra: Map<String, Value>,
 }
 
-/// Decode base64 image data
+/// Decode base64 image data. Empty data is an error.
 pub(super) fn decode_base64(data: &str) -> Result<Vec<u8>, String> {
     use base64::{Engine as _, engine::general_purpose};
     general_purpose::STANDARD
         .decode(data)
         .map_err(|e| format!("Failed to decode base64: {e}"))
+        .and_then(|bytes| {
+            if bytes.is_empty() {
+                Err("The image is empty".to_string())
+            } else {
+                Ok(bytes)
+            }
+        })
 }
 
 /// Individual image data in the response

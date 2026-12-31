@@ -7,10 +7,9 @@ use crate::api::base::response_handlers::described_body_error;
 use crate::api::multipart::FilePart;
 use crate::error::{OpenAIError, Result};
 use crate::models::images::{
-    ImageEditRequest, ImageGenerationRequest, ImageModels, ImageQuality, ImageResponse,
+    ImageData, ImageEditRequest, ImageGenerationRequest, ImageModels, ImageQuality, ImageResponse,
     ImageResponseFormat, ImageSize, ImageVariationRequest,
 };
-use base64::{Engine as _, engine::general_purpose};
 use std::path::Path;
 use tokio::fs;
 
@@ -165,19 +164,12 @@ impl ImagesApi {
         }
 
         let response = self.create_image(&request).await?;
-        let inline: Option<Vec<_>> = response
+        let images = response
             .data
             .iter()
-            .map(|image| image.b64_json.as_deref())
-            .collect();
-        let inline = inline.ok_or_else(|| {
-            OpenAIError::ParseError("The reply has an image without base64 data".to_string())
-        })?;
-        let images = inline
-            .into_iter()
-            .map(|image| general_purpose::STANDARD.decode(image))
+            .map(ImageData::decode_b64_json)
             .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| OpenAIError::ParseError(format!("Failed to decode base64: {e}")))?;
+            .map_err(OpenAIError::ParseError)?;
         if images.is_empty() {
             return Err(OpenAIError::ParseError(
                 "The reply has no images".to_string(),
@@ -219,6 +211,9 @@ impl ImagesApi {
             .bytes()
             .await
             .map_err(|error| described_body_error("Failed to read image data", error))?;
+        if bytes.is_empty() {
+            return Err(OpenAIError::ParseError("The image is empty".to_string()));
+        }
 
         crate::helpers::write_bytes(output_path, &bytes).await?;
 

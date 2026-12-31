@@ -66,6 +66,7 @@ fn handle_validate_rule(file: &PathBuf, verbose: bool) -> Result<()> {
             if !result.errors.is_empty() {
                 println!("Errors: {:?}", result.errors);
             }
+            anyhow::ensure!(result.is_valid, "The rule isn't valid");
         }
         Err(e) => {
             eprintln!("Failed to validate: {e}");
@@ -85,6 +86,7 @@ fn handle_run_tests() -> Result<()> {
     println!("Passed: {}", results.passed_tests);
     println!("Failed: {}", results.failed_tests);
     println!("Success Rate: {:.1}%", results.success_rate);
+    anyhow::ensure!(results.failed_tests == 0, "Some tests failed");
     Ok(())
 }
 

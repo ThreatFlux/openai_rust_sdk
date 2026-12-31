@@ -382,7 +382,8 @@ impl FilesApi {
     ///
     /// # Returns
     ///
-    /// Returns a map of file purposes to their counts and total sizes
+    /// Returns a map of file purposes to their counts and total sizes. A file without a size in the
+    /// reply counts as empty.
     ///
     /// # Example
     ///

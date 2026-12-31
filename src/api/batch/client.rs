@@ -70,7 +70,9 @@ impl BatchApi {
         ops.list_batches(limit, after).await
     }
 
-    /// Waits for a batch to complete, polling the status at regular intervals
+    /// Waits until a batch is over, polling the status at regular intervals.
+    ///
+    /// Check `status` on the result, as the batch can also have failed, expired or been cancelled.
     pub async fn wait_for_completion(
         &self,
         batch_id: &str,

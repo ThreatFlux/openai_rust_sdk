@@ -8,13 +8,16 @@ use std::collections::HashMap;
 use super::turns::TurnMemory;
 
 /// Core function calling API for `OpenAI`
+///
+/// A clone shares the calls that wait for results, so either can answer them. The call history is
+/// each client's own.
 #[derive(Debug, Clone)]
 pub struct FunctionsApi {
     /// HTTP client for API requests
     pub(crate) http_client: HttpClient,
     /// Custom tools registry
     pub(crate) custom_tools: CustomToolsApi,
-    /// Active conversation state
+    /// What this client did
     pub(crate) conversation_state: ConversationState,
     /// Replies whose calls wait for results
     pub(crate) turns: TurnMemory,
@@ -23,8 +26,6 @@ pub struct FunctionsApi {
 /// State management for function calling conversations
 #[derive(Debug, Clone, Default)]
 pub struct ConversationState {
-    /// Pending function calls awaiting results
-    pub(crate) pending_calls: HashMap<String, crate::models::functions::FunctionCall>,
     /// Completed function calls with results
     pub(crate) completed_calls: HashMap<String, crate::models::functions::FunctionCallOutput>,
     /// Function call history for context

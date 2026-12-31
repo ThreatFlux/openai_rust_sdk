@@ -1,5 +1,6 @@
 //! Turns the chunks of a streamed chat completion into function events
 
+use crate::api::functions::check_calls;
 use crate::error::{OpenAIError, Result};
 use crate::models::functions::FunctionCall;
 use crate::models::responses::response_types::ended_early;
@@ -32,8 +33,9 @@ impl FunctionStreamState {
     /// Read a chunk, which gives any number of events
     pub fn process_chunk(&mut self, chunk: &StreamChunk) -> Result<Vec<FunctionStreamEvent>> {
         let mut events = Vec::new();
-        for choice in &chunk.choices {
-            self.read_delta(choice, &mut events);
+        // The pieces of other answers don't belong to this one.
+        for choice in chunk.choices.iter().filter(|choice| choice.index == 0) {
+            self.read_delta(choice, &mut events)?;
             if let Some(reason) = &choice.finish_reason {
                 self.finished = true;
                 self.finish(chunk, choice.index, reason, &mut events)?;
@@ -44,7 +46,11 @@ impl FunctionStreamState {
     }
 
     /// Add what a chunk brings
-    fn read_delta(&mut self, choice: &StreamChoice, events: &mut Vec<FunctionStreamEvent>) {
+    fn read_delta(
+        &mut self,
+        choice: &StreamChoice,
+        events: &mut Vec<FunctionStreamEvent>,
+    ) -> Result<()> {
         if let Some(content) = &choice.delta.content {
             self.content.push_str(content);
             events.push(FunctionStreamEvent::ContentDelta {
@@ -58,6 +64,11 @@ impl FunctionStreamState {
             let builder = self.calls.entry(delta.index).or_default();
             // Some servers repeat the fields of the first piece, but empty.
             if let Some(id) = delta.id.as_ref().filter(|id| !id.is_empty()) {
+                if builder.call_id.as_ref().is_some_and(|known| known != id) {
+                    return Err(OpenAIError::streaming(
+                        "two streamed tool calls have the same index",
+                    ));
+                }
                 builder.call_id = Some(id.clone());
             }
             if let Some(function) = &delta.function {
@@ -70,6 +81,7 @@ impl FunctionStreamState {
             }
             start_call(builder, events);
         }
+        Ok(())
     }
 
     /// End the answer
@@ -85,6 +97,7 @@ impl FunctionStreamState {
             .map(FunctionCallBuilder::build)
             .collect::<Option<Vec<FunctionCall>>>()
             .ok_or_else(|| OpenAIError::streaming("a streamed tool call has no ID or name"))?;
+        check_calls(&calls, Some(reason))?;
         // The last call of an answer that was stopped may be cut off. The response holds it.
         if !ended_early(Some(reason)) {
             events.extend(

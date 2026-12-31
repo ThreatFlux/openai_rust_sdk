@@ -1,6 +1,7 @@
 use crate::error::{OpenAIError, Result};
 use crate::models::functions::FunctionCall;
 use serde_json::Value;
+use std::collections::HashSet;
 
 /// Helper struct for extracting tool call data with reduced complexity
 #[derive(Debug)]
@@ -28,7 +29,8 @@ impl<'a> ToolCallExtractor<'a> {
     fn extract_id(&self) -> Result<&'a str> {
         self.call
             .get("id")
-            .and_then(|v| v.as_str())
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
             .ok_or_else(|| OpenAIError::parsing("Tool call missing id"))
     }
 
@@ -43,7 +45,8 @@ impl<'a> ToolCallExtractor<'a> {
     fn extract_name(&self, function: &'a Value) -> Result<&'a str> {
         function
             .get("name")
-            .and_then(|v| v.as_str())
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
             .ok_or_else(|| OpenAIError::parsing("Function missing name"))
     }
 
@@ -73,9 +76,34 @@ pub(crate) fn parse_single_tool_call(call: &Value) -> Result<FunctionCall> {
     Ok(FunctionCall::new(id, name, arguments))
 }
 
-/// Parse tool calls from the API response using functional approach
-pub(crate) fn parse_tool_calls(tool_calls: &[Value]) -> Result<Vec<FunctionCall>> {
-    tool_calls.iter().map(parse_single_tool_call).collect()
+/// Read the calls in the message of a chat completion's choice.
+///
+/// Two calls with one ID are an error, since a result couldn't tell which it answers. So is a
+/// choice that ends with calls but has none.
+pub(crate) fn parse_tool_calls(choice: &Value) -> Result<Vec<FunctionCall>> {
+    let calls = choice["message"]["tool_calls"].as_array();
+    let calls = calls
+        .into_iter()
+        .flatten()
+        .map(parse_single_tool_call)
+        .collect::<Result<Vec<_>>>()?;
+    check_calls(&calls, choice["finish_reason"].as_str())?;
+    Ok(calls)
+}
+
+/// Check that the calls of an answer have different IDs, and aren't missing
+pub(crate) fn check_calls(calls: &[FunctionCall], finish_reason: Option<&str>) -> Result<()> {
+    if calls.is_empty() && matches!(finish_reason, Some("tool_calls" | "function_call")) {
+        return Err(OpenAIError::parsing(
+            "the answer ends with tool calls but has none",
+        ));
+    }
+    let mut ids = HashSet::new();
+    if calls.iter().all(|call| ids.insert(&call.call_id)) {
+        Ok(())
+    } else {
+        Err(OpenAIError::parsing("two tool calls have the same ID"))
+    }
 }
 
 #[cfg(test)]

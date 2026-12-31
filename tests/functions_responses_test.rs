@@ -784,6 +784,193 @@ async fn a_function_conversation_does_not_run_the_calls_of_a_cut_off_answer() {
 }
 
 #[tokio::test]
+async fn clones_agree_on_the_calls_that_wait() {
+    for (model, path, calls, last) in [
+        (
+            "gpt-6-luna",
+            RESPONSES,
+            response(
+                "resp_1",
+                "completed",
+                json!([function_item("call_1", "Oslo")]),
+            ),
+            response("resp_2", "completed", json!([text_item("Warm")])),
+        ),
+        (
+            "gpt-4.1",
+            CHAT,
+            completion(json!({"role": "assistant", "content": null,
+                "tool_calls": [chat_call("call_1", "Oslo")]})),
+            completion(json!({"role": "assistant", "content": "Warm"})),
+        ),
+    ] {
+        let server = MockServer::start_async().await;
+        let request = ResponseRequest::new_text(model, "Weather?");
+        let config = FunctionConfig::new().with_tools(vec![weather()]);
+        let mut original = functions(&server);
+        let results = || vec![FunctionCallOutput::new("call_1", "20")];
+        let asked = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path);
+                then.status(200).json_body(calls);
+            })
+            .await;
+        original
+            .create_function_response(&request, &config)
+            .await
+            .unwrap();
+        let mut clone = original.clone();
+        for api in [&original, &clone] {
+            assert!(api.has_pending_calls());
+            assert_eq!(api.get_pending_calls()[0].call_id, "call_1");
+        }
+        asked.delete_async().await;
+
+        let answered = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path);
+                then.status(200).json_body(last);
+            })
+            .await;
+        clone
+            .submit_function_results(results(), &request, &config)
+            .await
+            .unwrap();
+        for api in [&mut original, &mut clone] {
+            assert!(!api.has_pending_calls());
+            assert!(api.get_pending_calls().is_empty());
+            let error = api
+                .submit_function_results(results(), &request, &config)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("no open reply"), "{error}");
+        }
+        answered.assert_async().await;
+        // Each client lists what it did itself.
+        assert_eq!(original.get_call_history().len(), 1);
+        assert_eq!(clone.get_call_history().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn clearing_a_client_leaves_no_call_for_its_clones() {
+    let server = MockServer::start_async().await;
+    let output = json!([function_item("call_1", "Oslo")]);
+    server
+        .mock_async(|when, then| {
+            when.method(POST).path(RESPONSES);
+            then.status(200)
+                .json_body(response("resp_1", "completed", output));
+        })
+        .await;
+    let request = ResponseRequest::new_text("gpt-6-luna", "Weather?");
+    let config = FunctionConfig::new().with_tools(vec![weather()]);
+    let mut original = functions(&server);
+    let mut clone = original.clone();
+    clone
+        .create_function_response(&request, &config)
+        .await
+        .unwrap();
+    assert!(original.has_pending_calls());
+    original.clear_state();
+    assert!(!clone.has_pending_calls());
+    // They still share what comes after.
+    clone
+        .create_function_response(&request, &config)
+        .await
+        .unwrap();
+    assert_eq!(original.get_pending_calls().len(), 1);
+}
+
+#[tokio::test]
+async fn calls_that_cannot_be_answered_are_errors() {
+    let call = |fields: Value| {
+        let mut call = function_item("call_1", "Oslo");
+        for (name, value) in fields.as_object().unwrap() {
+            call[name] = value.clone();
+        }
+        json!([call])
+    };
+    let mut custom = custom_item("x");
+    custom["input"] = Value::Null;
+    let twice = json!([
+        function_item("call_1", "Oslo"),
+        function_item("call_1", "Rome")
+    ]);
+    let mut cases: Vec<_> = [
+        twice,
+        call(json!({"status": "incomplete"})),
+        call(json!({"status": "in_progress"})),
+        call(json!({"name": ""})),
+        call(json!({"name": null})),
+        call(json!({"call_id": ""})),
+        // The ID of the item, `fc_call_1`, can't stand in for it.
+        call(json!({"call_id": null})),
+        call(json!({"arguments": null})),
+        json!([custom]),
+    ]
+    .into_iter()
+    .map(|output| {
+        (
+            "gpt-6-luna",
+            RESPONSES,
+            response("resp_1", "completed", output),
+        )
+    })
+    .collect();
+
+    let function = json!({"name": "get_weather", "arguments": "{}"});
+    let chat = |calls: Value, reason: &str| {
+        let mut reply = completion(json!({"content": null, "tool_calls": calls}));
+        reply["choices"][0]["finish_reason"] = json!(reason);
+        ("gpt-4.1", CHAT, reply)
+    };
+    let twice = json!([chat_call("call_1", "Oslo"), chat_call("call_1", "Rome")]);
+    cases.extend([
+        chat(twice, "tool_calls"),
+        chat(json!([{"id": "", "function": function}]), "tool_calls"),
+        chat(
+            json!([{"id": "call_1", "function": {"name": "", "arguments": "{}"}}]),
+            "tool_calls",
+        ),
+        chat(Value::Null, "tool_calls"),
+        chat(json!([]), "tool_calls"),
+        chat(Value::Null, "function_call"),
+        ("gpt-4.1", CHAT, json!({"error": {"message": "overloaded"}})),
+    ]);
+    for (model, path, reply) in cases {
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path);
+                then.status(200).json_body(reply.clone());
+            })
+            .await;
+        let config = FunctionConfig::new().with_tools(vec![weather()]);
+        let mut api = functions(&server);
+        let request = ResponseRequest::new_text(model, "Weather?");
+        let result = api.create_function_response(&request, &config).await;
+        assert!(result.is_err(), "{reply}");
+        assert!(!api.has_pending_calls(), "{reply}");
+        // Nothing is run, so no result is sent.
+        let results = OpenAIClient::with_base_url("test-key", server.base_url())
+            .unwrap()
+            .function_conversation(
+                model,
+                vec![Message::user("Weather?")],
+                vec![weather()],
+                None,
+            )
+            .await;
+        assert!(results.is_err(), "{reply}");
+        mock.assert_calls_async(2).await;
+        if path == RESPONSES {
+            assert!(gpt5_reply(reply.clone()).await.is_err(), "{reply}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn cut_off_calls_are_not_pending() {
     let whole_response = response(
         "resp_0",

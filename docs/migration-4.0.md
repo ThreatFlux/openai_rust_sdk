@@ -64,11 +64,15 @@ transcript of what was said.
 | `get_batch_errors` had nothing for a batch that failed as a whole, and `download_all_batch_files` was an error | `get_batch_errors` returns the errors in the batch as JSON lines. `download_all_batch_files` writes them to the errors file, next to an empty results file, and returns the two counts, such as `(0, 1)`. |
 | A response that isn't finished had no finish reason, or `tool_calls` | It has the reason: `length` at the token limit, others as the API names them, such as `content_filter`, and `incomplete` if there is none. Check `is_incomplete()`, which covers them all, instead of comparing the finish reason. |
 | `FunctionsApi` counted the calls of an answer that was cut off as pending | It doesn't, so `submit_function_results` refuses results for them. An answer without a known finish reason counts as cut off. |
+| `FunctionsApi::get_pending_calls` returned references to the calls of that client | It returns the calls, oldest first. Clones of a client share them, and so does `clear_state`. The call history stays each client's own. |
+| Tool calls without an ID, a name or arguments, with a repeated ID, or cut off in a complete response were dropped, merged or passed on | They are errors, also at the end of a function stream. So is an answer that ends with tool calls but has none. |
+| `ResponsesApi` returned an empty result for a reply that held only an error | The error is returned. A reply without choices is an error too. |
+| Methods that return only text returned `""` for a response without any | It is an error, unless the model refused |
 | `CustomToolsApi::parse_input` accepted any input and tool name | Input that doesn't match a regex grammar, and an unknown name, are errors |
 | `embed_texts` and `moderate_texts` returned what the reply had | A reply without a result for each text is an error, and so are embeddings that are empty or differ in length |
 | `delete_container` and `delete_file` of a container ignored `deleted: false` | It is an error |
 | `chunk_to_events` ended with an empty text in `Completed` | `content` is `None`. The text comes in the `Delta` events, and a refusal in the new `Refusal` events. |
-| `YaraValidator` accepted a source without rules | It isn't valid |
+| `YaraValidator` accepted a source without rules | It isn't valid. The command line tool exits with an error for an invalid rule or a failed test. |
 
 `api::streaming::process_stream_event` takes the crate's own `SseEvent` instead of a
 type of the `eventsource-stream` crate.
@@ -179,7 +183,10 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
   the category. `extra` holds categories that the crate doesn't know, also in
   `ModerationCategories`.
 - `is_safe_with_threshold` returns `false` when a violated category has no score, and also when
-  a result is flagged without naming a violated category, however low its scores are.
+  a result is flagged without naming a violated category, however low its scores are. Without
+  any score it is `false` too. `is_safe` returns `false` when a category is violated.
+- `find_most_similar` and `embed_with_dimensions` return an error for embeddings that can't be
+  compared or have another length than you asked for.
 - `cached_tokens` in `PromptTokenDetails` is an `Option`, and `None` if the reply leaves it out.
 - `BatchRequestCounts` holds zeros when the API leaves the counts out. A completed batch can
   hold failed requests then too, so look at the errors file or the batch report.
@@ -187,7 +194,11 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
   within a tier. The context window only breaks a tie, because it isn't known for
   every model.
 - `BatchApi::generate_batch_report` returns an error when it can't read one of its files,
-  instead of a report without them.
+  instead of a report without them. It counts the second line with a custom ID as `duplicate`, and
+  a reply without an ID as `unreadable`.
+- `BatchApi::process_yara_results` returns an error, and writes nothing, when two rules have the
+  same custom ID.
+- `get_batch_errors` returns an error for a batch that failed without saying why.
 - `is_available()` means that a model has not shut down. Use `!is_deprecated()`
   for the old meaning. Built-in prices are mostly `None`.
 

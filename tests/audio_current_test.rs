@@ -505,6 +505,16 @@ async fn untyped_speech_has_the_requested_type() {
         assert_eq!(speech.content_type(), expected);
     }
 
+    for reply in [
+        ResponseTemplate::new(200).set_body_raw(Vec::new(), "audio/mpeg"),
+        ResponseTemplate::new(200).set_body_json(json!({"error": "overloaded"})),
+    ] {
+        server.reset().await;
+        answer(&server, "POST", "/v1/audio/speech", reply).await;
+        let error = api(&server).create_speech(&request()).await.unwrap_err();
+        assert!(error.to_string().contains("no audio"), "{error}");
+    }
+
     let events = request().with_stream_format(SpeechStreamFormat::Sse);
     let error = api(&server).create_speech(&events).await.unwrap_err();
     assert!(error.to_string().contains("create_speech_events"));

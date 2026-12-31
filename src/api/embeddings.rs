@@ -60,7 +60,7 @@ impl EmbeddingsApi {
         }
     }
 
-    /// Create embeddings with custom dimensions
+    /// Create embeddings with custom dimensions. One of another length is an error.
     pub async fn embed_with_dimensions(
         &self,
         model: &str,
@@ -72,11 +72,14 @@ impl EmbeddingsApi {
 
         response
             .get_first_embedding()
-            .filter(|vector| !vector.is_empty())
-            .ok_or_else(|| OpenAIError::ParseError("No embedding returned".to_string()))
+            .filter(|vector| !vector.is_empty() && vector.len() == dimensions as usize)
+            .ok_or_else(|| {
+                OpenAIError::ParseError(format!("No embedding with {dimensions} dimensions"))
+            })
     }
 
-    /// Calculate cosine similarity between two vectors
+    /// Calculate cosine similarity between two vectors. It is 0.0 if they have different lengths or
+    /// one holds only zeros.
     #[must_use]
     pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
         if a.len() != b.len() {
@@ -94,7 +97,8 @@ impl EmbeddingsApi {
         dot_product / (norm_a * norm_b)
     }
 
-    /// Calculate euclidean distance between two vectors
+    /// Calculate euclidean distance between two vectors, or `f32::MAX` if they have different
+    /// lengths
     #[must_use]
     pub fn euclidean_distance(a: &[f32], b: &[f32]) -> f32 {
         if a.len() != b.len() {
@@ -111,6 +115,11 @@ impl EmbeddingsApi {
     /// Find the most similar text from a list based on cosine similarity.
     ///
     /// Returns its position in the list and the similarity.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, embeddings that can't be compared are an error, because they have
+    /// different lengths or hold only zeros.
     pub async fn find_most_similar(
         &self,
         model: &str,
@@ -128,6 +137,17 @@ impl EmbeddingsApi {
 
         // Get candidate embeddings
         let candidate_embeddings = self.embed_texts(model, candidates).await?;
+
+        let is_zero = |vector: &[f32]| vector.iter().all(|x| *x == 0.0);
+        if is_zero(&query_embedding)
+            || candidate_embeddings
+                .iter()
+                .any(|vector| vector.len() != query_embedding.len() || is_zero(vector))
+        {
+            return Err(OpenAIError::ParseError(
+                "The embeddings can't be compared".to_string(),
+            ));
+        }
 
         // Find most similar
         let mut best_index = 0;

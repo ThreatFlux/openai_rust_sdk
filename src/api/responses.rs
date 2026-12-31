@@ -2,7 +2,9 @@ use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::functions::extraction::parse_tool_calls;
 use crate::api::functions::tools::{chat_tool, chat_tool_choice};
-use crate::api::legacy_responses::{read_structured_output, reject_streaming, supported_effort};
+use crate::api::legacy_responses::{
+    read_structured_output, reject_error_reply, reject_streaming, supported_effort, text_or_refusal,
+};
 use crate::api::shared_utilities::EnumConverter;
 use crate::error::{OpenAIError, Result};
 use crate::models::gpt5::is_reasoning_model;
@@ -51,12 +53,14 @@ impl ResponsesApi {
             .http_client
             .post("/v1/chat/completions", &openai_request)
             .await?;
+        reject_error_reply(&reply)?;
         let mut result = ResponseResult::deserialize(&reply)?;
+        if result.choices.is_empty() {
+            return Err(OpenAIError::parsing("No choices in response"));
+        }
         for (index, choice) in result.choices.iter_mut().enumerate() {
-            let calls = reply["choices"][index]["message"]["tool_calls"].as_array();
-            if let Some(calls) = calls.filter(|calls| !calls.is_empty()) {
-                choice.message.function_calls = Some(parse_tool_calls(calls)?);
-            }
+            let calls = parse_tool_calls(&reply["choices"][index])?;
+            choice.message.function_calls = (!calls.is_empty()).then_some(calls);
         }
 
         read_structured_output(&mut result, request.response_format.as_ref());
@@ -288,25 +292,25 @@ impl ResponsesApi {
         }
     }
 
+    /// Send a request and return the text of the answer
+    async fn answer_text(&self, request: &ResponseRequest) -> Result<String> {
+        let mut result = self.create_response(request).await?;
+        let message = result.choices.remove(0).message;
+        text_or_refusal(message.content, message.refusal.is_some())
+    }
+
     /// Create a simple text response
     ///
     /// Like the other methods that return only text, it can't tell you that the answer was cut
-    /// off or refused. [`create_response`](Self::create_response) keeps both.
+    /// off or refused. [`create_response`](Self::create_response) keeps both. An answer with
+    /// neither text nor a refusal is an error.
     pub async fn create_text_response(
         &self,
         model: impl Into<String>,
         prompt: impl Into<String>,
     ) -> Result<String> {
         let request = ResponseRequest::new_text(model, prompt);
-        let response = self.create_response(&request).await?;
-
-        if let Some(choice) = response.choices.first() {
-            Ok(choice.message.content.clone().unwrap_or_default())
-        } else {
-            Err(OpenAIError::invalid_request(
-                "No choices returned in response",
-            ))
-        }
+        self.answer_text(&request).await
     }
 
     /// Create a response with instructions
@@ -317,15 +321,7 @@ impl ResponsesApi {
         instructions: impl Into<String>,
     ) -> Result<String> {
         let request = ResponseRequest::new_text(model, input).with_instructions(instructions);
-        let response = self.create_response(&request).await?;
-
-        if let Some(choice) = response.choices.first() {
-            Ok(choice.message.content.clone().unwrap_or_default())
-        } else {
-            Err(OpenAIError::invalid_request(
-                "No choices returned in response",
-            ))
-        }
+        self.answer_text(&request).await
     }
 
     /// Create a response from messages
@@ -335,15 +331,7 @@ impl ResponsesApi {
         messages: Vec<Message>,
     ) -> Result<String> {
         let request = ResponseRequest::new_messages(model, messages);
-        let response = self.create_response(&request).await?;
-
-        if let Some(choice) = response.choices.first() {
-            Ok(choice.message.content.clone().unwrap_or_default())
-        } else {
-            Err(OpenAIError::invalid_request(
-                "No choices returned in response",
-            ))
-        }
+        self.answer_text(&request).await
     }
 
     /// Create a response with custom parameters

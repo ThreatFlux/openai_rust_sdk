@@ -1,6 +1,6 @@
 use crate::api::functions::{FunctionConfig, FunctionResponseResult, FunctionsApi};
 use crate::api::legacy_responses::{
-    ensure_answered, reject_streaming, to_modern_request, to_result,
+    ensure_answered, reject_streaming, text_or_refusal, to_modern_request, to_result,
 };
 use crate::api::responses_v2::{
     DeleteResponseAck, ListResponsesParams as ResponsesListParams, ResponseInputItemList,
@@ -12,12 +12,14 @@ use crate::api::{
     ResponsesApi,
     common::{ApiClientConstructors, StandardListParams},
 };
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use crate::models::functions::{FunctionCall, FunctionCallOutput, Tool, ToolChoice};
 use crate::models::responses::{
     Message, MessageRole, ResponseInput, ResponseRequest, ResponseResult,
 };
-use crate::models::responses_v2::{CreateResponseRequest, Instructions, ResponseObject};
+use crate::models::responses_v2::{
+    CreateResponseRequest, Instructions, ResponseObject, ResponseStatus,
+};
 
 /// Main `OpenAI` client that provides access to all APIs
 #[derive(Clone)]
@@ -98,13 +100,20 @@ impl OpenAIClient {
     async fn answer_text(&self, request: &CreateResponseRequest) -> Result<String> {
         let response = self.create_response_v2(request).await?;
         ensure_answered(&response)?;
-        Ok(response.output_text())
+        if !matches!(
+            response.status,
+            ResponseStatus::Completed | ResponseStatus::Incomplete
+        ) {
+            return Err(OpenAIError::parsing("the response isn't finished"));
+        }
+        text_or_refusal(Some(response.output_text()), response.refusal().is_some())
     }
 
     /// Generate text from a simple prompt.
     ///
     /// Like the other methods that return only text, it can't tell you that the answer was cut
-    /// off or refused. [`create_response`](Self::create_response) keeps the finish reason.
+    /// off or refused. [`create_response`](Self::create_response) keeps the finish reason. A
+    /// response with neither text nor a refusal is an error.
     pub async fn generate_text(
         &self,
         model: impl Into<String>,
@@ -328,8 +337,8 @@ impl OpenAIClient {
     /// has no calls or `max_iterations` rounds (10 if absent) are over. If calls are left then,
     /// the last result holds them.
     ///
-    /// A reply that was cut off or isn't finished also ends the conversation, without running its
-    /// calls, because they may be partial. [`FunctionResponseResult::is_incomplete`] is true for the last result
+    /// A refusal also ends the conversation. So does a reply that was cut off or isn't finished,
+    /// without running its calls, because they may be partial. [`FunctionResponseResult::is_incomplete`] is true for the last result
     /// then.
     ///
     /// Only the built-in demo functions `get_weather` and `get_time` can be executed; a call of
@@ -352,7 +361,10 @@ impl OpenAIClient {
         let config = FunctionConfig::new().with_tools(tools);
         let mut result = self.create_function_response(&request, &config).await?;
         for _ in 0..max_iterations {
-            if result.function_calls.is_empty() || result.is_incomplete() {
+            if result.function_calls.is_empty()
+                || result.is_incomplete()
+                || result.refusal.is_some()
+            {
                 break;
             }
             let outputs = self.execute_function_calls(&result.function_calls).await?;

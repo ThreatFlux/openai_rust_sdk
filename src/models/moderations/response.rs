@@ -37,13 +37,13 @@ pub struct ModerationResult {
 }
 
 impl ModerationResponse {
-    /// Check if any of the results are flagged
+    /// Check if any of the results are flagged. A reply without results has none.
     #[must_use]
     pub fn has_violations(&self) -> bool {
         self.results.iter().any(|result| result.flagged)
     }
 
-    /// Get the highest confidence score across all categories and results
+    /// Get the highest confidence score across all categories and results, or 0.0 without any score
     pub fn max_confidence_score(&self) -> f64 {
         self.results
             .iter()
@@ -130,13 +130,13 @@ impl ModerationResult {
     }
 
     /// Whether the scores tell why this is flagged. They don't if a violated category has none, or
-    /// if the reply names no violated category.
+    /// if the reply names no violated category, or has no scores at all.
     pub(crate) fn scores_explain_the_flag(&self) -> bool {
         let scores = self.category_scores.get_category_scores();
         let mut violated = self.get_category_violations();
         violated.retain(|(_, is_violated)| *is_violated);
         if violated.is_empty() {
-            return !self.flagged;
+            return !self.flagged && !scores.is_empty();
         }
         let has_score = |name: &str| scores.iter().any(|(scored, _)| *scored == name);
         violated.iter().all(|(name, _)| has_score(name))
@@ -153,7 +153,7 @@ impl ModerationResult {
             .collect()
     }
 
-    /// Get the highest confidence score for this result
+    /// Get the highest confidence score for this result, or 0.0 without any score
     #[must_use]
     pub fn max_confidence_score(&self) -> f64 {
         self.category_scores.max_score()

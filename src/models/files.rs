@@ -191,7 +191,7 @@ pub struct File {
     pub filename: String,
     /// The intended purpose of the file
     pub purpose: String,
-    /// The current status of the file
+    /// The current status of the file: `uploaded` if the reply has none
     #[serde(default = "default_file_status")]
     pub status: String,
     /// Additional details about the file's status, if available

@@ -4,10 +4,11 @@
 //! and other helper operations used in batch processing workflows.
 
 use crate::api::base::HttpClient;
-use crate::api::functions::extraction::parse_single_tool_call;
+use crate::api::functions::extraction::parse_tool_calls;
 use crate::error::{OpenAIError, Result};
 use crate::models::responses::response_types::ended_early;
 use serde_json::Value;
+use std::collections::HashSet;
 use std::path::{Component, Path};
 use tokio::fs;
 
@@ -31,6 +32,11 @@ impl<'a> BatchHelpers<'a> {
     ///
     /// Replies that failed, were refused or were cut off give no rule. The report of
     /// [`generate_batch_report`](Self::generate_batch_report) counts them.
+    ///
+    /// # Errors
+    ///
+    /// Two rules with the same custom ID would share a file, so they are an error. So is a custom
+    /// ID that can't name a file. Nothing is written then.
     pub async fn process_yara_results(
         &self,
         results_file: &Path,
@@ -39,22 +45,34 @@ impl<'a> BatchHelpers<'a> {
         self.ensure_output_directory(output_dir).await?;
         let content = crate::helpers::read_string(results_file).await?;
 
-        let mut rule_count = 0;
+        let mut rules = Vec::new();
+        let mut ids = HashSet::new();
         for line in content.lines() {
             if let Some(rule_info) = self.parse_yara_response_line(line)? {
-                self.save_yara_rule(&rule_info, output_dir).await?;
-                rule_count += 1;
+                check_file_name(&rule_info.custom_id)?;
+                if !ids.insert(rule_info.custom_id.clone()) {
+                    return Err(OpenAIError::FileError(format!(
+                        "Two rules have the custom ID {:?}",
+                        rule_info.custom_id
+                    )));
+                }
+                rules.push(rule_info);
             }
         }
+        for rule_info in &rules {
+            let path = output_dir.join(format!("{}.yar", rule_info.custom_id));
+            crate::helpers::write_string(&path, &rule_info.rule_content).await?;
+        }
 
-        Ok(rule_count)
+        Ok(rules.len())
     }
 
     /// Generates a comprehensive report from batch results.
     ///
     /// A reply that was refused or cut off counts as an error, with `refusal` or its finish
-    /// reason as the type. One without any answer counts as `empty`, and a line that can't be read
-    /// as `unreadable`.
+    /// reason as the type. One without any answer counts as `empty`. A line that can't be read, or
+    /// a reply without a custom ID, counts as `unreadable`, and a second line with the same custom
+    /// ID as `duplicate`.
     ///
     /// # Errors
     ///
@@ -67,8 +85,12 @@ impl<'a> BatchHelpers<'a> {
     ) -> Result<BatchReport> {
         let mut report = BatchReport::new();
 
-        self.analyze_results_file(&mut report, results_file).await?;
-        self.analyze_errors_file(&mut report, errors_file).await?;
+        let mut ids = HashSet::new();
+
+        self.analyze_results_file(&mut report, &mut ids, results_file)
+            .await?;
+        self.analyze_errors_file(&mut report, &mut ids, errors_file)
+            .await?;
 
         let report_text = report.generate_report_text();
         crate::helpers::write_string(report_path, &report_text).await?;
@@ -114,44 +136,32 @@ impl<'a> BatchHelpers<'a> {
         Ok(None)
     }
 
-    /// Saves a YARA rule to the output directory
-    async fn save_yara_rule(&self, rule_info: &YaraRuleInfo, output_dir: &Path) -> Result<()> {
-        // The ID comes from the results file and must not lead out of the directory
-        let mut parts = Path::new(&rule_info.custom_id).components();
-        if !matches!(
-            (parts.next(), parts.next()),
-            (Some(Component::Normal(name)), None) if name == rule_info.custom_id.as_str()
-        ) {
-            return Err(OpenAIError::FileError(format!(
-                "Custom ID {:?} can't be used as a file name",
-                rule_info.custom_id
-            )));
-        }
-        let rule_filename = format!("{}.yar", rule_info.custom_id);
-        let rule_path = output_dir.join(rule_filename);
-        crate::helpers::write_string(&rule_path, &rule_info.rule_content).await
-    }
-
     /// Analyzes the results file and updates the report
     async fn analyze_results_file(
         &self,
         report: &mut BatchReport,
+        ids: &mut HashSet<String>,
         results_file: &Path,
     ) -> Result<()> {
         let content = crate::helpers::read_string(results_file).await?;
 
         for line in content.lines() {
-            self.process_result_line(report, line);
+            self.process_result_line(report, ids, line);
         }
 
         Ok(())
     }
 
     /// Processes a single result line and updates the report
-    fn process_result_line(&self, report: &mut BatchReport, line: &str) {
-        let Some(parsed) = parse_line(report, line) else {
+    fn process_result_line(&self, report: &mut BatchReport, ids: &mut HashSet<String>, line: &str) {
+        let Some(parsed) = parse_line(report, ids, line) else {
             return;
         };
+        if !is_filled(&parsed["custom_id"]) {
+            // Nobody can tell which request it answers.
+            report.add_error_response(Some("unreadable".to_string()));
+            return;
+        }
 
         if request_failed(&parsed) {
             report.add_error_response(error_code(&parsed));
@@ -169,6 +179,7 @@ impl<'a> BatchHelpers<'a> {
     async fn analyze_errors_file(
         &self,
         report: &mut BatchReport,
+        ids: &mut HashSet<String>,
         errors_file: Option<&Path>,
     ) -> Result<()> {
         let Some(errors_path) = errors_file else {
@@ -178,15 +189,15 @@ impl<'a> BatchHelpers<'a> {
         let error_content = crate::helpers::read_string(errors_path).await?;
 
         for line in error_content.lines() {
-            self.process_error_line(report, line);
+            self.process_error_line(report, ids, line);
         }
 
         Ok(())
     }
 
     /// Processes a single error line and updates the report
-    fn process_error_line(&self, report: &mut BatchReport, line: &str) {
-        let Some(parsed) = parse_line(report, line) else {
+    fn process_error_line(&self, report: &mut BatchReport, ids: &mut HashSet<String>, line: &str) {
+        let Some(parsed) = parse_line(report, ids, line) else {
             return;
         };
 
@@ -194,16 +205,39 @@ impl<'a> BatchHelpers<'a> {
     }
 }
 
-/// Read a line of a batch file. The report counts one that can't be read as an error.
-fn parse_line(report: &mut BatchReport, line: &str) -> Option<Value> {
+/// Check a custom ID, which comes from the results file and must not lead out of the directory
+fn check_file_name(custom_id: &str) -> Result<()> {
+    let mut parts = Path::new(custom_id).components();
+    if matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(name)), None) if name == custom_id
+    ) {
+        return Ok(());
+    }
+    Err(OpenAIError::FileError(format!(
+        "Custom ID {custom_id:?} can't be used as a file name"
+    )))
+}
+
+/// Read a line of a batch file. The report counts one that can't be read, or that has the custom
+/// ID of an earlier line, as an error.
+fn parse_line(report: &mut BatchReport, ids: &mut HashSet<String>, line: &str) -> Option<Value> {
     if line.trim().is_empty() {
         return None;
     }
     let parsed = serde_json::from_str(line).ok().filter(Value::is_object);
-    if parsed.is_none() {
+    let Some(parsed) = parsed else {
         report.add_error_response(Some("unreadable".to_string()));
+        return None;
+    };
+    // Errors of a batch as a whole have no ID.
+    if let Some(id) = parsed["custom_id"].as_str().filter(|id| !id.is_empty())
+        && !ids.insert(id.to_string())
+    {
+        report.add_error_response(Some("duplicate".to_string()));
+        return None;
     }
-    parsed
+    Some(parsed)
 }
 
 /// Why the answer in a batch output line can't be used, although the request ran: `refusal`, the
@@ -245,8 +279,7 @@ fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
     let message = &choice["message"];
     let reason = choice["finish_reason"].as_str();
     let reason = ended_early(reason).then(|| reason.unwrap_or("incomplete").to_string());
-    let calls = message["tool_calls"].as_array();
-    let has_other = calls.is_some_and(|calls| calls.iter().any(is_tool_call))
+    let has_other = parse_tool_calls(choice).is_ok_and(|calls| !calls.is_empty())
         || is_filled(&message["function_call"]["name"])
         || is_filled(&message["audio"]["data"]);
     (message["refusal"].is_string(), reason, has_other)
@@ -257,11 +290,6 @@ fn is_filled(value: &Value) -> bool {
     value.as_str().is_some_and(|text| !text.is_empty())
 }
 
-/// Whether an item of `tool_calls` is a call that a client can answer
-fn is_tool_call(call: &Value) -> bool {
-    parse_single_tool_call(call).is_ok_and(|call| !call.call_id.is_empty() && !call.name.is_empty())
-}
-
 /// The same as [`read_choice`] for a reply of the Responses API. Its output can be missing.
 fn read_output(body: &Value) -> (bool, Option<String>, bool) {
     let output = body["output"].as_array().map_or(&[][..], Vec::as_slice);
@@ -270,7 +298,9 @@ fn read_output(body: &Value) -> (bool, Option<String>, bool) {
         .filter_map(|item| item["content"].as_array())
         .flatten();
     let refused = parts.any(|part| part["type"] == "refusal");
-    let has_other = output.iter().any(|item| is_answer(item, output));
+    // The client can't answer calls if one of them is cut off or lacks a part.
+    let has_other =
+        !output.iter().any(is_broken_call) && output.iter().any(|item| is_answer(item, output));
     // Every response has a status.
     let status = body["status"].as_str().map(|_| unfinished(body));
     let reason = status.unwrap_or_else(|| Some("incomplete".to_string()));
@@ -311,7 +341,6 @@ fn is_result(item: &Value) -> bool {
 /// client has to do. Hosted tools only prepare an answer.
 fn is_answer(item: &Value, output: &[Value]) -> bool {
     match item["type"].as_str() {
-        Some("function_call" | "custom_tool_call") if !is_filled(&item["name"]) => false,
         Some("image_generation_call") => is_filled(&item["result"]),
         Some("mcp_approval_request") => is_filled(&item["id"]),
         // A call that the API ran itself comes with its output.
@@ -322,6 +351,20 @@ fn is_answer(item: &Value, output: &[Value]) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether an item is the call of a function or custom tool, but cut off or without a part
+fn is_broken_call(item: &Value) -> bool {
+    let input = match item["type"].as_str() {
+        Some("function_call") => &item["arguments"],
+        Some("custom_tool_call") => &item["input"],
+        _ => return false,
+    };
+    let status = &item["status"];
+    !(status.is_null() || status == "completed")
+        || !is_filled(&item["call_id"])
+        || !is_filled(&item["name"])
+        || !input.is_string()
 }
 
 /// Whether an item of this type is the output of a call

@@ -1,5 +1,7 @@
 use crate::api::common::ApiClientConstructors;
-use crate::api::legacy_responses::{ensure_answered, reject_streaming, to_modern_request};
+use crate::api::legacy_responses::{
+    ensure_answered, reject_error_reply, reject_streaming, to_modern_request,
+};
 use crate::api::responses::ResponsesApi;
 use crate::constants::endpoints;
 use crate::error::{OpenAIError, Result};
@@ -143,6 +145,7 @@ impl FunctionsApi {
         &self,
         response: Value,
     ) -> Result<FunctionResponseResult> {
+        reject_error_reply(&response)?;
         let choices = response
             .get("choices")
             .and_then(|v| v.as_array())
@@ -163,17 +166,12 @@ impl FunctionsApi {
                 .map(ToString::to_string)
         };
 
-        let tool_calls = message
-            .get("tool_calls")
-            .and_then(|v| v.as_array())
-            .map(|calls| parse_tool_calls(calls))
-            .transpose()?
-            .unwrap_or_default();
+        let function_calls = parse_tool_calls(first_choice)?;
 
         Ok(FunctionResponseResult {
             content: text("content"),
             refusal: text("refusal"),
-            function_calls: tool_calls,
+            function_calls,
             response,
         })
     }

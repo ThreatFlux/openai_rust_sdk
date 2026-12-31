@@ -139,6 +139,63 @@ async fn text_methods_report_failed_responses() {
 }
 
 #[tokio::test]
+async fn text_methods_need_a_text_or_a_refusal() {
+    let refusal = message(json!({"type": "refusal", "refusal": "No"}));
+    let mut without_status = response("completed", json!([text("Hi")]));
+    without_status.as_object_mut().unwrap().remove("status");
+    for (reply, expected) in [
+        (response("completed", json!([text("Hi")])), Some("Hi")),
+        (response("completed", json!([refusal])), Some("")),
+        (response("completed", json!([])), None),
+        (response("queued", json!([])), None),
+        (response("something_new", json!([text("Hi")])), None),
+        (without_status, None),
+    ] {
+        let server = MockServer::start_async().await;
+        let _mock = answer(&server, RESPONSES, reply.clone()).await;
+        let result = client(&server).generate_text("gpt-6-luna", "Hi").await;
+        assert_eq!(result.ok().as_deref(), expected, "{reply}");
+    }
+    let chat = |message: Value| completion(message, "stop");
+    for (reply, expected) in [
+        (chat(json!({"content": "Hi"})), Some("Hi")),
+        (chat(json!({"content": null, "refusal": "No"})), Some("")),
+        (chat(json!({"content": null})), None),
+    ] {
+        let server = MockServer::start_async().await;
+        let _mock = answer(&server, CHAT, reply.clone()).await;
+        let client = client(&server);
+        let result = client
+            .responses()
+            .create_text_response("gpt-4.1", "Hi")
+            .await;
+        assert_eq!(result.ok().as_deref(), expected, "{reply}");
+    }
+}
+
+#[tokio::test]
+async fn a_reply_without_an_answer_is_an_error() {
+    // Some gateways send errors with the status 200.
+    for (reply, message) in [
+        (
+            json!({"error": {"message": "overloaded", "code": 502}}),
+            "overloaded",
+        ),
+        (json!({"error": "overloaded"}), "overloaded"),
+        (json!({}), "No choices"),
+        (json!({"choices": []}), "No choices"),
+    ] {
+        let server = MockServer::start_async().await;
+        let _mock = answer(&server, CHAT, reply).await;
+        let request = ResponseRequest::new_text("gpt-4.1", "Hi");
+        let client = client(&server);
+        let result = client.responses().create_response(&request).await;
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[tokio::test]
 async fn requests_that_ask_for_a_stream_are_refused_where_none_can_be_returned() {
     let server = MockServer::start_async().await;
     let any = answer(&server, RESPONSES, response("completed", json!([]))).await;
@@ -514,6 +571,46 @@ async fn a_streamed_call_starts_once_and_keeps_its_id_and_name() {
 }
 
 #[tokio::test]
+async fn streamed_calls_that_cannot_be_told_apart_are_an_error() {
+    let call = |index, id| chunk(call_delta(index, Some(id), "{}"), Value::Null);
+    let last = |reason: &str| chunk(json!({}), json!(reason));
+    let cases = [
+        (
+            vec![call(0, "a"), call(0, "b"), last("tool_calls")],
+            "same index",
+        ),
+        (
+            vec![call(0, "a"), call(1, "a"), last("tool_calls")],
+            "same ID",
+        ),
+        (vec![last("tool_calls")], "has none"),
+        (vec![last("function_call")], "has none"),
+    ];
+    for (events, message) in cases {
+        let events = function_events("gpt-4.1", CHAT, &chat_request(), sse(&events)).await;
+        assert!(!events.iter().flatten().any(|line| line.starts_with("call")));
+        let error = events.last().unwrap().as_ref().unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn chat_streams_follow_the_first_answer() {
+    let other = |mut piece: Value| {
+        piece["choices"][0]["index"] = json!(1);
+        piece
+    };
+    let events = [
+        chunk(json!({"content": "A"}), Value::Null),
+        other(chunk(json!({"content": "B"}), json!("stop"))),
+        chunk(json!({"content": "a"}), json!("stop")),
+    ];
+    let events = function_events("gpt-4.1", CHAT, &chat_request(), sse(&events)).await;
+    let end = "end stop text=Some(\"Aa\") calls=";
+    assert_eq!(events, ok(&["text A", "text a", end]));
+}
+
+#[tokio::test]
 async fn chat_function_streams_deliver_custom_tool_calls() {
     let custom = |delta: Value| chunk(json!({"tool_calls": [delta]}), Value::Null);
     let events = [
@@ -672,11 +769,25 @@ async fn collected_text_is_complete_or_an_error() {
     let last = chunk(json!({"content": "00 dollars"}), json!("stop"));
     let events = "text/event-stream";
     assert_eq!(
-        collect(events, sse(&[first.clone(), last])).await.unwrap(),
+        collect(events, sse(&[first.clone(), last.clone()]))
+            .await
+            .unwrap(),
         "Transfer 100 dollars"
     );
-    let error = collect(events, sse(&[first])).await.unwrap_err();
+    let error = collect(events, sse(std::slice::from_ref(&first)))
+        .await
+        .unwrap_err();
     assert!(error.contains("ended before"), "{error}");
+    // The server gave up, and says so in a chunk.
+    let mut broken = chunk(json!({"content": ""}), json!("error"));
+    broken["error"] = json!({"message": "Provider disconnected", "code": 502});
+    let error = collect(events, sse(&[first.clone(), broken])).await;
+    assert!(error.unwrap_err().contains("Provider disconnected"));
+    // The text of a second answer isn't part of the first.
+    let mut second = last.clone();
+    second["choices"][0]["index"] = json!(1);
+    let text = collect(events, sse(&[first.clone(), second, last])).await;
+    assert_eq!(text.unwrap(), "Transfer 100 dollars");
     let plain = completion(json!({"role": "assistant", "content": "Hi"}), "stop");
     let error = collect("application/json", plain.to_string())
         .await

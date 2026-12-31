@@ -4,7 +4,7 @@ use crate::models::responses::ResponseRequest;
 
 use super::client::{FunctionCallEvent, FunctionConfig, FunctionsApi};
 use super::helpers::FunctionResponseResult;
-use super::turns::{Turn, TurnMemory};
+use super::turns::Turn;
 
 impl FunctionsApi {
     /// Ask the model, letting it call functions.
@@ -86,7 +86,6 @@ impl FunctionsApi {
         let timestamp = self.current_timestamp();
         let state = &mut self.conversation_state;
         for output in results {
-            state.pending_calls.remove(&output.call_id);
             state.call_history.push(FunctionCallEvent::CallCompleted {
                 timestamp,
                 call_id: output.call_id.clone(),
@@ -105,35 +104,36 @@ impl FunctionsApi {
             return;
         }
         if !result.function_calls.is_empty() {
-            let ids = result.function_calls.iter();
-            let ids = ids.map(|call| call.call_id.clone()).collect();
-            self.turns.remember(ids, turn);
+            self.turns.remember(result.function_calls.clone(), turn);
         }
         self.update_conversation_state(result);
     }
 
-    /// Get pending function calls that need to be executed
+    /// The calls that wait for results, oldest first: those that this client or a clone received,
+    /// and that [`submit_function_results`](Self::submit_function_results) can answer
     #[must_use]
-    pub fn get_pending_calls(&self) -> Vec<&FunctionCall> {
-        self.conversation_state.pending_calls.values().collect()
+    pub fn get_pending_calls(&self) -> Vec<FunctionCall> {
+        self.turns.calls()
     }
 
-    /// Check if there are any pending function calls
+    /// Check if any calls wait for results, for this client or a clone
     #[must_use]
     pub fn has_pending_calls(&self) -> bool {
-        !self.conversation_state.pending_calls.is_empty()
+        !self.turns.is_empty()
     }
 
-    /// Get the conversation history
+    /// The calls and results that went through this client. A clone keeps its own list from then
+    /// on.
     #[must_use]
     pub fn get_call_history(&self) -> &[FunctionCallEvent] {
         &self.conversation_state.call_history
     }
 
-    /// Clear the conversation state
+    /// Forget the history of this client, and the calls that wait for results. Its clones can't
+    /// answer these any more either.
     pub fn clear_state(&mut self) {
         self.conversation_state = super::client::ConversationState::default();
-        self.turns = TurnMemory::default();
+        self.turns.clear();
     }
 }
 
