@@ -26,7 +26,7 @@ ALLOWED_FILES = frozenset(
         "README.md",
         "SECURITY.md",
         "docs/api-coverage.md",
-        "docs/sdk-feature-plan.md",
+        "docs/gpt5-helpers.md",
         "docs/migration-2.0.md",
         "docs/migration-3.0.md",
         "docs/migration-4.0.md",

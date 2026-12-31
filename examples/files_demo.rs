@@ -9,8 +9,7 @@
 //! # Files API Demo
 //!
 //! This example demonstrates how to use the `OpenAI` Files API for managing files
-//! that can be used with various `OpenAI` services including fine-tuning, assistants,
-//! batch processing, and more.
+//! that other `OpenAI` services use, such as batch processing and file search.
 //!
 //! ## Features Demonstrated
 //!

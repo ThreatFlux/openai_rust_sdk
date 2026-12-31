@@ -1,9 +1,13 @@
 # Migration to SDK 2.0
 
-Reviewed on **2026-10-03**. Version **2.0.0** is a major release because the
-stable `webrtc` and `rtc` upgrades change types exposed by the SDK's public
-Realtime API. Development uses Rust **1.101.0**; the consumer MSRV remains
-**1.97.1** and is checked separately with all features.
+Version **2.0.0** is a major release because the stable `webrtc` and `rtc`
+upgrades change types exposed by the SDK's public Realtime API. The MSRV remains
+**1.97.1**. Version 2.0.0 never reached crates.io; 2.0.1 is the first published
+2.x release.
+
+Version 4.0 replaces the Realtime types again and removes `RealtimeSession::new`
+and its `set_*` and `handle_*` methods. If you upgrade straight to 4.x, follow
+the [4.0 migration guide](migration-4.0.md) for Realtime.
 
 ## Align direct WebRTC dependencies
 
@@ -38,9 +42,8 @@ let sample = Sample {
 ```
 
 `TrackLocalStaticSample::new` likewise takes `Instant::now()` before the track
-argument. These adaptations are applied in the SDK. The existing Realtime
-transport remains a prototype; this migration does not establish an end-to-end
-OpenAI WebRTC connection.
+argument. The Realtime transport of 2.x and 3.x is a prototype that doesn't
+connect to OpenAI. Version 4.0 replaces it.
 
 ## Adopt the current Responses methods
 
@@ -85,7 +88,7 @@ signing secret and headers from environment variables and the body from stdin.
 It does not call the OpenAI API. Deduplicate deliveries and process resource
 events in the application; resource-specific payloads remain JSON objects.
 
-For implemented and deferred surfaces, see the
-[feature evidence](sdk-feature-plan.md) and [coverage matrix](api-coverage.md).
+For implemented surfaces and known gaps, see the
+[coverage matrix](api-coverage.md).
 The optional YARA-X feature and its resolved dependency checks are described in
 [configuration](configuration.md#optional-yara-x-dependency-security-review).

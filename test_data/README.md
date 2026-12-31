@@ -1,7 +1,7 @@
 # Test Data
 
 This directory contains sample JSONL files for the optional YARA-X Batch API case study, and
-`wire_shapes.json` for the wire format tests.
+the JSON fixtures of the wire format tests.
 
 ## Files
 
@@ -18,18 +18,29 @@ A minimal batch request file with 3 simple questions, useful for testing and dem
 
 ### `wire_shapes.json`
 Samples of request and response objects, derived from OpenAI's OpenAPI description 2.3.0 and
-read by `tests/wire_shapes_test.rs`. The values are made up.
+read by `tests/wire_shapes_test.rs` and `tests/agents_api_test.rs`. The values are made up.
+
+### `tools_wire.json`
+Every tool of the API's `Tool` union, read by `tests/tools_wire_test.rs`.
+
+### `realtime_server_events.json`
+Sample Realtime server events, read by the unit tests of `src/models/realtime`.
 
 ## Usage
 
-These files can be uploaded to OpenAI's Files API and used as input for batch processing:
+The JSONL files show the input format. They name `gpt-5-nano`, which OpenAI shut down on
+December 11, 2026, so generate a file for a current model before you submit a batch:
 
 ```bash
+# Write batch-input/basic_batch_jobs.jsonl
+cargo run --features yara -- generate-batch \
+  --output-dir batch-input --suite basic --model "$OPENAI_MODEL"
+
 # Upload the file
 curl -X POST https://api.openai.com/v1/files \
   -H "Authorization: Bearer $OPENAI_API_KEY" \
   -F purpose="batch" \
-  -F file="@test_data/yara_x_questions.jsonl"
+  -F file="@batch-input/basic_batch_jobs.jsonl"
 
 # Create a batch job
 curl -X POST https://api.openai.com/v1/batches \

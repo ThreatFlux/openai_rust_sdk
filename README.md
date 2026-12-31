@@ -17,6 +17,18 @@ Responses, typed streaming, modern tools, and a broad platform surface.
 [API coverage](docs/api-coverage.md) · [Configuration](docs/configuration.md) ·
 [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
+## Table of contents
+
+- [Why this SDK?](#why-this-sdk)
+- [Quick start](#quick-start)
+- [API coverage](#api-coverage)
+- [Common examples](#common-examples)
+- [Cargo features](#cargo-features)
+- [Configuration and reliability](#configuration-and-reliability)
+- [Development](#development)
+- [Support and security](#support-and-security)
+- [License](#license)
+
 ## Why this SDK?
 
 - **Responses first:** create, stream, resume, cancel, compact, and count tokens with strongly
@@ -126,11 +138,13 @@ operations but does not yet mirror every endpoint or event in the current OpenAI
 | Decisions and content provenance | Supported | [API coverage](docs/api-coverage.md) |
 | Batch, Files, Uploads, and Vector Stores | Supported | [Batch](examples/batch_list_jobs.rs), [Files](examples/files_demo.rs), [Vector Stores](examples/vector_stores_demo.rs) |
 | Audio and Images | Supported | [Audio](examples/audio_demo.rs), [Images](examples/images_demo.rs) |
+| Containers, Skills, and Webhooks | Supported | [Code interpreter](examples/code_interpreter_demo.rs), [webhook verification](examples/webhook_verification.rs) |
 | Administration | Supported | [API coverage](docs/api-coverage.md) |
 | Assistants, Threads, Runs, Videos, Evals, and self-serve fine-tuning | Closed by OpenAI | [Migration guidance](https://developers.openai.com/api/docs/guides/migrate-to-responses) |
 
 See [API coverage](docs/api-coverage.md) for endpoint-level notes, lifecycle information, and
-currently unsupported surfaces.
+known gaps. [GPT-5 and GPT-6 helpers](docs/gpt5-helpers.md) describes the `GPT5Api` convenience
+client and the model constants.
 
 ## Common examples
 
@@ -144,7 +158,9 @@ currently unsupported surfaces.
 | List and inspect Batch jobs | [`batch_list_jobs.rs`](examples/batch_list_jobs.rs) | `cargo run --example batch_list_jobs` |
 | Manage API files | [`files_demo.rs`](examples/files_demo.rs) | `cargo run --example files_demo` |
 
-Examples that make network requests require `OPENAI_API_KEY`. Some examples exercise partial or
+Examples that make network requests require `OPENAI_API_KEY`. The `quickstart` and
+`response_format_demo` examples also require `OPENAI_MODEL`, and `responses_mcp_tool` needs an MCP
+server at `MCP_SERVER_URL` (default `http://localhost:8989`). Some examples exercise partial or
 legacy APIs; read their source and the [coverage matrix](docs/api-coverage.md) before using them in
 production.
 

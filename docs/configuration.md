@@ -1,8 +1,8 @@
 # Configuration and operational behavior
 
-This document describes behavior verified in this repository's source
-on **2026-12-29**. It is intentionally explicit about limitations that matter
-in production. For endpoint availability, see [OpenAI API coverage](api-coverage.md).
+This document describes how the client behaves in this repository's source. It is
+intentionally explicit about limitations that matter in production. For endpoint
+availability, see [OpenAI API coverage](api-coverage.md).
 
 ## Environment-based setup
 
@@ -30,9 +30,9 @@ The SDK does **not** load `.env` files. Load one in your application before
 calling `from_env()` if that is part of your configuration strategy.
 
 `OPENAI_MODEL`, `OPENAI_ORGANIZATION`, and `OPENAI_PROJECT` are not read by the
-SDK. Runnable examples that make model requests require `OPENAI_MODEL` rather
-than silently choosing a model. That is application behavior rather than
-client configuration; production applications should make their own explicit
+SDK. Some examples, such as `quickstart`, read `OPENAI_MODEL` themselves; others
+name a model in their source. That is application behavior rather than client
+configuration; production applications should make their own explicit
 model-selection policy.
 
 `from_env_with_base_url(url)` reads `OPENAI_API_KEY` and uses the URL argument;
@@ -165,7 +165,9 @@ asks, up to a limit, and otherwise backs off with jitter.
 A request that timed out may still have reached OpenAI, so a retry can repeat its
 effect or its cost. `ApiRequest::without_retries` switches retries off for one
 request. The SDK does so when it starts a Realtime call or a Live session over HTTP,
-and when it places or transfers a phone call.
+when it places or transfers a phone call, and for the Agents API calls that start new
+work without an idempotency key. File uploads are always sent once, because their body
+can't be replayed.
 
 OpenAI's [rate-limit guidance](https://developers.openai.com/api/docs/guides/rate-limits)
 should drive the policy. `HttpClient::request` returns an `ApiResponse` with the
@@ -260,9 +262,8 @@ rather than only when opening the stream.
 
 ## Release source
 
-The crate declares `rust-version = 1.97.1`. Version **2.0.0** introduced a
-breaking WebRTC dependency-type migration; see the
-[migration guide](migration-2.0.md).
+The crate declares `rust-version = 1.97.1`. Major versions have migration guides:
+[2.0](migration-2.0.md), [3.0](migration-3.0.md), and [4.0](migration-4.0.md).
 Development and CI use the pinned **1.101.0** toolchain; the separate MSRV check
 uses **1.97.1** with all features.
 After publication, the release tag, packaged crate, and matching docs.rs page
@@ -280,9 +281,8 @@ registry dependency.
 ## Optional YARA-X dependency security review
 
 The locked all-feature graph uses YARA-X **1.25.0**, Wasmtime **48.0.12**,
-RSA **0.10.0**, and Postcard **1.2.0**. YARA-X 1.25.0 replaces Bincode with
-Postcard for compiler globals. The Bincode exception is removed from both
-advisory policies. See the
+RSA **0.10.0**, and Postcard **1.2.0**. No advisory is ignored in
+`.cargo/audit.toml` or `deny.toml`. See the
 [published YARA-X manifest](https://docs.rs/crate/yara-x/1.25.0/source/Cargo.toml).
 
 The resolved Wasmtime feature union is limited to core compilation/runtime and
@@ -308,15 +308,6 @@ Wasmtime component APIs, WASI, or new YARA-X entry points must perform its own
 applicability review. The YARA-X feature remains optional and is
 unnecessary for ordinary OpenAI SDK use.
 
-The 2026-10-21 dependency refresh upgraded Wasmtime to 48.0.7 and removed four
-earlier Wasmtime advisory exceptions. The 2026-10-31 refresh moves to 48.0.8 to
-address RUSTSEC-2026-0422, RUSTSEC-2026-0423, and RUSTSEC-2026-0424.
-The 2026-11-12 refresh selects stable RSA 0.10.0, which RustSec lists as patched
-for RUSTSEC-2023-0071, and removes that exception from both advisory policies.
-The optional `yara` feature explicitly enables RSA's `pkcs1v15` feature because
-the stable RSA release makes the public-signature scheme used by YARA-X opt-in.
-The SDK exposes no RSA operations.
-
-The 2026-11-21 refresh updates Wasmtime to 48.0.10 for
-RUSTSEC-2026-0566 through RUSTSEC-2026-0573. The resolved SDK features and
-Wasmtime caller remain the same.
+The optional `yara` feature enables RSA's `pkcs1v15` feature, because RSA 0.10
+makes the public-signature scheme that YARA-X uses opt-in. The SDK exposes no
+RSA operations.

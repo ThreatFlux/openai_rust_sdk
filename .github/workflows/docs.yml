@@ -7,7 +7,6 @@ on:
       - 'README.md'
       - 'CHANGELOG.md'
       - 'CONTRIBUTING.md'
-      - 'FEATURES.md'
       - 'SECURITY.md'
       - 'docs/**'
       - 'Cargo.toml'
@@ -23,7 +22,6 @@ on:
       - 'README.md'
       - 'CHANGELOG.md'
       - 'CONTRIBUTING.md'
-      - 'FEATURES.md'
       - 'SECURITY.md'
       - 'docs/**'
       - 'Cargo.toml'
@@ -81,7 +79,6 @@ jobs:
           globs: |
             README.md
             CONTRIBUTING.md
-            FEATURES.md
             SECURITY.md
             docs/**/*.md
             !CHANGELOG.md
@@ -107,7 +104,6 @@ jobs:
             README.md
             CHANGELOG.md
             CONTRIBUTING.md
-            FEATURES.md
             SECURITY.md
             'docs/**/*.md'
           fail: true

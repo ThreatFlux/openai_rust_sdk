@@ -51,4 +51,4 @@ println!("{}", response.output_text());
 # }
 ```
 
-See [`examples/gpt5_features.rs`](examples/gpt5_features.rs) for the convenience methods.
+See [`examples/gpt5_features.rs`](../examples/gpt5_features.rs) for the convenience methods.
