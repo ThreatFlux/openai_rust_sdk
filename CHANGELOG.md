@@ -235,14 +235,16 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   unit of `AudioBuffer::rms_energy`.
 - `compact_response` reports a compaction as completed, and leaves out the twelve-hour cache
   retention, which compaction doesn't have.
-- `SchemaBuilder::reference` creates a reference instead of an empty schema.
+- `SchemaBuilder::reference` creates a reference instead of an empty schema, and escapes special
+  characters in the name.
 - `extract_base_model_name` removes versions only from the end of a name, and knows more of them.
 - `GPT5ModelSelector::migration_from` maps a fine-tuned model like the one it is based on.
-- `YaraValidator` tells hex and regular expression patterns by how they start, and imports and
-  metadata by their line.
+- `YaraValidator` finds sections, patterns, imports and keywords anywhere in a line, and not in
+  comments and strings. It tells hex and regular expression patterns by how they start.
 - Smaller fixes: the image format of a URL with a query, upper case `.JSONL` files, admin paths
-  that start with `v1/`, escaping in `build_query_string` and in XML attributes, the rate of PCM
-  and WAV in `estimate_duration_from_size`, and vision support of GPT-4 Turbo.
+  that start with `v1/`, escaping in `build_query_string` and in XML attributes, the rates of PCM,
+  WAV and FLAC in `estimate_duration_from_size`, and vision support of GPT-4 Turbo. Files are
+  estimated about seven times as long as before for FLAC, and 3.7 times for PCM and WAV.
 - `impl_vec_setters!`, `impl_map_setters!` and `impl_fluent_setters!` expand. They have no
   `set_all_`, `set_` and `add_` methods. `impl_comprehensive_test_suite!`, which never expanded,
   is gone.

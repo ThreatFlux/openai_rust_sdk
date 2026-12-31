@@ -35,10 +35,12 @@
 //! # Ok::<(), anyhow::Error>(())
 //! ```
 
-use super::validator_helpers::pattern_text;
+use crate::api::batch::yara::blank_literals;
 use anyhow::{Context, Result};
+use regex::Regex;
 use serde::{Deserialize as De, Serialize as Ser};
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use thiserror::Error;
 use yara_x::{Compiler, Rules, Scanner};
 
@@ -121,16 +123,15 @@ pub struct PatternTestResult {
     pub match_details: Option<String>,
 }
 
-/// Result of analyzing string patterns in a YARA rule
-#[derive(Debug, Default)]
-struct StringAnalysisResult {
-    /// Number of string patterns found
-    count: usize,
-    /// Whether hex patterns were found
-    has_hex: bool,
-    /// Whether regex patterns were found
-    has_regex: bool,
-}
+/// The strings section of a rule, up to its condition, in code without literals
+static STRINGS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bstrings\s*:((?s:.*?))(?:\bcondition\s*:|\z)").expect("the pattern is valid")
+});
+
+/// The start of a pattern in a strings section. The group is `{` for a hex pattern, `/` for a
+/// regular expression and `"` for text.
+static PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\$\w*\s*=\s*([{/"])"#).expect("the pattern is valid"));
 
 /// YARA rule validator with built-in test samples
 ///
@@ -289,16 +290,9 @@ impl YaraValidator {
     /// Returns the rule name if found, None otherwise
     #[allow(clippy::unused_self)]
     fn extract_rule_name(&self, rule_source: &str) -> Option<String> {
-        for line in rule_source.lines() {
-            let line = line.trim();
-            if line.starts_with("rule ") {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    return Some(parts[1].trim_end_matches('{').to_string());
-                }
-            }
-        }
-        None
+        let code = blank_literals(rule_source);
+        let name = Regex::new(r"\brule\s+(\w+)").ok()?.captures(&code)?;
+        Some(name[1].to_string())
     }
 
     /// Analyzes YARA rule features and characteristics
@@ -319,69 +313,27 @@ impl YaraValidator {
     /// Returns a `RuleFeatures` struct with detailed feature analysis
     #[allow(clippy::unused_self)]
     fn analyze_features(&self, rule_source: &str) -> RuleFeatures {
-        let mut features = RuleFeatures::default();
-        let source_lower = rule_source.to_lowercase();
+        // What comments and strings say doesn't count.
+        let code = blank_literals(rule_source);
+        let has = |pattern: &str| Regex::new(pattern).is_ok_and(|pattern| pattern.is_match(&code));
+        let starts: Vec<_> = STRINGS
+            .captures_iter(&code)
+            .filter_map(|section| section.get(1))
+            .flat_map(|section| PATTERN.captures_iter(section.as_str()))
+            .map(|pattern| pattern[1].to_string())
+            .collect();
 
-        self.analyze_basic_features(&mut features, &source_lower);
-        let string_analysis = self.analyze_string_patterns(rule_source);
-
-        features.string_count = string_analysis.count;
-        features.has_hex_patterns = string_analysis.has_hex;
-        features.has_regex_patterns = string_analysis.has_regex;
-        features.complexity_score = (string_analysis.count + 1).min(10) as u8;
-
-        features
-    }
-
-    /// Analyzes basic features from rule source
-    #[allow(clippy::unused_self)]
-    fn analyze_basic_features(&self, features: &mut RuleFeatures, source_lower: &str) {
-        features.has_strings = source_lower.contains("strings:");
-        let has_line = |start: &str| {
-            source_lower
-                .lines()
-                .any(|line| line.trim_start().starts_with(start))
-        };
-        features.has_metadata = has_line("meta:");
-        features.has_imports = has_line("import ");
-        features.uses_external_vars = source_lower.contains("filesize");
-        features.uses_iterators = self.has_iterator_usage(source_lower);
-    }
-
-    /// Checks if rule uses iterators (any of, all of)
-    #[allow(clippy::unused_self)]
-    fn has_iterator_usage(&self, source_lower: &str) -> bool {
-        source_lower.contains("any of") || source_lower.contains("all of")
-    }
-
-    /// Analyzes string patterns in the rule
-    #[allow(clippy::unused_self)]
-    fn analyze_string_patterns(&self, rule_source: &str) -> StringAnalysisResult {
-        let mut result = StringAnalysisResult::default();
-        let mut in_strings_section = false;
-
-        for line in rule_source.lines() {
-            let line = line.trim();
-
-            if line.starts_with("strings:") {
-                in_strings_section = true;
-                continue;
-            }
-
-            if line.starts_with("condition:") {
-                in_strings_section = false;
-                continue;
-            }
-
-            if in_strings_section && line.starts_with('$') {
-                result.count += 1;
-                let pattern = pattern_text(line);
-                result.has_hex |= pattern.starts_with('{');
-                result.has_regex |= pattern.starts_with('/');
-            }
+        RuleFeatures {
+            has_strings: STRINGS.is_match(&code),
+            has_hex_patterns: starts.iter().any(|start| start == "{"),
+            has_regex_patterns: starts.iter().any(|start| start == "/"),
+            has_metadata: has(r"\bmeta\s*:"),
+            has_imports: has(r#"\bimport\s*""#),
+            uses_external_vars: has(r"\bfilesize\b"),
+            uses_iterators: has(r"\b(?:any|all)\s+of\b"),
+            string_count: starts.len(),
+            complexity_score: (starts.len() + 1).min(10) as u8,
         }
-
-        result
     }
 
     /// Tests compiled patterns against sample data
@@ -457,6 +409,52 @@ mod tests {
         assert!(result.is_valid, "{:?}", result.errors);
         assert_eq!(result.rule_name.as_deref(), Some("new"));
         assert_eq!(result.metrics.pattern_count, 2);
+    }
+
+    #[test]
+    fn features_are_found_on_any_line_but_not_in_literals() {
+        let features = |source: &str| {
+            let result = YaraValidator::new().validate_rule(source).unwrap();
+            assert!(result.is_valid, "{source}: {:?}", result.errors);
+            result.features
+        };
+        let all = features(
+            "import \"pe\" rule Example { meta: author = \"Ada\" strings: $a = { 4D 5A } \
+             $b = /x{2}/ $ = \"c\" condition: any of them and filesize > 1 and pe.is_pe }",
+        );
+        assert!(all.has_metadata && all.has_strings && all.has_imports);
+        assert!(all.has_hex_patterns && all.has_regex_patterns);
+        assert!(all.uses_iterators && all.uses_external_vars);
+        assert_eq!(all.string_count, 3);
+        let metadata = "rule Example { meta: author = \"Ada\" condition: true }";
+        assert!(features(metadata).has_metadata);
+        assert!(!features(metadata).has_strings);
+
+        let words = "import \\\"pe\\\" meta: strings: $a = { 4D } $b = /x/ any of them filesize";
+        for source in [
+            format!("rule a {{\n// {words}\ncondition: true }}"),
+            format!("rule a {{ /*\n{words}\n*/ condition: true }}"),
+            format!("rule a {{ condition: \"{words}\" contains \"x\" }}"),
+        ] {
+            assert_eq!(
+                serde_json::to_value(features(&source)).unwrap(),
+                serde_json::to_value(features("rule a { condition: true }")).unwrap(),
+                "{source}"
+            );
+        }
+        // Each rule has a section of its own.
+        let two = "rule a { strings: $a = \"a\" condition: $a }
+            rule b { strings: $a = \"a\" $b = \"$c = { 4D }\" condition: all of them }";
+        assert_eq!(features(two).string_count, 3);
+        assert!(!features(two).has_hex_patterns);
+    }
+
+    #[test]
+    fn the_name_of_a_rule_that_does_not_compile_is_not_from_a_comment() {
+        let source = "// rule old {\nprivate rule new { condition: missing }";
+        let result = YaraValidator::new().validate_rule(source).unwrap();
+        assert!(!result.is_valid);
+        assert_eq!(result.rule_name.as_deref(), Some("new"));
     }
 
     #[test]

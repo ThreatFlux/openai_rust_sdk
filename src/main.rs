@@ -1,17 +1,15 @@
 //! Main CLI application
 
-mod testing;
-
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 #[cfg(feature = "yara")]
+use openai_rust_sdk::testing::BatchJobGenerator;
+#[cfg(feature = "yara")]
 use std::fs;
 use std::path::PathBuf;
-#[cfg(feature = "yara")]
-use testing::BatchJobGenerator;
 
 #[cfg(feature = "yara")]
-use testing::{YaraTestCases, YaraValidator};
+use openai_rust_sdk::testing::{YaraTestCases, YaraValidator};
 
 #[derive(Parser)]
 #[command(name = "openai_rust_sdk")]

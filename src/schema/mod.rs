@@ -10,6 +10,7 @@ use crate::{
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::fmt::Write;
 
 pub use builder::SchemaBuilder as EnhancedSchemaBuilder;
 
@@ -99,6 +100,20 @@ impl Default for SchemaBuilder {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The reference to a definition: its name as a token of a JSON Pointer, in the fragment of a URI
+fn definition_pointer(name: &str) -> String {
+    let token = name.replace('~', "~0").replace('/', "~1");
+    let mut pointer = "#/definitions/".to_string();
+    for byte in token.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@?".contains(&byte) {
+            pointer.push(char::from(byte));
+        } else {
+            let _ = write!(pointer, "%{byte:02X}");
+        }
+    }
+    pointer
 }
 
 impl SchemaBuilder {
@@ -347,7 +362,7 @@ impl SchemaBuilder {
     #[must_use]
     pub fn reference(name: &str) -> Self {
         Self {
-            reference: Some(format!("#/definitions/{name}")),
+            reference: Some(definition_pointer(name)),
             ..Self::new()
         }
     }
@@ -531,5 +546,28 @@ mod tests {
         assert_eq!(schema.to_value(), expected);
         assert!(schema.validate(&json!({"owner": "Ada"})).is_ok());
         assert!(schema.validate(&json!({"owner": 1})).is_err());
+    }
+
+    #[test]
+    fn a_reference_finds_a_definition_with_special_characters() {
+        for (name, pointer) in [
+            ("A/B", "#/definitions/A~1B"),
+            ("A~B", "#/definitions/A~0B"),
+            ("~1/", "#/definitions/~01~1"),
+            ("List<A> 100%", "#/definitions/List%3CA%3E%20100%25"),
+            ("Größe", "#/definitions/Gr%C3%B6%C3%9Fe"),
+        ] {
+            let schema = SchemaBuilder::object()
+                .property("owner", SchemaBuilder::reference(name))
+                .definition(name, SchemaBuilder::string())
+                .build();
+            let value = schema.to_value();
+            assert_eq!(value["properties"]["owner"]["$ref"], pointer);
+            assert_eq!(value["definitions"][name]["type"], "string");
+            assert!(schema.validate(&json!({"owner": "Ada"})).is_ok(), "{name}");
+            assert!(schema.validate(&json!({"owner": 1})).is_err(), "{name}");
+            let other = builder::SchemaBuilder::reference(name).build().unwrap();
+            assert_eq!(other["$ref"], pointer);
+        }
     }
 }

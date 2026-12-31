@@ -8,8 +8,9 @@ use std::sync::LazyLock;
 static RULE_START: LazyLock<Regex> = LazyLock::new(|| {
     // Each comment is matched to its end, so that nothing in it counts as the rule.
     let gap = r"(?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)";
-    let imports = format!(r#"(?:\b(?:import|include)\s+"[^"]+"{gap}+)*"#);
-    let rule = r"\b(?:(?:private|global)\s+)*rule\s+([A-Za-z_]\w*)\s*(?::[\w\s]+)?\{";
+    let imports = format!(r#"(?:\b(?:import|include){gap}+"[^"]+"{gap}+)*"#);
+    let keywords = format!(r"\b(?:(?:private|global){gap}+)*rule{gap}+");
+    let rule = format!(r"{keywords}([A-Za-z_]\w*){gap}*(?::(?:\w|{gap})+)?\{{");
     Regex::new(&format!("{imports}{rule}")).expect("the pattern is valid")
 });
 
@@ -89,7 +90,7 @@ static CONDITION: LazyLock<Regex> =
 
 /// The code with spaces in place of comments and of the text in strings and regular expressions.
 /// The rest stays where it is.
-fn blank_literals(code: &str) -> String {
+pub(crate) fn blank_literals(code: &str) -> String {
     LITERAL
         .replace_all(code, |literal: &Captures<'_>| {
             // What comes before a regular expression isn't a part of it.
@@ -284,6 +285,34 @@ mod tests {
         ] {
             let found = YaraProcessor::extract_yara_rule(&text);
             assert_eq!(found.as_deref(), Some(rule), "{text}");
+        }
+    }
+
+    #[test]
+    fn comments_between_the_words_of_a_rule_belong_to_it() {
+        for rule in [
+            "private /* note */ rule Example { condition: true }",
+            "global /* note */ rule Example { condition: true }",
+            "global // everywhere\n  private /**/ rule /* { */ Example { condition: true }",
+            "rule Example /* } */ : tag /* a */ other // b\n { condition: true }",
+            "import /* a */ \"pe\"\nprivate/**/rule Example { condition: pe.is_pe }",
+        ] {
+            assert!(YaraProcessor::validate_yara_rule(rule), "{rule}");
+            let name = YaraProcessor::extract_rule_name(rule);
+            assert_eq!(name.as_deref(), Some("Example"), "{rule}");
+            for text in [
+                format!("Here it is: {rule} Good luck."),
+                format!("```yara\n{rule}\n```"),
+            ] {
+                let found = YaraProcessor::extract_yara_rule(&text);
+                assert_eq!(found.as_deref(), Some(rule), "{text}");
+            }
+        }
+        // The words before the rule are only a comment.
+        let rule = "rule Example { condition: true }";
+        for before in ["/* private */ ", "// global\n", "// private /* a */\n"] {
+            let found = YaraProcessor::extract_yara_rule(&format!("Rule:\n{before}{rule}"));
+            assert_eq!(found.as_deref(), Some(rule), "{before}");
         }
     }
 
