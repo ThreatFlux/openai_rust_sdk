@@ -82,7 +82,7 @@ are in `models::realtime`.
 | `RealtimeSessionBuilder::build` returned a `RealtimeSessionRequest` | It returns the `RealtimeSessionConfig` that `create_session` takes |
 | `RealtimeError::new`, `is_rate_limit_error` and the other checks | Compare `error_type` |
 | `create_session` contacted the server | It prepares a session. Call `connect_webrtc` next, or `connect` for both steps. |
-| `event_stream().await`, `audio_stream().await`, `get_stats().await`, `connection_state().await` | The same calls without `.await`. Events arrive as `Result<RealtimeServerEvent>`. |
+| `event_stream().await`, `audio_stream().await`, `get_stats().await`, `connection_state().await` | The same calls without `.await`. Events arrive as `Result<RealtimeServerEvent>`. The streams are bounded `mpsc::Receiver`s: at most 1024 events and 3000 audio packets wait to be read. |
 | `start_audio_input`, `stop_audio_input`, `temperature` | Removed. They had no effect, or the API has no such setting. |
 | `RealtimeSession::new`, its `set_*` and `handle_*` methods, `AudioChannels`, `EventChannels` | Removed. They were internals. |
 

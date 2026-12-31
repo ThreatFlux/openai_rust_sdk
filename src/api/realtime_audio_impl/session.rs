@@ -29,8 +29,44 @@ const MAX_LAG: Duration = Duration::from_millis(100);
 /// Samples in one G.711 packet
 const G711_FRAME_SAMPLES: usize = 160;
 
+/// Events kept for a reader that is late or slow
+const EVENT_BACKLOG: usize = 1024;
+
+/// Audio packets kept for a slow listener, which is one minute of 20 ms packets
+const AUDIO_BACKLOG: usize = 3000;
+
 /// Event queue of a session
-pub(super) type EventReceiver = mpsc::UnboundedReceiver<Result<RealtimeServerEvent>>;
+pub(super) type EventReceiver = mpsc::Receiver<Result<RealtimeServerEvent>>;
+
+/// Fills the event queue of a session, and never waits for its reader
+pub(super) struct EventSender {
+    /// The queue. Its last place is for the error that tells of lost events.
+    queue: mpsc::Sender<Result<RealtimeServerEvent>>,
+    /// Whether the newest event was lost
+    losing: bool,
+}
+
+impl EventSender {
+    /// Create an empty queue
+    pub(super) fn new() -> (Self, EventReceiver) {
+        let (queue, receiver) = mpsc::channel(EVENT_BACKLOG + 1);
+        let losing = false;
+        (Self { queue, losing }, receiver)
+    }
+
+    /// Queue an event, or lose it if the queue is full or nobody can read it any more
+    pub(super) fn send(&mut self, event: Result<RealtimeServerEvent>) {
+        let full = self.queue.capacity() <= 1;
+        if !full {
+            let _ = self.queue.try_send(event);
+        } else if !self.losing {
+            let _ = self.queue.try_send(Err(OpenAIError::streaming(
+                "Realtime events were lost here, because the event stream wasn't read in time",
+            )));
+        }
+        self.losing = full;
+    }
+}
 
 /// One audio packet as received, for decoding it yourself
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,9 +91,9 @@ pub(super) struct Shared {
     /// Whether the event channel is open
     pub(super) channel_open: watch::Sender<bool>,
     /// Receiver of decoded audio, if someone listens
-    audio: Mutex<Option<mpsc::UnboundedSender<AudioBuffer>>>,
+    audio: Mutex<Option<mpsc::Sender<AudioBuffer>>>,
     /// Receiver of undecoded audio, if someone listens
-    packets: Mutex<Option<mpsc::UnboundedSender<RealtimeAudioPacket>>>,
+    packets: Mutex<Option<mpsc::Sender<RealtimeAudioPacket>>>,
     /// Audio counters
     counters: Mutex<Counters>,
 }
@@ -120,11 +156,8 @@ impl Shared {
     }
 
     /// Listen to audio, unless the connection has ended and none can come any more
-    fn listen<T>(
-        &self,
-        listener: &Mutex<Option<mpsc::UnboundedSender<T>>>,
-    ) -> mpsc::UnboundedReceiver<T> {
-        let (sender, receiver) = mpsc::unbounded_channel();
+    fn listen<T>(&self, listener: &Mutex<Option<mpsc::Sender<T>>>) -> mpsc::Receiver<T> {
+        let (sender, receiver) = mpsc::channel(AUDIO_BACKLOG);
         // Under the lock, so that `end_audio` can't slip in between.
         let mut listener = lock(listener);
         *listener = (!self.ended()).then_some(sender);
@@ -170,29 +203,33 @@ impl Shared {
         if packet.payload.is_empty() {
             return;
         }
-        let mut audio = lock(&self.audio);
-        if let Some(listener) = audio.as_ref()
-            && let Some(samples) = g711::decode(self.codec, &packet.payload)
-            && listener
-                .send(AudioBuffer::new(samples, g711::G711_SAMPLE_RATE, 1))
-                .is_err()
-        {
-            *audio = None;
-        }
-        drop(audio);
-        let mut packets = lock(&self.packets);
-        if packets
-            .as_ref()
-            .is_some_and(|listener| listener.send(packet).is_err())
-        {
-            *packets = None;
-        }
+        deliver(&self.audio, || {
+            g711::decode(self.codec, &packet.payload)
+                .map(|samples| AudioBuffer::new(samples, g711::G711_SAMPLE_RATE, 1))
+        });
+        deliver(&self.packets, || Some(packet));
     }
 
     /// End the audio streams
     pub(super) fn end_audio(&self) {
         *lock(&self.audio) = None;
         *lock(&self.packets) = None;
+    }
+}
+
+/// Hand audio to a listener, if there is one. It is lost if the listener is too far behind.
+fn deliver<T>(listener: &Mutex<Option<mpsc::Sender<T>>>, audio: impl FnOnce() -> Option<T>) {
+    let mut listener = lock(listener);
+    let gone = listener.as_ref().is_some_and(|listener| {
+        audio().is_some_and(|audio| {
+            matches!(
+                listener.try_send(audio),
+                Err(mpsc::error::TrySendError::Closed(_))
+            )
+        })
+    });
+    if gone {
+        *listener = None;
     }
 }
 
@@ -357,8 +394,13 @@ impl RealtimeSession {
 
     /// Take the stream of the server's events. `None` if it was already taken.
     ///
-    /// Events that arrived before are kept. The stream ends when the connection does. An
-    /// event that can't be decoded is an error, after which reading can go on.
+    /// The stream ends when the connection does. An event that can't be decoded is an error,
+    /// after which reading can go on.
+    ///
+    /// Events wait here until they are read, also those from before this call, but at most
+    /// 1024 of them. While that many wait, newer events are lost. One
+    /// [`Streaming`](OpenAIError::Streaming) error marks the place, and the stream goes on
+    /// with the events that arrive once there is room again.
     #[must_use]
     pub fn event_stream(&self) -> Option<EventReceiver> {
         lock(&self.events).take()
@@ -440,8 +482,11 @@ impl RealtimeSession {
     /// Only audio that arrives after the call is delivered, so call this before connecting.
     /// `None` if the session uses Opus, which the SDK can't decode. Another call replaces the
     /// earlier stream. The stream ends when the connection does.
+    ///
+    /// Up to 3000 packets wait to be read, about a minute of audio. While that many wait,
+    /// newer ones are lost.
     #[must_use]
-    pub fn audio_stream(&self) -> Option<mpsc::UnboundedReceiver<AudioBuffer>> {
+    pub fn audio_stream(&self) -> Option<mpsc::Receiver<AudioBuffer>> {
         if self.shared.codec == RealtimeWebRtcCodec::Opus {
             return None;
         }
@@ -451,9 +496,11 @@ impl RealtimeSession {
     /// Receive the model's audio packets without decoding them.
     ///
     /// Only audio that arrives after the call is delivered, so call this before connecting.
-    /// Another call replaces the earlier stream. The stream ends when the connection does.
+    /// Another call replaces the earlier stream. The stream ends when the connection does. A
+    /// slow reader loses packets as described for [`audio_stream`](Self::audio_stream), which
+    /// shows as a gap in the sequence numbers.
     #[must_use]
-    pub fn encoded_audio_stream(&self) -> mpsc::UnboundedReceiver<RealtimeAudioPacket> {
+    pub fn encoded_audio_stream(&self) -> mpsc::Receiver<RealtimeAudioPacket> {
         self.shared.listen(&self.shared.packets)
     }
 
@@ -530,5 +577,58 @@ mod tests {
         assert_eq!(packets.try_recv().unwrap().sequence_number, 1);
         assert_eq!(packets.try_recv().unwrap().sequence_number, 3);
         assert!(packets.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_full_event_queue_marks_the_gap_and_goes_on() {
+        let (mut sender, mut events) = EventSender::new();
+        let event = |number: usize| {
+            RealtimeServerEvent::try_from(serde_json::json!({
+                "type": "input_audio_buffer.cleared", "event_id": number.to_string()}))
+        };
+        let mut read = |count| -> Vec<String> {
+            let texts = (0..count).map(|_| match events.try_recv().unwrap() {
+                Ok(RealtimeServerEvent::InputAudioBufferCleared(event)) => event.event_id.unwrap(),
+                Err(OpenAIError::Streaming(_)) => "gap".to_string(),
+                other => panic!("{other:?}"),
+            });
+            texts.collect()
+        };
+        for number in 0..EVENT_BACKLOG + 10 {
+            sender.send(event(number));
+        }
+        // One free place is still kept for the next gap.
+        assert_eq!(read(1), ["0"]);
+        sender.send(event(5000));
+        assert_eq!(read(1), ["1"]);
+        sender.send(event(5001));
+        sender.send(event(5002));
+        assert_eq!(read(EVENT_BACKLOG - 2).last().unwrap(), "1023");
+        assert_eq!(read(3), ["gap", "5001", "gap"]);
+        sender.send(event(5003));
+        assert_eq!(read(1), ["5003"]);
+    }
+
+    #[test]
+    fn a_slow_listener_loses_the_newest_audio() {
+        let shared = Shared::new(RealtimeWebRtcCodec::Pcmu);
+        let mut packets = shared.listen(&shared.packets);
+        let packet = |number: usize| RealtimeAudioPacket {
+            sequence_number: u16::try_from(number).unwrap(),
+            timestamp: 0,
+            payload: "a".into(),
+        };
+        for number in 0..AUDIO_BACKLOG + 5 {
+            shared.receive_audio(packet(number));
+        }
+        for number in 0..AUDIO_BACKLOG {
+            assert_eq!(packets.try_recv().unwrap(), packet(number));
+        }
+        assert!(packets.try_recv().is_err());
+        shared.receive_audio(packet(4000));
+        assert_eq!(packets.try_recv().unwrap(), packet(4000));
+        drop(packets);
+        shared.receive_audio(packet(4001));
+        assert!(lock(&shared.packets).is_none());
     }
 }

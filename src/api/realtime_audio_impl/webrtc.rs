@@ -4,7 +4,7 @@
 
 use super::client::RealtimeAudioApi;
 use super::config::{RealtimeAudioConfig, RealtimeWebRtcCodec};
-use super::session::{AudioTrack, RealtimeAudioPacket, RealtimeSession, Shared};
+use super::session::{AudioTrack, EventSender, RealtimeAudioPacket, RealtimeSession, Shared};
 use crate::Timestamp;
 use crate::error::{OpenAIError, Result};
 use crate::models::realtime::{RealtimeServerEvent, RealtimeSessionConfig};
@@ -19,7 +19,7 @@ use rtc::rtp_transceiver::rtp_sender::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::media_stream::MediaStreamTrack;
 use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
@@ -186,7 +186,7 @@ async fn fill_session(
         .map_err(crate::streaming_err!("Failed to add audio track: {}"))?;
 
     // Last, because it has to end with the session.
-    let (event_sender, event_receiver) = mpsc::unbounded_channel();
+    let (event_sender, event_receiver) = EventSender::new();
     let event_task = tokio::spawn(read_events(
         peer_connection.clone(),
         data_channel.clone(),
@@ -258,7 +258,7 @@ async fn read_events(
     peer_connection: Arc<dyn PeerConnection>,
     channel: Arc<dyn DataChannel>,
     shared: Arc<Shared>,
-    events: mpsc::UnboundedSender<Result<RealtimeServerEvent>>,
+    mut events: EventSender,
 ) {
     let mut ended = std::pin::pin!(wait_for_end(shared.state.subscribe()));
     loop {
@@ -277,9 +277,9 @@ async fn read_events(
                 let event = serde_json::from_slice::<serde_json::Value>(&message.data)
                     .map_err(Into::into)
                     .and_then(RealtimeServerEvent::try_from);
-                // Without a listener the event is dropped, but the channel is still read,
-                // because its queue would fill up otherwise.
-                let _ = events.send(event);
+                // This never waits for a reader. Otherwise a session that only uses the
+                // audio would stop here, and not notice when the server hangs up.
+                events.send(event);
             }
             DataChannelEvent::OnClose => break,
             _ => {}

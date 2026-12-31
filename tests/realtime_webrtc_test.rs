@@ -34,6 +34,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const LIMIT: Duration = Duration::from_secs(20);
 
+/// Events that the server sends when the client clears its audio buffer
+const MANY_EVENTS: usize = 1500;
+
 /// The other end of the call, which stands in for OpenAI's server
 struct Answerer {
     gathered: watch::Sender<bool>,
@@ -64,6 +67,13 @@ impl PeerConnectionEventHandler for Answerer {
                     }
                     DataChannelEvent::OnMessage(message) => {
                         let text = String::from_utf8(message.data.to_vec()).unwrap();
+                        if text.contains("input_audio_buffer.clear") {
+                            for number in 0..MANY_EVENTS {
+                                let event = json!({"type": "input_audio_buffer.cleared",
+                                    "event_id": number.to_string()});
+                                channel.send_text(&event.to_string()).await.unwrap();
+                            }
+                        }
                         let _ = messages.send(text);
                     }
                     DataChannelEvent::OnClose => break,
@@ -224,7 +234,7 @@ async fn speak<T>(
     server: &Server,
     payload_type: u8,
     payload: &[u8],
-    heard: &mut mpsc::UnboundedReceiver<T>,
+    heard: &mut mpsc::Receiver<T>,
 ) -> T {
     let deadline = Instant::now() + LIMIT;
     while Instant::now() < deadline {
@@ -511,6 +521,51 @@ async fn dropping_a_session_ends_the_call() {
     let end = end.expect("the call went on without a session");
     assert_eq!(end.unwrap(), "(closed)");
     server.peer.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn events_that_nobody_reads_are_limited_and_do_not_block_the_call() {
+    let (url, server) = serve(0).await;
+    let api = api("test-key", &url, RealtimeWebRtcCodec::Pcmu);
+    let config = RealtimeSessionConfig::new().with_model("gpt-realtime-2.1");
+    let session = api.create_session(&config).await.unwrap();
+    let mut heard = session.audio_stream().unwrap();
+    api.connect_webrtc(&session).await.unwrap();
+    let mut server = server.await.unwrap();
+    let clear = json!({"type": "input_audio_buffer.clear"});
+    let clear: RealtimeClientEvent = serde_json::from_value(clear).unwrap();
+    session.send_event(&clear).await.unwrap();
+    assert_eq!(server.messages.recv().await.unwrap(), "oai-events");
+    let sent = timeout(LIMIT, server.messages.recv()).await;
+    sent.expect("the events were not sent").unwrap();
+    speak(&server, 0, &[0x80; 160], &mut heard).await;
+
+    // A late reader finds a full queue, which doesn't keep the session from ending.
+    let mut events = session.event_stream().unwrap();
+    let full = async {
+        while events.len() < 1025 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(LIMIT, full).await.expect("the queue never filled");
+    server.peer.close().await.unwrap();
+    let soon = Duration::from_secs(10);
+    while timeout(soon, heard.recv()).await.unwrap().is_some() {}
+    assert_eq!(session.connection_state(), WebRtcConnectionState::Closed);
+
+    // It holds the oldest 1024 events, two of which came with the connection, and an error
+    // that tells of the lost ones.
+    let mut received = Vec::new();
+    while let Some(event) = timeout(soon, events.recv()).await.unwrap() {
+        received.push(event);
+    }
+    assert_eq!(received.len(), 1025);
+    let Ok(RealtimeServerEvent::InputAudioBufferCleared(last)) = &received[1023] else {
+        panic!("{:?}", received[1023]);
+    };
+    assert_eq!(last.event_id.as_deref(), Some("1021"));
+    let gap = received[1024].as_ref().unwrap_err();
+    assert!(matches!(gap, OpenAIError::Streaming(_)), "{gap}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
