@@ -64,7 +64,7 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
-use crate::api::rest::next_cursor;
+use crate::api::rest::Cursors;
 use crate::constants::endpoints;
 use crate::error::Result;
 use crate::models::fine_tuning::{
@@ -438,6 +438,7 @@ impl FineTuningApi {
     ) -> Result<Vec<FineTuningJobEvent>> {
         let mut params = ListFineTuningJobEventsParams::new().limit(100);
         let mut events = Vec::new();
+        let mut cursors = Cursors::default();
         loop {
             let page = self
                 .list_fine_tuning_events(fine_tuning_job_id, Some(params.clone()))
@@ -451,7 +452,7 @@ impl FineTuningApi {
             if !page.has_more || events.len() - before < count {
                 break;
             }
-            let next = next_cursor(last, params.after.as_ref())?;
+            let next = cursors.next(last)?;
             params = params.after(next);
         }
         events.reverse();

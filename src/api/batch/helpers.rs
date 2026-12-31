@@ -4,6 +4,7 @@
 //! and other helper operations used in batch processing workflows.
 
 use crate::api::base::HttpClient;
+use crate::api::functions::extraction::parse_single_tool_call;
 use crate::error::{OpenAIError, Result};
 use crate::models::responses::response_types::ended_early;
 use serde_json::Value;
@@ -244,14 +245,21 @@ fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
     let message = &choice["message"];
     let reason = choice["finish_reason"].as_str();
     let reason = ended_early(reason).then(|| reason.unwrap_or("incomplete").to_string());
-    let has_other =
-        ["tool_calls", "function_call", "audio"]
-            .iter()
-            .any(|part| match &message[part] {
-                Value::Array(calls) => !calls.is_empty(),
-                other => !other.is_null(),
-            });
+    let calls = message["tool_calls"].as_array();
+    let has_other = calls.is_some_and(|calls| calls.iter().any(is_tool_call))
+        || is_filled(&message["function_call"]["name"])
+        || is_filled(&message["audio"]["data"]);
     (message["refusal"].is_string(), reason, has_other)
+}
+
+/// Whether a value is a text that isn't empty
+fn is_filled(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.is_empty())
+}
+
+/// Whether an item of `tool_calls` is a call that a client can answer
+fn is_tool_call(call: &Value) -> bool {
+    parse_single_tool_call(call).is_ok_and(|call| !call.call_id.is_empty() && !call.name.is_empty())
 }
 
 /// The same as [`read_choice`] for a reply of the Responses API. Its output can be missing.
@@ -291,12 +299,9 @@ fn read_other(body: &Value) -> Option<String> {
 
 /// Whether an item holds an embedding, an image or the result of a moderation
 fn is_result(item: &Value) -> bool {
-    let is_filled = |value: &Value| match value {
-        Value::String(text) => !text.is_empty(),
-        Value::Array(numbers) => !numbers.is_empty(),
-        _ => false,
-    };
+    let numbers = item["embedding"].as_array();
     item["flagged"].is_boolean()
+        || numbers.is_some_and(|numbers| !numbers.is_empty())
         || ["embedding", "b64_json", "url"]
             .iter()
             .any(|part| is_filled(&item[part]))
@@ -305,8 +310,8 @@ fn is_result(item: &Value) -> bool {
 /// Whether an item of a response is an answer by itself: a generated image, or something that the
 /// client has to do. Hosted tools only prepare an answer.
 fn is_answer(item: &Value, output: &[Value]) -> bool {
-    let is_filled = |value: &Value| value.as_str().is_some_and(|text| !text.is_empty());
     match item["type"].as_str() {
+        Some("function_call" | "custom_tool_call") if !is_filled(&item["name"]) => false,
         Some("image_generation_call") => is_filled(&item["result"]),
         Some("mcp_approval_request") => is_filled(&item["id"]),
         // A call that the API ran itself comes with its output.

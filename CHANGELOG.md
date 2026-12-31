@@ -166,7 +166,7 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
     `CategoryScores` are `None` for a missing score.
   - `cached_tokens` in `PromptTokenDetails` is `None` when the reply leaves it out.
   - Deleting a container or its file is an error when the API says that it wasn't deleted.
-  - Helpers that read a whole list return an error when the list breaks off.
+  - Helpers that read a whole list return an error when the list breaks off or starts over.
   - Waiting for a vector store or file batch goes on at a status that the crate doesn't
     know, and a new batch without counted files isn't complete.
   - `RealtimeSpeech` needs the response to say that it completed.

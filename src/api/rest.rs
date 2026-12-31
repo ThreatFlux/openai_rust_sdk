@@ -9,27 +9,34 @@ use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderValue};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
 /// Query parameters
 pub type Query = Vec<(String, String)>;
 
-/// The cursor of the next page, for a list that says it has more.
-///
-/// # Errors
-///
-/// Returns an error if the page names no cursor or repeats the current one, because the rest of
-/// the list would be missing without a word.
-pub fn next_cursor(last_id: Option<String>, current: Option<&String>) -> Result<String> {
-    last_id
-        .filter(|last_id| Some(last_id) != current)
-        .ok_or_else(|| {
-            OpenAIError::ParseError(
-                "The list has more pages, but doesn't say where the next one starts".to_string(),
-            )
-        })
+/// The cursors that were followed in a list, to notice when it starts over
+#[derive(Debug, Default)]
+pub struct Cursors(HashSet<String>);
+
+impl Cursors {
+    /// The cursor of the next page, for a list that says it has more.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the page names no cursor, because the rest of the list would be
+    /// missing without a word, or one that was followed before, because the list would never end.
+    pub fn next(&mut self, last_id: Option<String>) -> Result<String> {
+        last_id
+            .filter(|last_id| self.0.insert(last_id.clone()))
+            .ok_or_else(|| {
+                OpenAIError::ParseError(
+                    "The list has more pages, but doesn't say where the next one starts"
+                        .to_string(),
+                )
+            })
+    }
 }
 
 /// Join path segments below `/v1`, escaping each one.
@@ -193,6 +200,15 @@ pub(crate) use endpoints;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cursor_is_followed_once() {
+        let mut cursors = Cursors::default();
+        assert_eq!(cursors.next(Some("a".to_string())).unwrap(), "a");
+        assert_eq!(cursors.next(Some("b".to_string())).unwrap(), "b");
+        assert!(cursors.next(Some("a".to_string())).is_err());
+        assert!(cursors.next(None).is_err());
+    }
 
     #[test]
     fn path_segments_are_escaped() {

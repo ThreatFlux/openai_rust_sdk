@@ -172,6 +172,21 @@ async fn a_list_that_breaks_off_is_an_error() {
     }
     let (_server, stores) = client::<VectorStoresApi>(vec![page(vec![store], true)]).await;
     assert!(stores.get_usage_statistics().await.is_err());
+
+    // The pages go round in a circle: a, b, a.
+    let circle = |item: &Value| {
+        ["a", "b", "a"].map(|id| {
+            let mut item = item.clone();
+            item["id"] = json!(id);
+            page(vec![&item], true)
+        })
+    };
+    let (server, files) = client::<FilesApi>(circle(&file).to_vec()).await;
+    assert!(files.get_file_usage_stats().await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
+    let (server, stores) = client::<VectorStoresApi>(circle(store).to_vec()).await;
+    assert!(stores.get_usage_statistics().await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -271,6 +286,8 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         )
     };
     let text = || json!({"type": "output_text", "text": rule});
+    let call =
+        || json!({"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{}"}});
     let lines = [
         chat(json!({"content": rule}), "stop"),
         responses("completed", Value::Null, text()),
@@ -332,6 +349,24 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         answer(json!({"status": "completed", "output": [
             {"type": "image_generation_call", "result": null}]})),
         chat(json!({"content": rule}), "a new reason"),
+        chat(
+            json!({"content": null, "tool_calls": [call()]}),
+            "tool_calls",
+        ),
+        chat(
+            json!({"content": null, "tool_calls": [null, call()]}),
+            "tool_calls",
+        ),
+        // Calls that nobody can answer
+        chat(json!({"content": null, "tool_calls": [null]}), "tool_calls"),
+        chat(
+            json!({"content": null, "tool_calls": [{"id": "c1"}]}),
+            "tool_calls",
+        ),
+        chat(
+            json!({"content": null, "function_call": {}}),
+            "function_call",
+        ),
         // Nothing says that these are whole.
         answer(json!({"choices": [{"message": {"content": rule}, "finish_reason": null}]})),
         answer(json!({"choices": [{"message": {"content": rule}}]})),
@@ -355,14 +390,14 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     let report = api.generate_batch_report(&results, None, &report).await;
     let report = report.unwrap();
     assert_eq!(report.total_responses, lines.len());
-    assert_eq!(report.successful_responses, 11);
+    assert_eq!(report.successful_responses, 13);
     assert_eq!(report.yara_rules_found, 2);
     let mut types: Vec<_> = report.error_types.into_iter().collect();
     types.sort();
     let expected = [
         ("a new reason", 1),
         ("content_filter", 1),
-        ("empty", 22),
+        ("empty", 25),
         ("incomplete", 5),
         ("length", 1),
         ("max_output_tokens", 1),

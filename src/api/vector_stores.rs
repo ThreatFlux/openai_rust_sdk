@@ -48,7 +48,7 @@
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::polling::poll;
-use crate::api::rest::{next_cursor, path};
+use crate::api::rest::{Cursors, path};
 use crate::error::{OpenAIError, Result};
 use crate::models::shared_traits::StatusEnum;
 use crate::models::vector_stores::{
@@ -847,6 +847,7 @@ impl VectorStoresApi {
     async fn all_vector_stores(&self) -> Result<ListVectorStoresResponse> {
         let mut params = ListVectorStoresParams::new().with_limit(100);
         let mut stores = Vec::new();
+        let mut cursors = Cursors::default();
         loop {
             let page = self.list_vector_stores(Some(params.clone())).await?;
             let more = page.has_more;
@@ -855,7 +856,7 @@ impl VectorStoresApi {
             if !more {
                 return Ok(ListVectorStoresResponse::with_data(stores));
             }
-            let next = next_cursor(page.last_id.or(last), params.after.as_ref())?;
+            let next = cursors.next(page.last_id.or(last))?;
             params = params.with_after(next);
         }
     }
