@@ -1,6 +1,6 @@
 //! YARA processing utilities for batch results
 
-use regex::{Captures, Regex};
+use regex::{Captures, Match, Regex};
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
@@ -24,22 +24,28 @@ impl YaraProcessor {
     ///
     /// This is the first Markdown code block with a rule, one marked as `yara` before others, or
     /// else the first rule in the text, with the rules that follow it directly. Without a rule,
-    /// such as `rule name { condition: true }`, it is `None`.
+    /// such as `rule name { condition: true }`, it is `None`. A rule is never put together from a
+    /// block and the text around it.
     pub fn extract_yara_rule(content: &str) -> Option<String> {
         let mut parts = fenced_blocks(content);
-        if parts.blocks.is_empty() {
+        if parts.blocks.is_empty() && parts.unclosed.is_none() {
             parts = split_code_blocks(content);
         }
         let (marked, others): (Vec<_>, Vec<_>) = parts
             .blocks
             .into_iter()
             .partition(|(mark, _)| is_yara(mark));
-        let mut blocks = marked.into_iter().chain(others);
         // A rule in a string or a comment of code is no rule.
-        let in_code = |code| first_rules(code, blank_literals(code).into());
+        let in_code = |code| {
+            let code = without_introduction(code);
+            first_rules(code, blank_literals(code).into())
+        };
+        let mut blocks = marked
+            .into_iter()
+            .chain(others)
+            .map(|(_, code)| code.trim());
         blocks
-            .find_map(|(_, code)| {
-                let code = code.trim();
+            .find_map(|code| {
                 if Self::validate_yara_rule(code) {
                     Some(code)
                 } else {
@@ -48,18 +54,10 @@ impl YaraProcessor {
             })
             // Quotes and slashes in prose aren't literals.
             .or_else(|| {
-                parts
-                    .text
-                    .iter()
-                    .find_map(|text| first_rules(text, (*text).into()))
+                let mut text = parts.text.iter();
+                text.find_map(|text| first_rules(text, (*text).into()))
             })
             .or_else(|| parts.unclosed.and_then(in_code))
-            // The backticks may be in a string of the rule, though no rule goes on after a block.
-            // In a path such as `/tmp/*` before a rule, no comment starts.
-            .or_else(|| {
-                first_rules(content, blank(content, false).into())
-                    .filter(|rule| !blank_literals(rule).contains("```"))
-            })
             .map(ToString::to_string)
     }
 
@@ -110,29 +108,56 @@ static CONDITION: LazyLock<Regex> =
 /// The code with spaces in place of comments and of the text in strings and regular expressions.
 /// The rest stays where it is.
 pub(crate) fn blank_literals(code: &str) -> String {
-    blank(code, true)
+    blank(code, |_| true)
 }
 
-/// The code with spaces in place of the text in strings and regular expressions, and of comments
-/// if `comments` says so
-fn blank(code: &str, comments: bool) -> String {
-    LITERAL
-        .replace_all(code, |literal: &Captures<'_>| {
-            // What comes before a regular expression isn't a part of it, but can have comments.
-            let before = literal.get(1).map_or("", |before| before.as_str());
-            let text = &literal[0][before.len()..];
-            let before = COMMENT.replace_all(before, |c: &Captures<'_>| " ".repeat(c[0].len()));
+/// The same as [`blank_literals`] for the literals that `is_literal` accepts by their position
+fn blank(code: &str, is_literal: impl Fn(Match<'_>) -> bool) -> String {
+    let mut blank = String::with_capacity(code.len());
+    let mut position = 0;
+    while let Some(literal) = LITERAL.captures_at(code, position) {
+        let all = literal.get_match();
+        if !is_literal(all) {
+            // The next one can start inside of this one.
+            let end = all.start() + 2;
+            blank.push_str(&code[position..end]);
+            position = end;
+            continue;
+        }
+        blank.push_str(&code[position..all.start()]);
+        position = all.end();
+        // What comes before a regular expression isn't a part of it, but can have comments.
+        let before = literal.get(1).map_or("", |before| before.as_str());
+        blank += &COMMENT.replace_all(before, |c: &Captures<'_>| " ".repeat(c[0].len()));
+        let text = &all.as_str()[before.len()..];
+        if text.starts_with("//") || text.starts_with("/*") || text.len() < 2 {
+            blank += &" ".repeat(text.len());
+        } else {
             let mark = &text[..1];
-            let is_comment = text.starts_with("//") || text.starts_with("/*");
-            if is_comment && !comments {
-                text.to_string()
-            } else if is_comment || text.len() < 2 {
-                " ".repeat(text.len())
-            } else {
-                format!("{before}{mark}{}{mark}", " ".repeat(text.len() - 2))
-            }
-        })
-        .into_owned()
+            blank.extend([mark, &" ".repeat(text.len() - 2), mark]);
+        }
+    }
+    blank + &code[position..]
+}
+
+/// Code without the sentences before it, such as `It scans src/*:`, in which a path starts no
+/// comment
+fn without_introduction(code: &str) -> &str {
+    let mut start = 0;
+    for line in code.split_inclusive('\n') {
+        let sentence = line.trim();
+        let is_sentence = sentence.starts_with(|c: char| c.is_ascii_uppercase())
+            && sentence.ends_with(['.', ':'])
+            && !sentence.contains(['{', '}', '=', '$', '"'])
+            && line
+                .match_indices("/*")
+                .all(|(open, _)| is_path(code, start + open));
+        if !is_sentence && !sentence.is_empty() {
+            break;
+        }
+        start += line.len();
+    }
+    &code[start..]
 }
 
 /// Imports and includes
@@ -184,7 +209,7 @@ fn last_rule_end(code: &str, mut end: usize) -> usize {
     end
 }
 
-/// Whether the text at this position is in a comment. `//` in an address doesn't start one, and
+/// Whether the prose at this position is in a comment. `//` in an address doesn't start one, and
 /// neither does the end of a path such as `src/*`.
 fn is_commented(text: &str, position: usize) -> bool {
     let before = &text[..position];
@@ -210,7 +235,8 @@ fn is_path(text: &str, open: usize) -> bool {
 }
 
 /// Where a rule ends whose body starts at `body`, after the brace, and whether it has a condition
-/// outside of inner braces. `None` if the body isn't closed. The code has no literals any more.
+/// outside of inner braces. `None` if the body isn't closed, or only after a fence. The code has no
+/// literals any more.
 fn rule_end(code: &str, body: usize) -> Option<(usize, bool)> {
     let mut depth = 1;
     let mut section = body;
@@ -225,7 +251,9 @@ fn rule_end(code: &str, body: usize) -> Option<(usize, bool)> {
         }
         depth -= 1;
         if depth == 0 {
-            return Some((section, has_condition));
+            // No rule goes on after the end of its code block.
+            let has_fence = ["```", "~~~"].iter().any(|f| code[body..i].contains(f));
+            return (!has_fence).then_some((section, has_condition));
         }
     }
     None
@@ -251,51 +279,141 @@ struct Parts<'a> {
     unclosed: Option<&'a str>,
 }
 
-/// The code blocks of a text. A fence has a line of its own, so three backticks in a string don't
-/// end the block.
-fn fenced_blocks(content: &str) -> Parts<'_> {
-    let (mut blocks, mut text) = (Vec::new(), Vec::new());
-    // The fence, the mark, the start of its line and the start of the code
-    let mut open: Option<(&str, &str, usize, usize)> = None;
-    let (mut position, mut text_start) = (0, 0);
-    for line in content.split_inclusive('\n') {
-        let line_start = position;
-        position += line.len();
-        let line = line.trim();
-        let mark = line.trim_start_matches(['`', '~']);
-        let fence = &line[..line.len() - mark.len()];
-        match open {
-            Some((opened, language, start, code)) => {
-                if mark.is_empty() && fence.starts_with(opened) {
-                    text.push(&content[text_start..start]);
-                    blocks.push((language, &content[code..line_start]));
-                    text_start = position;
-                    open = None;
-                }
-            }
-            None if ["```", "~~~"].iter().any(|start| fence.starts_with(start))
-                && !mark.contains('`') =>
-            {
-                open = Some((fence, mark.trim(), line_start, position));
-            }
-            None => {}
+/// The first word or comment of code that follows the mark of a block on its line
+static CODE_AFTER_MARK: LazyLock<Regex> = LazyLock::new(|| {
+    let keyword = r"\b(?:import|include|private|global|rule)(?:\s|/|$)";
+    Regex::new(&format!(r"/\*|(?:^|\s)//|{keyword}")).expect("the pattern is valid")
+});
+
+/// Where code starts on the line of a mark, if it does. Attributes such as `title="rule a"` are
+/// none.
+fn code_after_mark(line: &str) -> Option<usize> {
+    let line = blank(line, |literal| !literal.as_str().starts_with('/'));
+    Some(CODE_AFTER_MARK.find(&line)?.start())
+}
+
+/// A line that opens or closes a code block
+struct Fence<'a> {
+    /// Its backticks or tildes
+    marks: &'a str,
+    /// Where it starts
+    start: usize,
+    /// The rest of the line
+    rest: &'a str,
+}
+
+impl<'a> Fence<'a> {
+    /// The fence on a line that starts at `start`
+    fn on_line(line: &'a str, start: usize) -> Option<Self> {
+        let marks_on = line.trim_start();
+        let mark = if marks_on.starts_with('~') { '~' } else { '`' };
+        let rest = marks_on.trim_start_matches(mark);
+        let marks = &marks_on[..marks_on.len() - rest.len()];
+        (marks.len() >= 3).then_some(Self {
+            marks,
+            start: start + line.len() - marks_on.len(),
+            rest,
+        })
+    }
+}
+
+/// A code block that is not closed yet
+struct Block<'a> {
+    /// The fence that opens it
+    fence: Fence<'a>,
+    /// Its mark, which can be empty
+    language: &'a str,
+    /// Where its code starts
+    code: usize,
+    /// Where a fence on the line of the last code would close it
+    inline_end: Option<usize>,
+}
+
+impl<'a> Block<'a> {
+    /// The block that a fence opens. Only code can follow its mark on the line.
+    fn open(content: &str, fence: Fence<'a>) -> Self {
+        let mark = fence.rest;
+        let rest = fence.start + fence.marks.len();
+        let code = code_after_mark(mark);
+        let language = mark[..code.unwrap_or(mark.len())].trim();
+        let code = rest + code.unwrap_or(mark.len());
+        let inline_end = blank_literals(&content[code..])
+            .find(fence.marks)
+            .map(|end| code + end);
+        Self {
+            fence,
+            language,
+            code,
+            inline_end,
         }
     }
-    let text_end = open.map_or(content.len(), |(_, _, start, _)| start);
-    text.push(&content[text_start..text_end]);
+}
+
+/// The code blocks of a text whose opening fences have lines of their own. The closing one can also
+/// follow the code directly, but isn't in a string or comment then.
+fn fenced_blocks(content: &str) -> Parts<'_> {
+    let (mut blocks, mut text) = (Vec::new(), Vec::new());
+    let mut open: Option<Block<'_>> = None;
+    let (mut position, mut text_start) = (0, 0);
+    while position < content.len() {
+        let rest = &content[position..];
+        let line = &rest[..rest.find('\n').map_or(rest.len(), |end| end + 1)];
+        let line_end = position + line.len();
+        let fence = Fence::on_line(line, position);
+        let Some(block) = open.take() else {
+            open = fence
+                .filter(|fence| !fence.rest.contains('`'))
+                .map(|fence| Block::open(content, fence));
+            // The block can end on the line that opens it.
+            let end = open.as_ref().and_then(|block| block.inline_end);
+            if end.is_none_or(|end| end >= line_end) {
+                position = line_end;
+            }
+            continue;
+        };
+        let closing = fence
+            .filter(|f| f.rest.trim().is_empty() && f.marks.starts_with(block.fence.marks))
+            .map(|_| (position, line_end));
+        let inline = block.inline_end.filter(|end| *end < line_end);
+        let Some((end, next)) = closing.or_else(|| inline.map(|end| (end, end))) else {
+            open = Some(block);
+            position = line_end;
+            continue;
+        };
+        text.push(&content[text_start..block.fence.start]);
+        blocks.push((block.language, &content[block.code..end]));
+        // The fence that ends the code can open the next block.
+        let opens_next = content[position..end].trim().is_empty() && end == next;
+        text_start = if opens_next { end } else { next };
+        position = if opens_next { position } else { line_end };
+        if end == next && !opens_next {
+            text_start +=
+                content[end..].len() - content[end..].trim_start_matches(['`', '~']).len();
+        }
+    }
+    let unclosed = open.as_ref().map(|block| &content[block.code..]);
+    text.push(&content[text_start..open.map_or(content.len(), |block| block.fence.start)]);
     Parts {
         blocks,
         text,
-        unclosed: open.map(|(_, _, _, code)| &content[code..]),
+        unclosed,
     }
 }
 
 /// The same as [`fenced_blocks`] for a text whose fences have no line of their own. Backticks in
-/// strings are no fences.
+/// strings and comments are no fences, though neither an address nor a path starts a comment.
 fn split_code_blocks(content: &str) -> Parts<'_> {
+    let is_literal = |literal: Match<'_>| {
+        let (text, start) = (literal.as_str(), literal.start());
+        if text.starts_with("//") {
+            !content[..start].ends_with(':')
+        } else {
+            !text.starts_with("/*") || text.ends_with("*/") && !is_path(content, start)
+        }
+    };
     let mut parts = Vec::new();
     let mut start = 0;
-    for (fence, mark) in blank(content, false).match_indices("```") {
+    for (fence, mark) in blank(content, is_literal).match_indices("```") {
         parts.push(&content[start..fence]);
         start = fence + mark.len();
     }
@@ -311,11 +429,17 @@ fn split_code_blocks(content: &str) -> Parts<'_> {
         .iter()
         .skip(1)
         .step_by(2)
-        .map(|part| match part.split_once('\n') {
-            Some((language, code)) if !language.trim().contains([' ', '{']) => {
-                (language.trim(), code)
+        .map(|part| {
+            let line = part.lines().next().unwrap_or_default();
+            if let Some(code) = code_after_mark(line) {
+                return (part[..code].trim(), &part[code..]);
             }
-            _ => ("", *part),
+            match part.split_once('\n') {
+                Some((language, code)) if !language.trim().contains([' ', '{']) => {
+                    (language.trim(), code)
+                }
+                _ => ("", *part),
+            }
         })
         .collect();
     Parts {

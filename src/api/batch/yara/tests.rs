@@ -107,6 +107,10 @@ fn a_rule_in_a_string_of_a_cut_off_rule_is_none() {
         "/*\nrule c { condition: true }\n*/".to_string(),
         "x/* rule c { condition: true } */".to_string(),
         "// src/* rule c { condition: true }".to_string(),
+        // The comment isn't closed.
+        "x/* rule c { condition: true }".to_string(),
+        "x/*\nrule c { condition: true }".to_string(),
+        "Old/* version:\nrule c { condition: true }\n*/".to_string(),
         "rule outer : /* rule c { condition: true }".to_string(),
         format!("rule outer {{ strings: $b = \"```\" {inner}"),
         // The start of the rule is missing.
@@ -116,6 +120,7 @@ fn a_rule_in_a_string_of_a_cut_off_rule_is_none() {
             format!("```yara\n{code}\n```"),
             format!("Here it is:\n~~~\n{code}\n~~~\nIt isn't done."),
             format!("```yara {code} ```"),
+            format!("Here it is: ```{code}```"),
             format!("```yara\n{code}"),
         ] {
             assert_eq!(YaraProcessor::extract_yara_rule(&text), None, "{text}");
@@ -123,6 +128,20 @@ fn a_rule_in_a_string_of_a_cut_off_rule_is_none() {
     }
     let prose = format!("Here it is: rule outer {{ strings: {inner}");
     assert_eq!(YaraProcessor::extract_yara_rule(&prose), None);
+    // The text after the block has the brace that is missing in it.
+    for fence in ["~~~", "```", "~~~~"] {
+        let cut_off = "rule demo { condition: true";
+        for text in [
+            format!("{fence}yara\n{cut_off}\n{fence}\nExplanation }}"),
+            format!("{cut_off}\n{fence}\nExplanation }}\n{fence}\n}}"),
+            format!("{fence}yara {cut_off} {fence} and }}"),
+            format!("{fence}yara\n{cut_off} {fence} and }}\n{fence}"),
+            format!("{fence}yara\n{cut_off}\n{fence}yara\n}}\n{fence}"),
+            format!("{fence}yara\n// a\n{cut_off} {fence}\nand }}"),
+        ] {
+            assert_eq!(YaraProcessor::extract_yara_rule(&text), None, "{text}");
+        }
+    }
     // A complete rule after it still counts.
     let rule = "rule new { condition: true }";
     for text in [
@@ -227,6 +246,7 @@ fn slashes_stars_and_backticks_in_a_rule_change_nothing() {
     for rule in [
         "rule a { condition: filesize / 1024 > 500 }",
         "rule a { strings: $a = /x}\\/{2}/ condition: $a and (filesize)/2 > 1 }",
+        "rule a { /* ``` */ condition: true // ```\n }",
         "rule a { condition: for any s in (/a}/, /b{/) : (s matches /c}/) }",
         "rule a {\n strings:\n  $a = \"```powershell\" nocase\n condition:\n  $a\n}",
         "rule a { strings: $a = \"```\" $b = \"rule b { condition: true }\" condition: $a or $b }",
@@ -248,6 +268,15 @@ fn slashes_stars_and_backticks_in_a_rule_change_nothing() {
         format!("```yara\nIt scans src/*:\n{rule}\n// and /tmp/*\n```"),
         format!("```yara\n/* rule b {{ condition: true }} */\n...\n{rule}\n```"),
         format!("~~~yara\nIt scans /tmp/* files:\n{rule}\n~~~"),
+        format!("It scans /tmp/* files:\n~~~yara\n{rule}\n~~~\nand src/*"),
+        format!("It scans /tmp/* files: ```yara {rule} ```"),
+        format!("```yara {rule}\n```"),
+        format!("```yara\n{rule}```\nand }}"),
+        format!("```yara {rule} ``` and }}"),
+        format!("~~~yara {rule} ~~~ and\nmore"),
+        format!("~~~yara\nrule b {{ condition: true\n~~~yara\n{rule}\n~~~"),
+        format!("````yara\n```\n{rule}\n````"),
+        format!("```yara title=\"rule b\"\n{rule}\n```"),
     ] {
         let found = YaraProcessor::extract_yara_rule(&text);
         assert_eq!(found.as_deref(), Some(rule), "{text}");

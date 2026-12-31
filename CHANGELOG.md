@@ -226,7 +226,7 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   - Extracted YARA rules keep their imports, also with a comment in between, and the rules that
     follow them. A block marked as `yara` comes before others. Divisions, paths such as `src/*`
     and backticks in a rule no longer cut it off. A rule in a string or comment of a rule that is
-    cut off isn't taken.
+    cut off isn't taken, nor is a rule that ends after its code block.
 - `create_batch` and `create_automation` are never sent twice, whatever the retry policy is.
 - `upload_batch_file` checks the file, and `modify_vector_store` the settings, before sending.
 - `OpenAIError::parsing` creates a `ParseError` instead of an `InvalidRequest`. Replies that
