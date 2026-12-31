@@ -109,6 +109,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(refusal) = response.refusal() {
         return Err(format!("the model refused: {refusal}").into());
     }
+    if response.is_completed() && response.has_partial_message() {
+        return Err("the answer was cut off".into());
+    }
     if !response.is_completed() {
         let reason = response.incomplete_reason();
         let reason = reason.map(|reason| reason.as_str().to_owned());

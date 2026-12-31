@@ -733,6 +733,15 @@ async fn a_function_conversation_answers_every_reply_in_turn() {
     first.assert_calls_async(2).await;
 }
 
+/// A completed response with a whole call of `get_time`, next to a message that isn't whole
+fn partial_message(status: &str) -> Value {
+    let mut text = text_item("Let me che");
+    text["status"] = json!(status);
+    let call = json!({"type": "function_call", "id": "fc_1", "call_id": "call_1",
+        "name": "get_time", "arguments": "{}", "status": "completed"});
+    response("resp_1", "completed", json!([text, call]))
+}
+
 /// The same chat completion with a finish reason of null and without one
 fn without_finish_reason(reply: &Value) -> [Value; 2] {
     let (mut null, mut missing) = (reply.clone(), reply.clone());
@@ -756,6 +765,9 @@ async fn a_function_conversation_does_not_run_the_calls_of_a_cut_off_answer() {
     for status in UNFINISHED {
         let reply = response("resp_1", status, json!([call]));
         replies.push(("gpt-6-luna", RESPONSES, reply));
+    }
+    for status in ["incomplete", "in_progress"] {
+        replies.push(("gpt-6-luna", RESPONSES, partial_message(status)));
     }
     let chat = |arguments: &str| {
         completion(json!({"role": "assistant", "content": null, "tool_calls": [
@@ -1167,7 +1179,9 @@ async fn cut_off_calls_are_not_pending() {
     for cut in cuts {
         cases.push(("gpt-4.1", CHAT, completion(calls("call_0")), cut));
     }
-    for cut in UNFINISHED.map(partial).into_iter().chain([cut_response]) {
+    let messages = ["incomplete", "in_progress"].map(partial_message);
+    let cuts = UNFINISHED.map(partial).into_iter().chain([cut_response]);
+    for cut in cuts.chain(messages) {
         cases.push(("gpt-6-luna", RESPONSES, whole_response.clone(), cut));
     }
     for (model, path, whole, cut) in cases {

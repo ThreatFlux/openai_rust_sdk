@@ -175,8 +175,9 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   - A response that isn't finished has the finish reason `length` at the token limit, the
     reason of the API such as `content_filter`, or else `incomplete`, but never `tool_calls`.
     `is_incomplete()` covers them all.
-  - An answer with a message that was cut off counts as cut off, in batch results as well, even
-    if its response is complete otherwise.
+  - An answer with a message that was cut off counts as cut off, in batch results and function
+    calls as well, even if its response is complete otherwise.
+    `ResponseObject::has_partial_message` tells. `is_completed` is only about the response.
   - Batch reports count answers that were refused or cut off, and lines that can't be
     read or have no answer, as errors, also when a cut-off response has no output at all.
     No YARA rule is taken from such answers, nor from text or a code block without a

@@ -270,7 +270,8 @@ async fn demo_image_generation(api: &OpenAIClient) {
                 item.item_type == "image_generation_call" && image.is_some_and(|i| !i.is_empty())
             });
             let count = images.count();
-            if count == 0 || response.refusal().is_some() || !response.is_completed() {
+            let is_whole = response.is_completed() && !response.has_partial_message();
+            if count == 0 || response.refusal().is_some() || !is_whole {
                 common::count_problem();
             }
             match count {
@@ -280,7 +281,9 @@ async fn demo_image_generation(api: &OpenAIClient) {
             println!("{}", response.output_text());
             if let Some(refusal) = response.refusal() {
                 println!("(The model refused: {refusal})");
-            } else if !response.is_completed() {
+            } else if response.is_completed() && !is_whole {
+                println!("(The answer was cut off)");
+            } else if !is_whole {
                 println!("(The answer isn't complete: {:?})", response.status);
             }
         }

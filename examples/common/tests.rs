@@ -315,3 +315,22 @@ fn a_saved_result_overwrites_no_file() {
     assert_eq!(second, directory.path().join("output-2"));
     assert_eq!(std::fs::read_dir(second).unwrap().count(), 0);
 }
+
+#[test]
+fn only_a_partial_message_of_the_assistant_is_a_problem() {
+    let message = |role: &str, status: &str| {
+        serde_json::json!({"type": "message", "role": role, "status": status,
+            "content": [{"type": "output_text", "text": "Hello"}]})
+    };
+    for (first, second, problem) in [
+        ("completed", "completed", None),
+        ("incomplete", "completed", None),
+        ("completed", "incomplete", Some("the answer was cut off")),
+        ("completed", "in_progress", Some("the answer was cut off")),
+    ] {
+        let response = serde_json::json!({"id": "resp_1", "object": "response",
+            "status": "completed", "output": [message("user", first), message("assistant", second)]});
+        let response = serde_json::from_value(response).unwrap();
+        assert_eq!(response_problem(&response).as_deref(), problem);
+    }
+}

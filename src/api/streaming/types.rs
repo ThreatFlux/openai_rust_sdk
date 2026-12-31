@@ -66,6 +66,9 @@ pub enum FunctionStreamEvent {
         arguments_delta: String,
     },
     /// Function call completed. A call that was cut off is only in the final response.
+    ///
+    /// The rest of the answer can still end early. Wait for [`Completed`](Self::Completed) and
+    /// check its response before you run the call.
     FunctionCallCompleted {
         /// The completed function call
         call: FunctionCall,

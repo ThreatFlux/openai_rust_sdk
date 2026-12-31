@@ -534,6 +534,7 @@ async fn a_batch_answer_with_a_partial_message_counts_as_an_error() {
     let partial = |status: &str| message(json!("assistant"), json!(status));
     let computer =
         |status: &str| json!({"type": "computer_call", "call_id": "c", "status": status});
+    let done = || json!({"type": "computer_call_output", "call_id": "c"});
     for (output, problem) in [
         (vec![whole()], None),
         (vec![message(Value::Null, Value::Null)], None),
@@ -556,6 +557,9 @@ async fn a_batch_answer_with_a_partial_message_counts_as_an_error() {
         ),
         (vec![computer("incomplete")], Some("incomplete")),
         (vec![whole(), computer("incomplete")], Some("incomplete")),
+        (vec![computer("in_progress")], Some("incomplete")),
+        (vec![whole(), computer("in_progress")], Some("incomplete")),
+        (vec![whole(), computer("in_progress"), done()], None),
         (vec![whole(), computer("completed")], None),
     ] {
         let line = answer(json!({"object": "response", "status": "completed", "output": output}));

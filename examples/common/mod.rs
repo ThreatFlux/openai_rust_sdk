@@ -517,10 +517,10 @@ pub fn response_problem(response: &ResponseObject) -> Option<String> {
     if let Some(refusal) = response.refusal() {
         return Some(format!("the model refused: {refusal}"));
     }
-    let mut messages = response.output.iter().filter(|m| m.item_type == "message");
-    let is_partial = messages.any(|m| m.status.as_ref().is_some_and(|s| s != "completed"));
     match response.status {
-        ResponseStatus::Completed if is_partial => Some("the answer was cut off".to_string()),
+        ResponseStatus::Completed if response.has_partial_message() => {
+            Some("the answer was cut off".to_string())
+        }
         ResponseStatus::Completed => {
             let text = response.output_text();
             (text.trim().is_empty()).then(|| "the answer has no text".to_string())

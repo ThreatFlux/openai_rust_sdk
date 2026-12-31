@@ -33,7 +33,9 @@ pub use endpoint_requests::{
     CompactResponseRequest, CompactedResponse, CompactionTokenDetails, CompactionUsage,
     RetrieveResponseOptions,
 };
-pub(crate) use legacy::{finished_call_of, function_call_of, is_cut_off, read_calls};
+pub(crate) use legacy::{
+    assistant_messages, finished_call_of, function_call_of, is_cut_off, read_calls,
+};
 pub use legacy::{from_legacy_request, to_legacy_response};
 pub use multi_agent::{
     AgentMessage, MultiAgentAction, MultiAgentCall, MultiAgentCallOutput, MultiAgentConfig,
@@ -273,7 +275,16 @@ impl ResponseObject {
         (!refusal.is_empty()).then_some(refusal)
     }
 
-    /// Whether the response completed successfully
+    /// Whether a message of the assistant was cut off or isn't finished. The status of the
+    /// response doesn't tell, so check this too before you use the text or run a tool call.
+    #[must_use]
+    pub fn has_partial_message(&self) -> bool {
+        let mut messages = self.output.iter().filter(|m| m.is_assistant_message());
+        messages.any(is_cut_off)
+    }
+
+    /// Whether the response completed successfully. One of its messages can still be partial: see
+    /// [`has_partial_message`](Self::has_partial_message).
     #[must_use]
     pub fn is_completed(&self) -> bool {
         matches!(self.status, ResponseStatus::Completed)

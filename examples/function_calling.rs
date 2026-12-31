@@ -290,9 +290,10 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
         .await?;
 
     println!("Streaming function calls...");
+    let mut calls = Vec::new();
     let mut ended = false;
     while let Some(event) = stream.next().await {
-        ended = print_stream_event(event.inspect_err(|_| println!())?);
+        ended = print_stream_event(event.inspect_err(|_| println!())?, &mut calls);
         if ended {
             break;
         }
@@ -305,8 +306,9 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
     Ok(())
 }
 
-/// Show an event of the stream and run a call that is complete. Returns whether the stream ended.
-fn print_stream_event(event: FunctionStreamEvent) -> bool {
+/// Show an event of the stream. The calls are run at the end, once the answer is known to be whole.
+/// Returns whether the stream ended.
+fn print_stream_event(event: FunctionStreamEvent, calls: &mut Vec<FunctionCall>) -> bool {
     match event {
         FunctionStreamEvent::ContentDelta { content } => {
             print!("{content}");
@@ -326,10 +328,14 @@ fn print_stream_event(event: FunctionStreamEvent) -> bool {
         FunctionStreamEvent::FunctionCallCompleted { call } => {
             println!("\n✅ Function call completed: {}", call.name);
             println!("   Final arguments: {}", call.arguments);
-            let result = run_function(&call);
-            println!("   Result: {}", result.output);
+            calls.push(call);
         }
         FunctionStreamEvent::Completed { response } => {
+            if common::is_whole(&response) {
+                for call in calls {
+                    println!("   Result of {}: {}", call.name, run_function(call).output);
+                }
+            }
             println!("\n{}", stream_ending(&response));
             return true;
         }
@@ -350,7 +356,7 @@ fn stream_ending(response: &ResponseResult) -> String {
     if response.is_incomplete() {
         common::count_problem();
         let reason = reason.unwrap_or("unknown reason");
-        format!("⚠️ The answer ended early ({reason}), so its last call isn't run.")
+        format!("⚠️ The answer ended early ({reason}), so its calls aren't run.")
     } else if !common::is_whole(response) {
         format!(
             "⚠️ The model didn't answer: {}",

@@ -1,5 +1,6 @@
 use crate::models::functions::FunctionCall;
 use crate::models::responses::response_types::ended_early;
+use crate::models::responses_v2::{assistant_messages, is_cut_off};
 use serde_json::Value;
 
 use super::client::{FunctionCallEvent, FunctionsApi};
@@ -23,7 +24,8 @@ pub struct FunctionResponseResult {
 
 impl FunctionResponseResult {
     /// Whether the answer ended early, for example at a token limit or a content filter, or
-    /// isn't finished yet, or doesn't say how it ended.
+    /// isn't finished yet, or doesn't say how it ended. So is a completed response with a message
+    /// that was cut off or isn't finished.
     ///
     /// Its calls may be partial then, so they shouldn't be run. The client doesn't count them
     /// as pending.
@@ -31,7 +33,9 @@ impl FunctionResponseResult {
     pub fn is_incomplete(&self) -> bool {
         // Only a response object has a status. Its output can be missing.
         if self.response["output"].is_array() || self.response["status"].is_string() {
-            return self.response["status"] != "completed";
+            let output = self.response["output"].as_array();
+            return self.response["status"] != "completed"
+                || assistant_messages(output.map_or(&[], Vec::as_slice)).any(|m| is_cut_off(&m));
         }
         ended_early(self.response["choices"][0]["finish_reason"].as_str())
     }

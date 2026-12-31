@@ -4,6 +4,7 @@ use super::{
     BTreeMap, CreateResponseRequest, Instructions, Map, ResponseInput, ResponseItem,
     ResponseObject, ResponseStatus, ResponseUsage, Value, json,
 };
+use crate::error::read_value;
 use crate::models::functions::FunctionCall;
 use crate::models::models::classification::base_model;
 use crate::models::responses::response_types::ended_early;
@@ -131,7 +132,6 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
 /// be cut off. A response that isn't finished yet, such as one that runs in the background,
 /// counts as incomplete too, and so does one with a message that was cut off.
 fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> String {
-    let mut messages = response.output.iter().filter(|m| m.is_assistant_message());
     let reason = match response.status {
         ResponseStatus::Incomplete => match response
             .extra
@@ -144,7 +144,7 @@ fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> String {
             Some(reason) if ended_early(Some(reason)) => reason,
             _ => "incomplete",
         },
-        ResponseStatus::Completed if messages.any(is_cut_off) => "incomplete",
+        ResponseStatus::Completed if response.has_partial_message() => "incomplete",
         ResponseStatus::Completed if has_calls => "tool_calls",
         ResponseStatus::Completed => "stop",
         _ => "incomplete",
@@ -180,6 +180,12 @@ pub fn function_call_of(item: &ResponseItem) -> Option<FunctionCall> {
     let call = extract_call_from_item(item)?;
     let arguments = call.arguments_text.unwrap_or_default();
     Some(FunctionCall::new(call.id?, call.name, arguments))
+}
+
+/// The messages in the raw output of a response that hold its answer
+pub fn assistant_messages(output: &[Value]) -> impl Iterator<Item = ResponseItem> {
+    let items = output.iter().filter_map(|item| read_value(item).ok());
+    items.filter(ResponseItem::is_assistant_message)
 }
 
 /// Whether the model was stopped while it wrote this item. Not every item has a status.

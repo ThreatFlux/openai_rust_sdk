@@ -5,10 +5,10 @@
 
 use crate::api::base::HttpClient;
 use crate::api::functions::extraction::{check_calls, parse_tool_calls};
-use crate::error::{OpenAIError, Result, read_value};
+use crate::error::{OpenAIError, Result};
 use crate::models::functions::FunctionCall;
 use crate::models::responses::response_types::ended_early;
-use crate::models::responses_v2::{ResponseItem, is_cut_off};
+use crate::models::responses_v2::{assistant_messages, is_cut_off};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::path::{Component, Path};
@@ -326,18 +326,11 @@ fn read_output(body: &Value) -> (bool, Option<String>, bool) {
     let reason = status.unwrap_or_else(|| Some("incomplete".to_string()));
     let reason = reason.or_else(|| response_calls(output).is_none().then(invalid_calls));
     // The status of the response doesn't cover its items.
+    let mut calls = output.iter().filter(|item| is_open_call(item, output));
     let is_partial = messages.iter().any(is_cut_off)
-        || output
-            .iter()
-            .any(|item| item["status"] == "incomplete" && is_answer(item, output));
+        || calls.any(|call| call["status"].as_str().is_some_and(|s| s != "completed"));
     let reason = reason.or_else(|| is_partial.then(|| "incomplete".to_string()));
     (refused, reason, has_other)
-}
-
-/// The messages in the output of a response that hold its answer
-fn assistant_messages(output: &[Value]) -> impl Iterator<Item = ResponseItem> {
-    let items = output.iter().filter_map(|item| read_value(item).ok());
-    items.filter(ResponseItem::is_assistant_message)
 }
 
 /// Why a reply with a status isn't complete. `None` if it is, or has no status.
@@ -377,14 +370,23 @@ fn is_answer(item: &Value, output: &[Value]) -> bool {
     match item["type"].as_str() {
         Some("image_generation_call") => is_filled(&item["result"]),
         Some("mcp_approval_request") => is_filled(&item["id"]),
-        // A call that the API ran itself comes with its output.
-        Some(kind) if !is_output(kind) && is_filled(&item["call_id"]) => {
-            !output.iter().any(|other| {
-                other["type"].as_str().is_some_and(is_output) && other["call_id"] == item["call_id"]
-            })
-        }
-        _ => false,
+        _ => is_open_call(item, output),
     }
+}
+
+/// Whether an item is a call that the client has to answer. One that the API ran itself comes with
+/// its output.
+fn is_open_call(item: &Value, output: &[Value]) -> bool {
+    let is_output = |item: &Value| {
+        item["type"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("_output"))
+    };
+    let mut outputs = output.iter().filter(|other| is_output(other));
+    item["type"].is_string()
+        && !is_output(item)
+        && is_filled(&item["call_id"])
+        && !outputs.any(|other| other["call_id"] == item["call_id"])
 }
 
 /// The calls of functions and custom tools in the output of a response. `None` if the client can't
@@ -406,11 +408,6 @@ fn response_calls(output: &[Value]) -> Option<Vec<FunctionCall>> {
         calls.push(FunctionCall::new(id, name, input.as_str()?));
     }
     check_calls(&calls, None).is_ok().then_some(calls)
-}
-
-/// Whether an item of this type is the output of a call
-fn is_output(kind: &str) -> bool {
-    kind.ends_with("_output")
 }
 
 /// Whether the request of a batch output line failed. A successful line has an `error`
