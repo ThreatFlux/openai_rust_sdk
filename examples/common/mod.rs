@@ -4,6 +4,7 @@
 //! to reduce code duplication and improve maintainability.
 
 use futures::StreamExt;
+use openai_rust_sdk::api::batch::{Batch, BatchReport, BatchRequestCounts};
 use openai_rust_sdk::api::functions::FunctionResponseResult;
 use openai_rust_sdk::api::streaming::ResponseStream;
 use openai_rust_sdk::models::responses::ResponseResult;
@@ -12,6 +13,7 @@ use openai_rust_sdk::models::responses_v2::{
 };
 use openai_rust_sdk::{OpenAIError, Timestamp};
 use std::env;
+use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The key in the environment, unless it's blank
@@ -112,6 +114,12 @@ pub fn get_api_key_or_default(default_key: &str) -> String {
     api_key().unwrap_or_else(|| default_key.to_string())
 }
 
+/// A number of tokens. Zero stands for a reply without it, because no reply takes none.
+#[allow(dead_code)]
+pub fn show_tokens(tokens: u32) -> String {
+    show((tokens > 0).then_some(tokens))
+}
+
 /// A size in bytes, which a reply may leave out
 #[allow(dead_code)]
 pub fn show_bytes(bytes: Option<u64>) -> String {
@@ -140,6 +148,52 @@ pub fn show_time(timestamp: Option<u64>) -> String {
             || format!("Unix time {timestamp}"),
             |time| time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
         )
+}
+
+/// The numbers of requests of a batch. A reply may leave them out, and a new batch has none yet.
+#[allow(dead_code)]
+pub fn show_counts(counts: &BatchRequestCounts) -> String {
+    if counts.total == 0 {
+        return "not reported".to_string();
+    }
+    format!(
+        "{} total, {} completed, {} failed",
+        counts.total, counts.completed, counts.failed
+    )
+}
+
+/// Say which files hold what is left of a batch that ended early
+#[allow(dead_code)]
+pub fn print_partial_files(batch: &Batch) {
+    let shown = |id: &Option<String>| id.clone().unwrap_or_else(|| "none".to_string());
+    println!("   Requests: {}", show_counts(&batch.request_counts));
+    println!(
+        "   File with the partial results: {}",
+        shown(&batch.output_file_id)
+    );
+    println!(
+        "   File with the errors of requests that failed or didn't run: {}",
+        shown(&batch.error_file_id)
+    );
+}
+
+/// Say how a completed batch went, from its downloaded files and its counts
+#[allow(dead_code)]
+pub fn batch_outcome(report: &BatchReport, counts: &BatchRequestCounts) -> String {
+    let (failed, total) = (report.error_responses, report.total_responses);
+    let missing = (counts.total as usize).saturating_sub(total);
+    if total == 0 {
+        "⚠️ The batch has no responses.".to_string()
+    } else if missing > 0 || counts.failed as usize > failed {
+        format!(
+            "⚠️ The files hold {total} responses, {failed} of them errors, but the batch reports: {}.",
+            show_counts(counts)
+        )
+    } else if failed == 0 {
+        "🎉 Every request succeeded!".to_string()
+    } else {
+        format!("⚠️ {failed} of {total} requests gave no usable answer.")
+    }
 }
 
 /// Calls that failed or gave no whole answer
@@ -281,11 +335,13 @@ pub async fn print_stream(mut stream: ResponseStream) -> Streamed {
         for choice in chunk.choices {
             if let Some(content) = choice.delta.content {
                 print!("{content}");
+                std::io::stdout().flush().ok();
                 text.push_str(&content);
                 chunks += 1;
             }
             if let Some(refusal) = choice.delta.refusal {
                 print!("{refusal}");
+                std::io::stdout().flush().ok();
                 refused = true;
             }
             match choice.finish_reason.as_deref() {
@@ -366,11 +422,37 @@ mod tests {
         assert_eq!(show_bytes(None), "not reported");
         assert_eq!(show_bytes(Some(0)), "0 bytes");
         assert_eq!(show(None::<u32>), "not reported");
+        assert_eq!(show_tokens(0), "not reported");
+        assert_eq!(show_tokens(7), "7");
         assert_eq!(show(Some(0)), "0");
         assert_eq!(show_time(None), "not reported");
         assert_eq!(show_time(Some(0)), "1970-01-01 00:00:00 UTC");
         assert_eq!(show_time(Some(1_798_700_000)), "2026-12-31 06:53:20 UTC");
         assert_eq!(show_time(Some(u64::MAX)), format!("Unix time {}", u64::MAX));
+    }
+
+    #[test]
+    fn a_batch_without_counts_is_not_a_success() {
+        let mut counts = BatchRequestCounts::default();
+        assert_eq!(show_counts(&counts), "not reported");
+        (counts.total, counts.completed, counts.failed) = (3, 1, 2);
+        assert_eq!(show_counts(&counts), "3 total, 1 completed, 2 failed");
+
+        let mut report = BatchReport::default();
+        let none = BatchRequestCounts::default();
+        assert!(batch_outcome(&report, &none).starts_with("⚠️"));
+        report.add_successful_response(1, false);
+        let whole = "🎉 Every request succeeded!";
+        assert_eq!(batch_outcome(&report, &none), whole);
+        // The files lack the requests that failed.
+        assert!(batch_outcome(&report, &counts).starts_with("⚠️"));
+        (counts.total, counts.failed) = (1, 0);
+        assert_eq!(batch_outcome(&report, &counts), whole);
+        report.add_error_response(None);
+        assert_eq!(
+            batch_outcome(&report, &counts),
+            "⚠️ 1 of 2 requests gave no usable answer."
+        );
     }
 
     /// An answer as the API sends it

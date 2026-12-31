@@ -152,6 +152,11 @@ async fn demo_violation_details(moderations: &ModerationsApi) -> Result<(), Open
     Ok(())
 }
 
+/// A score, which a reply may leave out
+fn show_score(score: Option<f64>) -> String {
+    score.map_or_else(|| "not reported".to_string(), |score| format!("{score:.4}"))
+}
+
 /// Example 6: Get moderation scores
 async fn demo_moderation_scores(moderations: &ModerationsApi) -> Result<(), OpenAIError> {
     println!("📊 Example 6: Get Moderation Scores");
@@ -161,12 +166,14 @@ async fn demo_moderation_scores(moderations: &ModerationsApi) -> Result<(), Open
     let scores = moderations.get_scores(test_text).await?;
 
     println!("Text: \"{test_text}\"");
-    println!("Sexual: {:.4}", scores.sexual);
-    println!("Hate: {:.4}", scores.hate);
-    println!("Harassment: {:.4}", scores.harassment);
-    println!("Self-harm: {:.4}", scores.self_harm);
-    println!("Violence: {:.4}", scores.violence);
-    println!("Max score: {:.4}", scores.max_score());
+    println!("Sexual: {}", show_score(scores.sexual));
+    println!("Hate: {}", show_score(scores.hate));
+    println!("Harassment: {}", show_score(scores.harassment));
+    println!("Self-harm: {}", show_score(scores.self_harm));
+    println!("Violence: {}", show_score(scores.violence));
+    let has_scores = !scores.scores_above_threshold(0.0).is_empty();
+    let max_score = has_scores.then(|| scores.max_score());
+    println!("Max score: {}", show_score(max_score));
     println!();
     Ok(())
 }

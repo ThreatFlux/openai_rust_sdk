@@ -114,7 +114,7 @@ async fn main() -> anyhow::Result<()> {
 /// An answer that failed, was refused or was cut off is an error.
 async fn print_events(mut stream: ResponsesEventStream) -> anyhow::Result<String> {
     while let Some(event) = stream.next().await {
-        let event = event?;
+        let event = event.inspect_err(|_| println!())?;
         print_event(&event)?;
         if let Some(answer) = common::stream_end(event) {
             let response = answer.map_err(anyhow::Error::msg)?;
@@ -122,7 +122,9 @@ async fn print_events(mut stream: ResponsesEventStream) -> anyhow::Result<String
             if let Some(usage) = &response.usage {
                 println!(
                     "Token usage => input: {}, output: {}, total: {}",
-                    usage.input_tokens, usage.output_tokens, usage.total_tokens
+                    common::show_tokens(usage.input_tokens),
+                    common::show_tokens(usage.output_tokens),
+                    common::show_tokens(usage.total_tokens)
                 );
             }
             return Ok(response.output_text());

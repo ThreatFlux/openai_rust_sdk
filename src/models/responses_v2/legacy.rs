@@ -137,8 +137,8 @@ fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> String {
             .and_then(Value::as_str)
         {
             Some("max_output_tokens") => "length",
-            Some(known) if ended_early(known) => known,
-            // A reason that this crate doesn't know must not look like a complete answer.
+            // Also a new one, unless it looks like a complete answer
+            Some(reason) if ended_early(reason) => reason,
             _ => "incomplete",
         },
         ResponseStatus::Completed if has_calls => "tool_calls",

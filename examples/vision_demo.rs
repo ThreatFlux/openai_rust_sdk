@@ -100,7 +100,9 @@ async fn simple_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std:
             if let Some(usage) = &response.usage {
                 println!(
                     "Tokens used: {} (prompt: {}, completion: {})",
-                    usage.total_tokens, usage.prompt_tokens, usage.completion_tokens
+                    common::show_tokens(usage.total_tokens),
+                    common::show_tokens(usage.prompt_tokens),
+                    common::show_tokens(usage.completion_tokens)
                 );
             }
         }

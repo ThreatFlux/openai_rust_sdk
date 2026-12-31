@@ -117,7 +117,7 @@ fn system_prompt() -> String {
     SYSTEM_PROMPT.repeat(4)
 }
 
-/// Tokens read from the cache. `None` if the reply doesn't report them.
+/// Tokens read from the cache. `None` if the reply has no details about its input tokens.
 fn cached_tokens(response: &ResponseResult) -> Option<u32> {
     let details = response.usage.as_ref()?.prompt_tokens_details.as_ref()?;
     Some(details.cached_tokens)
@@ -146,14 +146,22 @@ struct Sample {
 /// Print the statistics of requests, of which the first fills the cache
 fn print_cache_stats(samples: &[Sample]) {
     let first_latency = samples[0].latency_ms;
-    let hits: Vec<_> = samples[1..]
+    let later = samples[1..].iter();
+    let later: Vec<_> = later
+        .filter(|sample| sample.cached_tokens.is_some())
+        .collect();
+    let hits: Vec<_> = later
         .iter()
         .filter(|sample| sample.cached_tokens.is_some_and(|cached| cached > 0))
         .collect();
 
     println!("\n📈 Caching Statistics:");
     println!("  • First request latency: {first_latency:.0}ms");
-    println!("  • Later cache hits: {}/{}", hits.len(), samples.len() - 1);
+    if later.is_empty() {
+        println!("  • Later cache hits: not reported");
+    } else {
+        println!("  • Later cache hits: {}/{}", hits.len(), later.len());
+    }
     if !hits.is_empty() {
         let sum: f64 = hits.iter().map(|sample| sample.latency_ms).sum();
         let hit_latency = sum / hits.len() as f64;

@@ -217,9 +217,10 @@ fn unusable_answer(line: &Value) -> Option<String> {
     };
     let (refused, reason, has_answer) = if let Some(choices) = body.get("choices") {
         read_choice(&choices[0])
+    } else if body["object"] == "response" || body.get("output").is_some() {
+        read_output(body)
     } else {
-        // Replies of other endpoints, such as embeddings, have no output either.
-        read_output(body, body.get("output")?.as_array()?)
+        return read_other(body);
     };
     if refused {
         return Some("refusal".to_string());
@@ -255,24 +256,67 @@ fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
     )
 }
 
-/// The same as [`read_choice`] for a reply of the Responses API
-fn read_output(body: &Value, output: &[Value]) -> (bool, Option<String>, bool) {
+/// The same as [`read_choice`] for a reply of the Responses API. Its output can be missing.
+fn read_output(body: &Value) -> (bool, Option<String>, bool) {
+    let output = body["output"].as_array().map_or(&[][..], Vec::as_slice);
     let mut parts = output
         .iter()
         .filter_map(|item| item["content"].as_array())
         .flatten();
     let refused = parts.any(|part| part["type"] == "refusal");
-    let status = body["status"].as_str();
+    (refused, unfinished(body), output.iter().any(is_answer))
+}
+
+/// Why a reply with a status isn't complete. `None` if it is, or has no status.
+fn unfinished(body: &Value) -> Option<String> {
+    let status = body["status"].as_str().filter(|s| *s != "completed")?;
     let reason = body
         .pointer("/incomplete_details/reason")
         .and_then(Value::as_str);
-    let reason = status
-        .filter(|status| *status != "completed")
-        .map(|status| reason.unwrap_or(status).to_string());
-    let has_other = output
-        .iter()
-        .any(|item| !matches!(item["type"].as_str(), Some("message" | "reasoning")));
-    (refused, reason, has_other)
+    Some(reason.unwrap_or(status).to_string())
+}
+
+/// Why a reply of another endpoint, such as embeddings, moderations or images, can't be used
+fn read_other(body: &Value) -> Option<String> {
+    let items = body.get("data").or_else(|| body.get("results"));
+    let usable = match items.map(Value::as_array) {
+        Some(items) => items.is_some_and(|items| !items.is_empty() && items.iter().all(is_result)),
+        // Only a video has a status instead of results.
+        None => body["status"] == "completed",
+    };
+    unfinished(body).or_else(|| (!usable).then(|| "empty".to_string()))
+}
+
+/// Whether an item holds an embedding, an image or the result of a moderation
+fn is_result(item: &Value) -> bool {
+    let is_filled = |value: &Value| match value {
+        Value::String(text) => !text.is_empty(),
+        Value::Array(numbers) => !numbers.is_empty(),
+        _ => false,
+    };
+    item["flagged"].is_boolean()
+        || ["embedding", "b64_json", "url"]
+            .iter()
+            .any(|part| is_filled(&item[part]))
+}
+
+/// Whether an item of a response is an answer by itself. Hosted tools only prepare one, except
+/// for a generated image.
+fn is_answer(item: &Value) -> bool {
+    match item["type"].as_str().unwrap_or_default() {
+        "message"
+        | "reasoning"
+        | "compaction"
+        | "web_search_call"
+        | "file_search_call"
+        | "code_interpreter_call"
+        | "mcp_call"
+        | "mcp_list_tools" => false,
+        "image_generation_call" => item["result"]
+            .as_str()
+            .is_some_and(|image| !image.is_empty()),
+        _ => true,
+    }
 }
 
 /// Whether the request of a batch output line failed. A successful line has an `error`

@@ -17,7 +17,7 @@
 
 use openai_rust_sdk::{
     api::{
-        batch::{BatchApi, BatchRequestCounts, BatchStatus},
+        batch::{BatchApi, BatchReport, BatchRequestCounts, BatchStatus},
         common::ApiClientConstructors,
     },
     testing::BatchJobGenerator,
@@ -79,7 +79,10 @@ async fn create_batch_job(
     println!("✅ Batch created successfully:");
     println!("   Batch ID: {}", batch.id);
     println!("   Status: {}", batch.status);
-    println!("   Total requests: {}", batch.request_counts.total);
+    println!(
+        "   Requests: {}",
+        common::show_counts(&batch.request_counts)
+    );
 
     println!("   Expires at: {}", common::show_time(batch.expires_at));
 
@@ -92,14 +95,8 @@ async fn process_completed_batch(
     batch_id: &str,
     counts: &BatchRequestCounts,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if counts.failed == 0 {
-        println!("🎉 Batch completed successfully!");
-    } else {
-        println!(
-            "⚠️ Batch completed, but {} of {} requests failed.",
-            counts.failed, counts.total
-        );
-    }
+    // A batch completes even if all its requests failed. The files tell how it went.
+    println!("🏁 Batch completed.");
     println!("\n📥 Step 5: Downloading and saving batch results...");
 
     let output_dir = std::env::current_dir()?.join("batch_output");
@@ -112,7 +109,10 @@ async fn process_completed_batch(
     println!("   📄 Result lines: {result_count}");
     println!("   ❌ Error lines: {error_count}");
 
-    extract_yara_rules_and_generate_report(batch_api, batch_id, &output_dir, error_count).await?;
+    let report =
+        extract_yara_rules_and_generate_report(batch_api, batch_id, &output_dir, error_count)
+            .await?;
+    println!("\n{}", common::batch_outcome(&report, counts));
     Ok(())
 }
 
@@ -122,7 +122,7 @@ async fn extract_yara_rules_and_generate_report(
     batch_id: &str,
     output_dir: &std::path::Path,
     error_count: usize,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<BatchReport, Box<dyn std::error::Error>> {
     println!("\n🔧 Step 6: Processing YARA rules and generating report...");
 
     let results_file = output_dir.join(format!("{batch_id}_results.jsonl"));
@@ -153,11 +153,11 @@ async fn extract_yara_rules_and_generate_report(
     display_batch_statistics(&report, yara_count);
     display_yara_files(&yara_dir, yara_count)?;
 
-    Ok(())
+    Ok(report)
 }
 
 /// Display batch processing statistics
-fn display_batch_statistics(report: &openai_rust_sdk::api::batch::BatchReport, _yara_count: usize) {
+fn display_batch_statistics(report: &BatchReport, _yara_count: usize) {
     println!("   📊 Generated comprehensive report: batch_report.md");
     println!("\n📈 Quick Statistics:");
     println!("   ✅ Total responses: {}", report.total_responses);
@@ -199,21 +199,6 @@ fn display_yara_files(
     Ok(())
 }
 
-/// Say what is left of a batch that ended early
-fn print_partial_results(batch: &openai_rust_sdk::api::batch::Batch) {
-    let counts = &batch.request_counts;
-    println!(
-        "   {} of {} requests completed, and {} failed.",
-        counts.completed, counts.total, counts.failed
-    );
-    if let Some(file_id) = &batch.output_file_id {
-        println!("   Their partial results are in file {file_id}");
-    }
-    if let Some(file_id) = &batch.error_file_id {
-        println!("   The requests that failed or didn't run are in file {file_id}");
-    }
-}
-
 /// Handle different batch status outcomes
 async fn handle_batch_status(
     status: &openai_rust_sdk::api::batch::Batch,
@@ -234,12 +219,12 @@ async fn handle_batch_status(
         }
         BatchStatus::Expired => {
             println!("⏰ Batch expired!");
-            print_partial_results(status);
+            common::print_partial_files(status);
             Ok(true) // Signal completion
         }
         BatchStatus::Cancelled => {
             println!("🚫 Batch was cancelled!");
-            print_partial_results(status);
+            common::print_partial_files(status);
             Ok(true) // Signal completion
         }
         _ => Ok(false), // Continue polling
@@ -262,11 +247,9 @@ async fn monitor_batch_progress(
         let status = batch_api.get_batch_status(batch_id).await?;
 
         println!(
-            "   Poll #{}: Status = {}, Completed = {}, Failed = {}",
-            poll_count,
+            "   Poll #{poll_count}: Status = {}, Requests = {}",
             status.status,
-            status.request_counts.completed,
-            status.request_counts.failed
+            common::show_counts(&status.request_counts)
         );
 
         if handle_batch_status(&status, batch_api, batch_id).await? {

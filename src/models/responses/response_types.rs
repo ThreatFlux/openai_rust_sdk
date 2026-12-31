@@ -66,17 +66,9 @@ pub struct ResponseResult {
 
 /// Whether an answer with this finish reason is partial.
 ///
-/// The last four come from responses with the status `incomplete`.
+/// A reason that this crate doesn't know must not look like a complete answer.
 pub(crate) fn ended_early(finish_reason: &str) -> bool {
-    matches!(
-        finish_reason,
-        "length"
-            | "content_filter"
-            | "max_messages"
-            | "steered"
-            | "reasoning_deadline_exceeded"
-            | "incomplete"
-    )
+    !matches!(finish_reason, "stop" | "tool_calls" | "function_call")
 }
 
 impl ResponseResult {

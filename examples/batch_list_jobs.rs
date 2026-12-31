@@ -25,7 +25,7 @@ async fn main() -> Result<()> {
     print_header();
     let batch_list = fetch_batch_jobs(&batch_api).await?;
 
-    if batch_list.data.is_empty() {
+    if batch_list.data.is_empty() && !batch_list.has_more {
         println!("No batch jobs found.");
         return Ok(());
     }
@@ -140,6 +140,10 @@ fn display_duration(started: Option<u64>, completed: u64) {
 /// Display request statistics for a batch job
 fn display_request_statistics(counts: &BatchRequestCounts) {
     println!("\n   📊 Request Statistics:");
+    if counts.total == 0 {
+        println!("      Not reported");
+        return;
+    }
     println!("      Total: {}", counts.total);
     println!("      Completed: {}", counts.completed);
     println!("      Failed: {}", counts.failed);
@@ -147,6 +151,11 @@ fn display_request_statistics(counts: &BatchRequestCounts) {
     if let Some(success_rate) = success_rate(counts.completed, counts.failed) {
         println!("      Success Rate: {success_rate:.1}% of the finished requests");
     }
+}
+
+/// Whether requests of a batch failed. The counts can be missing, but not the file with the errors.
+fn has_failures(batch: &Batch) -> bool {
+    batch.request_counts.failed > 0 || batch.error_file_id.is_some()
 }
 
 /// Share of the finished requests that succeeded, in percent. `None` if none has finished.
@@ -195,6 +204,9 @@ fn display_summary_statistics(stats: &BatchStatistics, page_note: &str) {
     if let Some(rate) = success_rate(stats.requests_completed, stats.requests_failed) {
         println!("\nOverall Success Rate: {rate:.1}% of the finished requests");
     }
+    if stats.without_counts > 0 {
+        println!("Batches without reported counts: {}", stats.without_counts);
+    }
 }
 
 /// Say whether these are all batch jobs
@@ -232,6 +244,8 @@ struct BatchStatistics {
     cancelled: usize,
     /// Batches with a status that this example doesn't know
     other: usize,
+    /// Batches whose requests aren't in the success rate
+    without_counts: usize,
     requests_completed: u32,
     requests_failed: u32,
 }
@@ -239,13 +253,14 @@ struct BatchStatistics {
 impl BatchStatistics {
     fn update(&mut self, batch: &Batch) {
         self.total += 1;
+        self.without_counts += usize::from(batch.request_counts.total == 0);
         self.requests_completed += batch.request_counts.completed;
         self.requests_failed += batch.request_counts.failed;
         match batch.status {
             BatchStatus::Completed => {
                 self.completed += 1;
                 // A batch completes even if all its requests failed.
-                self.completed_with_failures += usize::from(batch.request_counts.failed > 0);
+                self.completed_with_failures += usize::from(has_failures(batch));
             }
             BatchStatus::InProgress => self.in_progress += 1,
             BatchStatus::Validating => self.validating += 1,
@@ -281,6 +296,13 @@ mod tests {
         stats.update(&batch("completed", 10, 0));
         assert_eq!((stats.completed, stats.completed_with_failures), (2, 1));
         assert_eq!((stats.requests_completed, stats.requests_failed), (10, 10));
+        // Without counts the file with the errors tells.
+        let mut without_counts = batch("completed", 0, 0);
+        without_counts.request_counts.total = 0;
+        without_counts.error_file_id = Some("file_2".to_string());
+        stats.update(&without_counts);
+        assert_eq!((stats.completed, stats.completed_with_failures), (3, 2));
+        assert_eq!(stats.without_counts, 1);
         assert_eq!(success_rate(10, 10), Some(50.0));
         assert_eq!(success_rate(0, 0), None);
     }

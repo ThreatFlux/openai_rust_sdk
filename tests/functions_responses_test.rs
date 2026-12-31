@@ -163,7 +163,8 @@ async fn finish_reasons_follow_the_response_status() {
         ("steered", "steered"),
         ("max_messages", "max_messages"),
         ("reasoning_deadline_exceeded", "reasoning_deadline_exceeded"),
-        ("something_new", "incomplete"),
+        ("something_new", "something_new"),
+        ("stop", "incomplete"),
     ] {
         let mut reply = response("resp_1", "incomplete", json!([text_item("Half an ans")]));
         reply["incomplete_details"] = json!({"reason": reason});

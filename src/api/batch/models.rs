@@ -74,7 +74,7 @@ pub struct Batch {
     /// Tokens used, on batches created after September 7, 2025
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<BatchUsage>,
-    /// Request counts and statistics
+    /// Request counts and statistics. All are zero if the reply leaves them out.
     #[serde(default)]
     pub request_counts: BatchRequestCounts,
     /// Optional metadata for the batch

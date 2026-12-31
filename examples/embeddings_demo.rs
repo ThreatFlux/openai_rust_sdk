@@ -7,6 +7,9 @@
 //! - Build a simple semantic search
 //! - Cluster similar texts
 //!
+//! Vectors from different models can't be compared. After a switch to another model, embed
+//! stored texts again.
+//!
 //! Usage:
 //! ```bash
 //! export OPENAI_API_KEY=your_api_key_here
@@ -34,7 +37,10 @@ async fn demo_basic_embeddings(api: &EmbeddingsApi) -> Result<(), Box<dyn std::e
         .embed_text(EmbeddingModels::EMBEDDING_3_SMALL, text)
         .await?;
     println!("✅ Created embedding with {} dimensions", embedding.len());
-    println!("First 10 values: {:?}", &embedding[..10]);
+    println!(
+        "First 10 values: {:?}",
+        &embedding[..embedding.len().min(10)]
+    );
 
     Ok(())
 }
@@ -256,6 +262,8 @@ async fn demo_base64_encoding(api: &EmbeddingsApi) -> Result<(), Box<dyn std::er
         println!("Base64 encoded embedding (first 100 chars):");
         println!("{}", &base64_embeddings[..base64_embeddings.len().min(100)]);
         println!("Full length: {} characters", base64_embeddings.len());
+    } else {
+        return Err("the reply has no base64 embedding".into());
     }
 
     Ok(())

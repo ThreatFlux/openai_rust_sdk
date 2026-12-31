@@ -31,7 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut pcm = Vec::new();
     let mut transcript = String::new();
     while let Some(event) = events.next().await {
-        match event? {
+        match event.inspect_err(|_| println!())? {
             RealtimeSpeechEvent::Audio(chunk) => pcm.extend(chunk),
             RealtimeSpeechEvent::Transcript(words) => {
                 print!("{words}");

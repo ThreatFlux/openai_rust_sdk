@@ -7,6 +7,7 @@ use openai_rust_sdk::{
         responses_v2::{CreateResponseRequest, ResponseStreamEvent},
     },
 };
+use std::io::Write;
 
 mod common;
 
@@ -29,9 +30,11 @@ async fn main() -> anyhow::Result<()> {
     let mut stream = client.stream_response_v2(&request).await?;
     println!("\nStreaming response:");
     while let Some(event) = stream.next().await {
-        let event = event?;
+        // The error goes on a line of its own.
+        let event = event.inspect_err(|_| println!())?;
         if let ResponseStreamEvent::OutputTextDelta { delta, .. } = &event {
             print!("{delta}");
+            std::io::stdout().flush()?;
         }
         if let Some(answer) = common::stream_end(event) {
             println!();
@@ -40,5 +43,6 @@ async fn main() -> anyhow::Result<()> {
             return Ok(());
         }
     }
+    println!();
     bail!("the stream ended before the answer did")
 }

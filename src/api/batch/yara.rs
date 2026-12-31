@@ -1,6 +1,6 @@
 //! YARA processing utilities for batch results
 
-use regex::Regex;
+use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
 /// Start of a rule, with the imports before it. The first group is the name of the rule.
@@ -20,71 +20,147 @@ impl YaraProcessor {
     /// else the first rule in the text. Without a rule, such as `rule name { condition: true }`,
     /// it is `None`.
     pub fn extract_yara_rule(content: &str) -> Option<String> {
-        let blocks = code_blocks(content);
+        let (blocks, text) = split_code_blocks(content);
         let (marked, others): (Vec<_>, Vec<_>) = blocks.into_iter().partition(|(language, _)| {
             language.eq_ignore_ascii_case("yara") || language.eq_ignore_ascii_case("yar")
         });
-        marked
+        let blocks: Vec<_> = marked
             .into_iter()
             .chain(others)
             .map(|(_, code)| code.trim())
-            .find(|code| Self::validate_yara_rule(code))
+            .collect();
+        let whole = blocks.iter().find(|code| Self::validate_yara_rule(code));
+        whole
+            .copied()
+            .or_else(|| {
+                let mut blocks = blocks.iter();
+                blocks.find_map(|code| first_rule(code, &blank_literals(code)))
+            })
+            // Quotes and slashes in prose aren't literals.
+            .or_else(|| text.iter().find_map(|text| first_rule(text, text)))
             .map(ToString::to_string)
-            .or_else(|| Self::extract_from_plain_text(content))
     }
 
-    /// Extract rule from plain text using brace matching
-    fn extract_from_plain_text(content: &str) -> Option<String> {
-        RULE_START
-            .find_iter(content)
-            .filter_map(|start| Self::extract_balanced_braces(&content[start.start()..]))
-            .find(|rule| Self::validate_yara_rule(rule))
-    }
-
-    /// Extract content with balanced braces
-    fn extract_balanced_braces(content: &str) -> Option<String> {
-        let mut brace_count = 0;
-        for (i, ch) in content.char_indices() {
-            match ch {
-                '{' => brace_count += 1,
-                '}' => {
-                    brace_count -= 1;
-                    if brace_count == 0 {
-                        return Some(content[..=i].trim().to_string());
-                    }
+    /// Validate YARA rule syntax (basic validation): one or more rules, each with a name, a closed
+    /// body and a condition in it, and nothing else but imports, includes and comments. Text in
+    /// comments and strings doesn't count.
+    pub fn validate_yara_rule(rule_content: &str) -> bool {
+        let code = blank_literals(rule_content);
+        let mut end = 0;
+        while let Some(start) = RULE_START.find_at(&code, end) {
+            match rule_end(&code, start.end()) {
+                Some((rule_end, true)) if is_between_rules(&code[end..start.start()]) => {
+                    end = rule_end;
                 }
-                _ => {}
+                _ => return false,
             }
         }
-        None
-    }
-
-    /// Validate YARA rule syntax (basic validation): a rule with a name and a condition
-    pub fn validate_yara_rule(rule_content: &str) -> bool {
-        RULE_START
-            .find(rule_content)
-            .is_some_and(|start| rule_content[start.end()..].contains("condition"))
-            && rule_content.contains('}')
+        end > 0 && is_between_rules(&code[end..])
     }
 
     /// Extract rule name from YARA rule content
     pub fn extract_rule_name(rule_content: &str) -> Option<String> {
-        let name = RULE_START.captures(rule_content)?.get(1)?;
+        let code = blank_literals(rule_content);
+        let name = RULE_START.captures(&code)?.get(1)?;
         Some(name.as_str().to_string())
     }
 }
 
-/// The closed Markdown code blocks of a text, each with its language, which can be empty
-fn code_blocks(content: &str) -> Vec<(&str, &str)> {
+/// Comments, strings and regular expressions of a rule. One that isn't closed ends with the line,
+/// or with the text for a block comment.
+static LITERAL: LazyLock<Regex> = LazyLock::new(|| {
+    let comment = r"//[^\n]*|/\*(?s:.*?)(?:\*/|\z)";
+    let string = r#""(?:\\[^\n]|[^"\\\n])*"?"#;
+    let regex = r"/(?:\\[^\n]|[^/\\\n])*/?";
+    Regex::new(&format!("{comment}|{string}|{regex}")).expect("the pattern is valid")
+});
+
+/// The condition of a rule, with the start of its expression
+static CONDITION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bcondition\s*:\s*[^\s}]").expect("the pattern is valid"));
+
+/// The code with spaces in place of comments and of the text in strings and regular expressions.
+/// The rest stays where it is.
+fn blank_literals(code: &str) -> String {
+    LITERAL
+        .replace_all(code, |literal: &Captures<'_>| {
+            let text = &literal[0];
+            let mark = &text[..1];
+            if text.starts_with("//") || text.starts_with("/*") || text.len() < 2 {
+                " ".repeat(text.len())
+            } else {
+                format!("{mark}{}{mark}", " ".repeat(text.len() - 2))
+            }
+        })
+        .into_owned()
+}
+
+/// Imports and includes
+static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\b(?:import|include)\s+"[^"]*""#).expect("the pattern is valid")
+});
+
+/// Whether code without literals can stand before, between or after rules
+fn is_between_rules(code: &str) -> bool {
+    IMPORT.replace_all(code, "").trim().is_empty()
+}
+
+/// The first complete rule in the code. The starts of rules are searched for in `searched`, which
+/// is the code or has the same length.
+fn first_rule<'a>(code: &'a str, searched: &str) -> Option<&'a str> {
+    let mut from = 0;
+    while let Some(start) = RULE_START.find_at(searched, from) {
+        let rule = &code[start.start()..];
+        from = match rule_end(&blank_literals(rule), start.len()) {
+            Some((end, true)) => return Some(&rule[..end]),
+            // What is inside of a rule is no rule.
+            Some((end, false)) => start.start() + end,
+            None => start.end(),
+        };
+    }
+    None
+}
+
+/// Where a rule ends whose body starts at `body`, after the brace, and whether it has a condition
+/// outside of inner braces. `None` if the body isn't closed. The code has no literals any more.
+fn rule_end(code: &str, body: usize) -> Option<(usize, bool)> {
+    let mut depth = 1;
+    let mut section = body;
+    let mut has_condition = false;
+    for (i, brace) in code[body..].match_indices(['{', '}']) {
+        let i = body + i;
+        has_condition |= depth == 1 && CONDITION.is_match(&code[section..i]);
+        section = i + 1;
+        if brace == "{" {
+            depth += 1;
+            continue;
+        }
+        depth -= 1;
+        if depth == 0 {
+            return Some((section, has_condition));
+        }
+    }
+    None
+}
+
+/// The closed Markdown code blocks of a text, each with its language, which can be empty, and the
+/// text around them
+fn split_code_blocks(content: &str) -> (Vec<(&str, &str)>, Vec<&str>) {
     let parts: Vec<_> = content.split("```").collect();
     // Every second part is inside of a block. The last one is never closed.
-    let inside = (1..parts.len().saturating_sub(1)).step_by(2);
-    inside
+    let last = parts.len() - 1;
+    let text = (0..=last).filter(|i| i % 2 == 0 || *i == last);
+    let text = text.map(|i| parts[i]).collect();
+    let blocks = (1..last)
+        .step_by(2)
         .map(|i| match parts[i].split_once('\n') {
-            Some((language, code)) if !language.contains('{') => (language.trim(), code),
+            Some((language, code)) if !language.trim().contains([' ', '{']) => {
+                (language.trim(), code)
+            }
             _ => ("", parts[i]),
         })
-        .collect()
+        .collect();
+    (blocks, text)
 }
 
 #[cfg(test)]
@@ -104,11 +180,23 @@ mod tests {
             ),
             format!("```text\nrule b {{ condition: false }}\n```\n```yara\n{rule}\n```"),
             format!("The rule x {{is short}}: {rule}"),
+            // Only the rule is saved, not the text around it.
+            format!("```yara {rule} ```"),
+            format!("```yara\n{rule}\nrule b\n```"),
+            format!("```yara\n{rule}\nrule my-rule {{ condition: true }}\n```"),
+            format!("```\nHere is the rule:\n{rule}\nHope it helps.\n```"),
             format!("```yara\n{rule}"),
+            // The second rule is cut off, and the first one is only a comment.
+            format!("```yara\n// rule b {{ condition: true }}\n{rule}\nrule c {{ condition:\n```"),
+            format!("```yara\nrule b {{ strings: $a = \"condition: x\" }}\n```\n{rule}"),
         ] {
             let found = YaraProcessor::extract_yara_rule(&text);
             assert_eq!(found.as_deref(), Some(rule), "{text}");
         }
+    }
+
+    #[test]
+    fn text_without_a_complete_rule_is_none() {
         for text in [
             "",
             "```yara\nI can't write that rule.\n```",
@@ -116,9 +204,32 @@ mod tests {
             "I can't write a rule for that. Fill in {your indicators} first. No condition.",
             "```yara\nrule a { strings: $a = \"x\"\n```",
             "rule a { condition:",
+            "Look: rule demo { strings: $a = \"rule x { condition: true }\" }",
+            // The word only looks like the condition.
+            "```yara\nrule demo { strings: $a = \"condition\" }\n```",
+            "```yara\nrule demo { strings: $a = \"condition: \\\" true\" }\n```",
+            "```yara\nrule demo { strings: $a = /condition: \\/ x/ }\n```",
+            "```yara\nrule demo {\n  // condition: true\n  /* condition:\n true */\n}\n```",
+            "```yara\nrule demo { strings: $a = { condition: 4D } }\n```",
+            "```yara\nrule demo { condition: }\n```",
+            "```yara\nrule demo { condition: // none\n }\n```",
+            "```yara\n// rule demo { condition: true }\n```",
+            // Only an inner block is closed.
+            "```yara\nrule demo { strings: $h = { 4D 5A } condition: $h\n```",
+            "```yara\nrule demo { strings: $h = \"}\" condition: $h\n```",
         ] {
             assert_eq!(YaraProcessor::extract_yara_rule(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn imports_belong_to_the_rule() {
+        let rule = "rule a : tag\n{\n  condition: true\n}";
+        let file = format!(
+            "import \"pe\"\ninclude \"b.yar\"\n/* {rule} */\n{rule}\nprivate {rule} // done"
+        );
+        let found = YaraProcessor::extract_yara_rule(&format!("```yara\n{file}\n```"));
+        assert_eq!(found, Some(file));
         let with_import = format!("Use this: import \"pe\"\nprivate {rule}");
         let found = YaraProcessor::extract_yara_rule(&with_import).unwrap();
         assert_eq!(found, with_import["Use this: ".len()..]);

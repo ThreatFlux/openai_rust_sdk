@@ -152,13 +152,15 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - Partial and failed results no longer pass for good ones:
   - A response that isn't finished has the finish reason `incomplete`, not `tool_calls`.
   - Batch reports count answers that were refused or cut off, and lines that can't be
-    read or have no answer, as errors. No YARA rule is taken from such answers, nor from
-    text or a code block without a rule.
-  - `get_batch_errors` returns the errors of a batch that failed as a whole, and
-    `download_all_batch_files` and batch reports include them.
+    read or have no answer, as errors, also when a cut-off response has no output at all.
+    No YARA rule is taken from such answers, nor from text or a code block without a
+    complete rule. The word `condition` in a string or comment doesn't make one.
+  - `get_batch_errors` returns the errors of a batch that failed as a whole.
+    `download_all_batch_files` writes them to the errors file, and batch reports count them.
   - `embed_texts` keeps the order of the texts. It and `moderate_texts` return an error
-    unless each text has a result.
-  - `is_safe_with_threshold` goes by `flagged` when the scores don't tell why.
+    unless each text has a result, and an empty embedding is an error too.
+  - `is_safe_with_threshold` goes by the flags when a violated category has no score. The
+    fields of `CategoryScores` are `None` for a missing score.
   - Deleting a container or its file is an error when the API says that it wasn't deleted.
   - Helpers that read a whole list return an error when the list breaks off.
   - Waiting for a vector store or file batch goes on at a status that the crate doesn't
@@ -167,7 +169,10 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   - `generate_and_save_images` returns an error for a reply without images.
   - Parsing input that doesn't match a regex grammar, or for a tool that isn't
     registered, is an error.
-  - Flagged content without a known category has the violation `other`.
+  - Flagged content without a named category has the violation `other`. Categories that the
+    crate doesn't know count too.
+  - A finish reason that the crate doesn't know means that the answer isn't complete.
+  - `size_human_readable` of a file says `unknown` when the API doesn't tell the size.
   - `monitor_fine_tuning_job` reports every event once, oldest first, also the last ones.
   - `YaraValidator` doesn't accept a source without rules.
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of

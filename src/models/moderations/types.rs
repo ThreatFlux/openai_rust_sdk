@@ -69,4 +69,4 @@ open_enum! {
 pub type CategoryGetter = fn(&super::ModerationCategories) -> bool;
 
 /// Type alias for score getter function
-pub type ScoreGetter = fn(&super::CategoryScores) -> f64;
+pub type ScoreGetter = fn(&super::CategoryScores) -> Option<f64>;

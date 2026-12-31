@@ -38,10 +38,8 @@ pub const SCORE_MAPPINGS: &[(&str, ScoreGetter)] = &[
     ("harassment/threatening", |s| s.harassment_threatening),
     ("illicit", |s| s.illicit),
     ("illicit/violent", |s| s.illicit_violent),
-    ("likely-csam", |s| s.likely_csam.unwrap_or_default()),
-    ("likely-csam/gen-ai", |s| {
-        s.likely_csam_gen_ai.unwrap_or_default()
-    }),
+    ("likely-csam", |s| s.likely_csam),
+    ("likely-csam/gen-ai", |s| s.likely_csam_gen_ai),
 ];
 
 /// Common moderation models

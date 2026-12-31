@@ -11,17 +11,17 @@ mod tests {
     /// Helper function to create test category scores
     fn create_test_category_scores() -> CategoryScores {
         CategoryScores {
-            hate: 0.1,
-            hate_threatening: 0.1,
-            self_harm: 0.1,
-            self_harm_intent: 0.1,
-            self_harm_instructions: 0.1,
-            sexual: 0.1,
-            sexual_minors: 0.1,
-            violence: 0.1,
-            violence_graphic: 0.1,
-            harassment: 0.1,
-            harassment_threatening: 0.1,
+            hate: Some(0.1),
+            hate_threatening: Some(0.1),
+            self_harm: Some(0.1),
+            self_harm_intent: Some(0.1),
+            self_harm_instructions: Some(0.1),
+            sexual: Some(0.1),
+            sexual_minors: Some(0.1),
+            violence: Some(0.1),
+            violence_graphic: Some(0.1),
+            harassment: Some(0.1),
+            harassment_threatening: Some(0.1),
             ..Default::default()
         }
     }
@@ -116,17 +116,17 @@ mod tests {
     #[test]
     fn test_category_scores_max() {
         let scores = CategoryScores {
-            hate: 0.1,
-            hate_threatening: 0.2,
-            self_harm: 0.9,
-            self_harm_intent: 0.0,
-            self_harm_instructions: 0.0,
-            sexual: 0.3,
-            sexual_minors: 0.0,
-            violence: 0.4,
-            violence_graphic: 0.0,
-            harassment: 0.5,
-            harassment_threatening: 0.0,
+            hate: Some(0.1),
+            hate_threatening: Some(0.2),
+            self_harm: Some(0.9),
+            self_harm_intent: Some(0.0),
+            self_harm_instructions: Some(0.0),
+            sexual: Some(0.3),
+            sexual_minors: Some(0.0),
+            violence: Some(0.4),
+            violence_graphic: Some(0.0),
+            harassment: Some(0.5),
+            harassment_threatening: Some(0.0),
             ..Default::default()
         };
 
@@ -136,17 +136,17 @@ mod tests {
     #[test]
     fn test_scores_above_threshold() {
         let scores = CategoryScores {
-            hate: 0.1,
-            hate_threatening: 0.8,
-            self_harm: 0.9,
-            self_harm_intent: 0.0,
-            self_harm_instructions: 0.0,
-            sexual: 0.3,
-            sexual_minors: 0.0,
-            violence: 0.4,
-            violence_graphic: 0.0,
-            harassment: 0.5,
-            harassment_threatening: 0.0,
+            hate: Some(0.1),
+            hate_threatening: Some(0.8),
+            self_harm: Some(0.9),
+            self_harm_intent: Some(0.0),
+            self_harm_instructions: Some(0.0),
+            sexual: Some(0.3),
+            sexual_minors: Some(0.0),
+            violence: Some(0.4),
+            violence_graphic: Some(0.0),
+            harassment: Some(0.5),
+            harassment_threatening: Some(0.0),
             ..Default::default()
         };
 
@@ -174,17 +174,17 @@ mod tests {
         };
 
         let scores = CategoryScores {
-            hate: 0.8,
-            hate_threatening: 0.1,
-            self_harm: 0.1,
-            self_harm_intent: 0.0,
-            self_harm_instructions: 0.0,
-            sexual: 0.1,
-            sexual_minors: 0.0,
-            violence: 0.9,
-            violence_graphic: 0.1,
-            harassment: 0.1,
-            harassment_threatening: 0.0,
+            hate: Some(0.8),
+            hate_threatening: Some(0.1),
+            self_harm: Some(0.1),
+            self_harm_intent: Some(0.0),
+            self_harm_instructions: Some(0.0),
+            sexual: Some(0.1),
+            sexual_minors: Some(0.0),
+            violence: Some(0.9),
+            violence_graphic: Some(0.1),
+            harassment: Some(0.1),
+            harassment_threatening: Some(0.0),
             ..Default::default()
         };
 

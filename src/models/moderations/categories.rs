@@ -1,6 +1,7 @@
 //! Category flags indicating which policies are violated
 
 use crate::{De, Ser};
+use serde_json::{Map, Value};
 
 /// Category flags indicating which policies are violated
 #[derive(Debug, Clone, Default, PartialEq, Eq, Ser, De)]
@@ -67,4 +68,8 @@ pub struct ModerationCategories {
     /// The same, made by generative AI. Only from the CSAM model.
     #[serde(rename = "likely-csam/gen-ai", skip_serializing_if = "Option::is_none")]
     pub likely_csam_gen_ai: Option<bool>,
+
+    /// Categories that this crate doesn't know
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }

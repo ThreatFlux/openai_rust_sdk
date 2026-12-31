@@ -13,7 +13,6 @@ use openai_rust_sdk::api::fine_tuning::FineTuningApi;
 use openai_rust_sdk::api::images::ImagesApi;
 use openai_rust_sdk::api::moderations::ModerationsApi;
 use openai_rust_sdk::api::vector_stores::VectorStoresApi;
-use openai_rust_sdk::models::moderations::ModerationCategories;
 use openai_rust_sdk::models::vector_stores::VectorStoreFileBatch;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -70,38 +69,63 @@ async fn embeddings_follow_the_order_of_the_texts() {
 
 #[tokio::test]
 async fn each_text_needs_a_moderation_result() {
-    let result = |flagged: bool, scores: Value| {
-        let hate = flagged && scores["hate"].is_number();
-        let categories = ModerationCategories {
-            hate,
-            ..Default::default()
-        };
-        json!({"flagged": flagged, "categories": categories, "category_scores": scores})
-    };
+    let result = |flagged: bool, categories: Value, scores: Value| json!({"flagged": flagged, "categories": categories, "category_scores": scores});
     let reply = |results: Value| json!({"id": "modr-1", "model": "m", "results": results});
-    let one = reply(json!([result(false, json!({"hate": 0.1}))]));
+    let one = reply(json!([result(false, json!({}), json!({"hate": 0.1}))]));
     let (_server, api) = client::<ModerationsApi>(vec![one]).await;
     assert_eq!(api.moderate_texts(strings(&["a"])).await.unwrap().len(), 1);
     let outcome = api.moderate_texts(strings(&["a", "b"])).await;
     assert!(matches!(outcome, Err(OpenAIError::ParseError(_))));
 
-    // A category that the crate doesn't know
-    let flagged = reply(json!([result(true, json!({}))]));
+    // Flagged for a reason that the reply doesn't name
+    let flagged = reply(json!([result(true, json!({}), json!({}))]));
     let (_server, api) = client::<ModerationsApi>(vec![flagged]).await;
     assert_eq!(api.check_violations("a").await.unwrap(), ["other"]);
 
-    // Without a score of what was flagged only `flagged` tells.
-    for (flagged, scores, safe) in [
-        (true, json!({}), false),
-        (false, json!({}), true),
-        (true, json!({"hate": 0.4}), true),
-        (false, json!({"hate": 0.6}), false),
-        (true, json!({"violence": 0.1}), false),
+    let named = json!({"hate": true, "new": true, "newer": false});
+    let named = reply(json!([result(true, named, json!({}))]));
+    let (_server, api) = client::<ModerationsApi>(vec![named]).await;
+    assert_eq!(api.check_violations("a").await.unwrap(), ["hate", "new"]);
+
+    // Without a score for everything that was flagged only the flags tell.
+    let (none, hate) = (json!({}), json!({"hate": true}));
+    let both = json!({"hate": true, "violence": true});
+    // A category that the crate doesn't know
+    let new = json!({"hate": true, "new": true});
+    for (flagged, categories, scores, safe) in [
+        (true, &none, json!({}), false),
+        (false, &none, json!({}), true),
+        (true, &none, json!({"hate": 0.4}), false),
+        (false, &none, json!({"hate": 0.6}), false),
+        (true, &hate, json!({}), false),
+        (true, &hate, json!({"violence": 0.1}), false),
+        (true, &hate, json!({"hate": null, "violence": 0.1}), false),
+        (false, &hate, json!({"violence": 0.1}), false),
+        (true, &hate, json!({"hate": 0.0}), true),
+        (true, &hate, json!({"hate": 0.4, "violence": 0.1}), true),
+        (true, &hate, json!({"hate": 0.6}), false),
+        (true, &new, json!({"hate": 0.4}), false),
+        (true, &new, json!({"hate": 0.4, "new": 0.9}), false),
+        (true, &new, json!({"hate": 0.4, "new": 0.1}), true),
+        (false, &none, json!({"new": 0.9}), false),
+        (true, &both, json!({"hate": 0.4}), false),
+        (true, &both, json!({"hate": 0.4, "violence": 0.1}), true),
     ] {
-        let replies = vec![reply(json!([result(flagged, scores)]))];
+        let note = format!("{flagged} {categories} {scores}");
+        let replies = vec![reply(json!([result(flagged, categories.clone(), scores)]))];
         let (_server, api) = client::<ModerationsApi>(replies).await;
-        assert_eq!(api.is_safe_with_threshold("a", 0.5).await.unwrap(), safe);
+        let outcome = api.is_safe_with_threshold("a", 0.5).await;
+        assert_eq!(outcome.unwrap(), safe, "{note}");
     }
+    let scores = json!({"hate": 0.0});
+    let (_server, api) =
+        client::<ModerationsApi>(vec![reply(json!([result(true, hate, scores)]))]).await;
+    let scores = api.get_scores("a").await.unwrap();
+    assert_eq!((scores.hate, scores.violence), (Some(0.0), None));
+    assert_eq!(
+        scores.scores_above_threshold(0.0),
+        [("hate".to_string(), 0.0)]
+    );
 }
 
 #[tokio::test]
@@ -271,7 +295,36 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         chat(json!({"content": ""}), "stop"),
         answer(json!({"status": "completed", "output": []})),
         answer(json!({"status": "completed", "output": [{"type": "function_call"}]})),
+        answer(json!({"object": "list", "data": [{"object": "embedding", "embedding": [0.1]}]})),
+        // Replies of the Responses API without an output
+        answer(json!({"object": "response", "status": "incomplete", "output": null})),
+        answer(json!({"object": "response", "status": "incomplete",
+            "incomplete_details": {"reason": "content_filter"}})),
+        answer(json!({"object": "response", "status": "completed", "output": null})),
+        answer(json!({"object": "response", "status": "completed"})),
+        // A video, an image and the result of a moderation
+        answer(json!({"object": "video", "status": "completed"})),
+        answer(json!({"created": 1, "data": [{"b64_json": "aGk="}]})),
+        answer(json!({"id": "modr-1", "results": [{"flagged": false}]})),
+        // The same replies without a result
         answer(json!({"object": "list", "data": []})),
+        answer(json!({"object": "list", "data": [{"embedding": []}]})),
+        answer(json!({"object": "list", "model": "m"})),
+        answer(json!({"created": 1, "data": [{"revised_prompt": "a"}]})),
+        answer(json!({"id": "modr-1", "results": null})),
+        answer(json!({"object": "video", "id": "v"})),
+        answer(json!({"object": "chat.completion"})),
+        answer(json!({})),
+        // Only a tool that prepares an answer ran.
+        answer(json!({"status": "completed", "output": [{"type": "web_search_call"}]})),
+        answer(json!({"status": "completed", "output": [
+            {"type": "image_generation_call", "result": null}]})),
+        chat(json!({"content": rule}), "a new reason"),
+        // A word in a string is no condition.
+        chat(
+            json!({"content": "```yara\nrule demo { strings: $a = \"condition\" }\n```"}),
+            "stop",
+        ),
     ];
     let folder = tempfile::tempdir().unwrap();
     let (results, report) = (folder.path().join("r.jsonl"), folder.path().join("r.md"));
@@ -280,13 +333,15 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     let report = api.generate_batch_report(&results, None, &report).await;
     let report = report.unwrap();
     assert_eq!(report.total_responses, lines.len());
-    assert_eq!(report.successful_responses, 5);
+    assert_eq!(report.successful_responses, 9);
     assert_eq!(report.yara_rules_found, 2);
     let mut types: Vec<_> = report.error_types.into_iter().collect();
     types.sort();
     let expected = [
-        ("empty", 5),
-        ("incomplete", 1),
+        ("a new reason", 1),
+        ("content_filter", 1),
+        ("empty", 17),
+        ("incomplete", 2),
         ("length", 1),
         ("max_output_tokens", 1),
         ("refusal", 2),

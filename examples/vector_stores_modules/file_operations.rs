@@ -140,6 +140,10 @@ pub async fn demo_monitor_batch_processing(
 
         if current_batch.status.is_terminal() {
             let counts = &current_batch.file_counts;
+            if counts.total == 0 {
+                println!("⚠️ Batch processing ended, but it reports no files.\n");
+                break;
+            }
             if current_batch.is_completed() && counts.completed == counts.total {
                 println!("✅ Batch processing completed!");
             } else {

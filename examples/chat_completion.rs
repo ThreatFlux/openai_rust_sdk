@@ -185,7 +185,7 @@ async fn custom_parameters(client: &OpenAIClient) -> Result<(), Box<dyn std::err
             println!("Instructions: Write in a whimsical, child-friendly style");
             common::print_answer("Response", &response);
             if let Some(usage) = &response.usage {
-                println!("Usage: {} tokens", usage.total_tokens);
+                println!("Tokens used: {}", common::show_tokens(usage.total_tokens));
             } else {
                 println!("Usage: Not provided");
             }

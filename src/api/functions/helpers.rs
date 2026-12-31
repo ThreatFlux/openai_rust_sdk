@@ -29,7 +29,8 @@ impl FunctionResponseResult {
     /// as pending.
     #[must_use]
     pub fn is_incomplete(&self) -> bool {
-        if self.response["output"].is_array() {
+        // Only a response object has a status. Its output can be missing.
+        if self.response["output"].is_array() || self.response["status"].is_string() {
             return self.response["status"] != "completed";
         }
         self.response["choices"][0]["finish_reason"]

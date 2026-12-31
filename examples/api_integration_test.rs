@@ -201,7 +201,10 @@ async fn upload_and_process_batch(batch_api: &BatchApi, temp_file: &std::path::P
             print_success("Batch creation successful:");
             println!("   Batch ID: {}", batch.id);
             println!("   Status: {}", batch.status);
-            println!("   Total requests: {}", batch.request_counts.total);
+            println!(
+                "   Requests: {}",
+                common::show_counts(&batch.request_counts)
+            );
             println!("   Expires at: {}", common::show_time(batch.expires_at));
             batch
         }
@@ -224,8 +227,10 @@ async fn check_batch_status(batch_api: &BatchApi, batch_id: &str) {
         Ok(status) => {
             println!("   ✅ Status check successful:");
             println!("      Current status: {}", status.status);
-            println!("      Completed: {}", status.request_counts.completed);
-            println!("      Failed: {}", status.request_counts.failed);
+            println!(
+                "      Requests: {}",
+                common::show_counts(&status.request_counts)
+            );
 
             print_batch_progress(&status.status);
         }

@@ -14,13 +14,15 @@
 //! ```
 
 use openai_rust_sdk::api::{
-    batch::{BatchApi, BatchReport, BatchStatus},
+    batch::{BatchApi, BatchReport, BatchRequestCounts, BatchStatus},
     common::ApiClientConstructors,
 };
 use std::{
     env,
     path::{Path, PathBuf},
 };
+
+mod common;
 
 struct BatchProcessor {
     batch_api: BatchApi,
@@ -44,16 +46,17 @@ impl BatchProcessor {
             .join(format!("{}_yara_rules", self.batch_id))
     }
 
-    async fn check_batch_status(&self) -> Result<(), Box<dyn std::error::Error>> {
+    async fn check_batch_status(&self) -> Result<BatchRequestCounts, Box<dyn std::error::Error>> {
         println!("\n📊 Step 1: Checking batch status...");
         let batch_status = self.batch_api.get_batch_status(&self.batch_id).await?;
         println!("   Status: {}", batch_status.status);
-        println!("   Total requests: {}", batch_status.request_counts.total);
-        println!("   Completed: {}", batch_status.request_counts.completed);
-        println!("   Failed: {}", batch_status.request_counts.failed);
 
         match batch_status.status {
-            BatchStatus::Completed => return Ok(()),
+            BatchStatus::Completed => {
+                let counts = common::show_counts(&batch_status.request_counts);
+                println!("   Requests: {counts}");
+                return Ok(batch_status.request_counts);
+            }
             BatchStatus::Failed => {
                 println!("❌ The batch failed, so it has no results.");
                 if let Some(errors) = self.batch_api.get_batch_errors(&self.batch_id).await? {
@@ -62,12 +65,11 @@ impl BatchProcessor {
             }
             BatchStatus::Expired | BatchStatus::Cancelled => {
                 println!("⚠️ The batch ended early, so its files hold only a part of the results.");
-                let files = [batch_status.output_file_id, batch_status.error_file_id];
-                for file_id in files.into_iter().flatten() {
-                    println!("   Partial file: {file_id}");
-                }
+                common::print_partial_files(&batch_status);
             }
             status => {
+                let counts = common::show_counts(&batch_status.request_counts);
+                println!("   Requests: {counts}");
                 println!("⚠️ Batch is not completed yet. Current status: {status}");
                 println!("   Please wait for the batch to complete before processing files.");
             }
@@ -387,12 +389,16 @@ async fn initialize_processor() -> Result<BatchProcessor, Box<dyn std::error::Er
 async fn execute_batch_processing(
     processor: &BatchProcessor,
 ) -> Result<ProcessingResults, Box<dyn std::error::Error>> {
-    processor.check_batch_status().await?;
+    let counts = processor.check_batch_status().await?;
     let (_, error_count) = processor.download_files().await?;
     let yara_count = processor.extract_yara_rules().await?;
     let report = processor.generate_report(error_count).await?;
 
-    Ok(ProcessingResults { yara_count, report })
+    Ok(ProcessingResults {
+        yara_count,
+        report,
+        counts,
+    })
 }
 
 /// Display final results and recommendations
@@ -401,6 +407,8 @@ fn display_final_results(
     results: &ProcessingResults,
 ) -> Result<(), Box<dyn std::error::Error>> {
     processor.display_statistics(&results.report);
+    let outcome = common::batch_outcome(&results.report, &results.counts);
+    println!("\n{outcome}");
     processor.display_sample_yara_content(results.yara_count)?;
     processor.display_recommendations(&results.report, results.yara_count);
 
@@ -417,6 +425,7 @@ fn display_final_results(
 struct ProcessingResults {
     yara_count: usize,
     report: BatchReport,
+    counts: BatchRequestCounts,
 }
 
 #[tokio::main]

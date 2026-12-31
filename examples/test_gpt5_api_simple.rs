@@ -89,7 +89,10 @@ async fn test_fast_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
         Ok(response) => {
             common::print_outcome("Fast response", &response);
             if let Some(usage) = &response.usage {
-                println!("   Tokens used: {}", usage.total_tokens);
+                println!(
+                    "   Tokens used: {}",
+                    common::show_tokens(usage.total_tokens)
+                );
             }
         }
         Err(e) => {

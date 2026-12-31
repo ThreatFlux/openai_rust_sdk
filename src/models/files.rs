@@ -226,10 +226,11 @@ impl File {
         self.purpose == "batch"
     }
 
-    /// Get human-readable file size
+    /// Get human-readable file size, or `unknown` if the reply has none
     #[must_use]
     pub fn size_human_readable(&self) -> String {
-        bytes_to_human_readable(self.bytes.unwrap_or_default())
+        self.bytes
+            .map_or_else(|| "unknown".to_string(), bytes_to_human_readable)
     }
 
     /// Get the creation date as a formatted string
@@ -452,7 +453,7 @@ impl ListFilesResponse {
             .collect()
     }
 
-    /// Get total size of all files in bytes
+    /// Get total size of all files in bytes, without files whose size isn't known
     #[must_use]
     pub fn total_size(&self) -> u64 {
         self.data.iter().filter_map(|file| file.bytes).sum()

@@ -32,6 +32,7 @@ impl EmbeddingsApi {
 
         response
             .get_first_embedding()
+            .filter(|vector| !vector.is_empty())
             .ok_or_else(|| OpenAIError::ParseError("No embedding returned".to_string()))
     }
 
@@ -48,11 +49,13 @@ impl EmbeddingsApi {
         response.data.sort_by_key(|embedding| embedding.index);
         let embeddings = response.get_embeddings();
         let each_once = (0..).zip(&response.data).all(|(i, data)| data.index == i);
-        if embeddings.len() == count && each_once {
+        let length = embeddings.first().map_or(0, Vec::len);
+        let same_length = embeddings.iter().all(|vector| vector.len() == length);
+        if embeddings.len() == count && each_once && same_length && (length > 0 || count == 0) {
             Ok(embeddings)
         } else {
             Err(OpenAIError::ParseError(format!(
-                "The reply doesn't have one embedding for each of the {count} texts"
+                "The reply doesn't have one embedding, of the same length, for each of the {count} texts"
             )))
         }
     }
@@ -69,6 +72,7 @@ impl EmbeddingsApi {
 
         response
             .get_first_embedding()
+            .filter(|vector| !vector.is_empty())
             .ok_or_else(|| OpenAIError::ParseError("No embedding returned".to_string()))
     }
 

@@ -18,6 +18,7 @@ use openai_rust_sdk::{
     models::responses::ResponseResult,
 };
 use serde_json::json;
+use std::io::Write;
 
 mod common;
 
@@ -277,7 +278,7 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
 
     println!("Streaming function calls...");
     while let Some(event) = stream.next().await {
-        if print_stream_event(event?) {
+        if print_stream_event(event.inspect_err(|_| println!())?) {
             break;
         }
     }
@@ -289,7 +290,10 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
 /// Show an event of the stream and run a call that is complete. Returns whether the stream ended.
 fn print_stream_event(event: FunctionStreamEvent) -> bool {
     match event {
-        FunctionStreamEvent::ContentDelta { content } => print!("{content}"),
+        FunctionStreamEvent::ContentDelta { content } => {
+            print!("{content}");
+            std::io::stdout().flush().ok();
+        }
         FunctionStreamEvent::FunctionCallStarted {
             call_id,
             function_name,
@@ -297,7 +301,10 @@ fn print_stream_event(event: FunctionStreamEvent) -> bool {
         FunctionStreamEvent::FunctionCallArgumentsDelta {
             call_id,
             arguments_delta,
-        } => print!("Args[{call_id}]: {arguments_delta}"),
+        } => {
+            print!("Args[{call_id}]: {arguments_delta}");
+            std::io::stdout().flush().ok();
+        }
         FunctionStreamEvent::FunctionCallCompleted { call } => {
             println!("\n✅ Function call completed: {}", call.name);
             println!("   Final arguments: {}", call.arguments);
@@ -390,7 +397,8 @@ fn display_conversation_results(conversation_results: &[FunctionResponseResult])
     for (i, result) in conversation_results.iter().enumerate() {
         println!("\n--- Round {} ---", i + 1);
 
-        if result.content.is_some() || result.refusal.is_some() {
+        if result.content.is_some() || result.refusal.is_some() || result.function_calls.is_empty()
+        {
             println!("Assistant: {}", common::function_answer(result));
         }
 
@@ -508,7 +516,10 @@ async fn handle_weather_response(
     request: &openai_rust_sdk::models::responses::ResponseRequest,
     config: &FunctionConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if response.content.is_some() || response.refusal.is_some() {
+    if response.content.is_some()
+        || response.refusal.is_some()
+        || response.function_calls.is_empty()
+    {
         println!("Assistant: {}", common::function_answer(&response));
     }
 

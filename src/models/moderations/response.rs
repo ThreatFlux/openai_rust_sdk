@@ -129,11 +129,27 @@ impl ModerationResult {
         violated
     }
 
+    /// Whether the scores tell why this is flagged. They don't if a violated category has none, or
+    /// if the reply names no violated category.
+    pub(crate) fn scores_explain_the_flag(&self) -> bool {
+        let scores = self.category_scores.get_category_scores();
+        let mut violated = self.get_category_violations();
+        violated.retain(|(_, is_violated)| *is_violated);
+        if violated.is_empty() {
+            return !self.flagged;
+        }
+        let has_score = |name: &str| scores.iter().any(|(scored, _)| *scored == name);
+        violated.iter().all(|(name, _)| has_score(name))
+    }
+
     /// Helper method to get all category names with their violation status
-    fn get_category_violations(&self) -> Vec<(&'static str, bool)> {
+    fn get_category_violations(&self) -> Vec<(&str, bool)> {
+        let extra = self.categories.extra.iter();
+        let extra = extra.map(|(name, value)| (name.as_str(), *value == true));
         CATEGORY_MAPPINGS
             .iter()
             .map(|&(name, getter)| (name, getter(&self.categories)))
+            .chain(extra)
             .collect()
     }
 
