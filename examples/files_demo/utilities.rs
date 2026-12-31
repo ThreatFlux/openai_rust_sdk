@@ -113,10 +113,7 @@ pub async fn upload_file_with_logging(
 }
 
 /// Clean up demo files
-pub async fn cleanup_demo_files(
-    files_api: &FilesApi,
-    demo_files: &DemoFiles,
-) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn cleanup_demo_files(files_api: &FilesApi, demo_files: &DemoFiles) {
     // Delete uploaded files
     println!("   🗑️  Deleting uploaded files...");
     for file_id in &demo_files.uploaded_file_ids {
@@ -150,6 +147,4 @@ pub async fn cleanup_demo_files(
             )),
         }
     }
-
-    Ok(())
 }

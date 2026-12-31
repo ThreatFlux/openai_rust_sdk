@@ -2,7 +2,7 @@
 //!
 //! This module contains demonstrations of vector store management, listing, statistics, and error handling.
 
-use crate::common::{is_not_found, page_note, print_problem};
+use crate::common::{is_not_found, page_note, print_problem, show};
 use crate::vector_stores_modules::utilities::format_bytes;
 use openai_rust_sdk::api::vector_stores::VectorStoresApi;
 use openai_rust_sdk::error::Result;
@@ -27,7 +27,7 @@ pub async fn demo_vector_store_management(
         .await?;
 
     println!("✅ Updated vector store: {}", updated_store.id);
-    println!("   New name: {}", updated_store.name.as_ref().unwrap());
+    println!("   New name: {}", show(updated_store.name.as_ref()));
     println!("   Metadata entries: {}\n", updated_store.metadata.len());
 
     Ok(updated_store)

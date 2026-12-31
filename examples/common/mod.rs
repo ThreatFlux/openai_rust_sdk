@@ -238,6 +238,14 @@ pub fn print_problem(line: impl std::fmt::Display) {
     println!("{line}");
 }
 
+/// Count a part of an example that ended with an error, so that the parts after it still run
+#[allow(dead_code)]
+pub fn check_part<E: std::fmt::Display>(name: &str, result: Result<(), E>) {
+    if let Err(error) = result {
+        print_problem(format_args!("❌ {name} failed: {error}"));
+    }
+}
+
 /// Print the last line of an example, or how many steps failed if any did
 #[allow(dead_code)]
 pub fn print_end(line: &str) {

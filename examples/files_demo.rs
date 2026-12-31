@@ -48,26 +48,36 @@ mod files_demo {
     pub use utilities::*;
 }
 
+use openai_rust_sdk::api::files::FilesApi;
+
 use files_demo::{
-    cleanup_demo_files, create_sample_files, initialize_demo, print_demo_summary,
+    DemoFiles, cleanup_demo_files, create_sample_files, initialize_demo, print_demo_summary,
     run_advanced_demos, run_core_demos,
 };
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (files_api, mut demo_files) = initialize_demo()?;
+    let demos = run_all_demos(&files_api, &mut demo_files).await;
+    common::check_part("The demo", demos);
 
-    // Create sample files for demonstration
-    println!("📝 Creating sample files for demonstration...");
-    create_sample_files(&mut demo_files).await?;
-
-    run_core_demos(&files_api, &mut demo_files).await?;
-    run_advanced_demos(&files_api, &mut demo_files).await?;
-
-    // Cleanup
+    // Clean up even if a step failed
     println!("\n🧹 Cleaning up demo files...");
-    cleanup_demo_files(&files_api, &demo_files).await?;
+    cleanup_demo_files(&files_api, &demo_files).await;
 
     print_demo_summary();
     Ok(common::finish()?)
+}
+
+/// Run the demos. What they create is in `demo_files`, also if one returns an error.
+async fn run_all_demos(
+    files_api: &FilesApi,
+    demo_files: &mut DemoFiles,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Create sample files for demonstration
+    println!("📝 Creating sample files for demonstration...");
+    create_sample_files(demo_files).await?;
+
+    run_core_demos(files_api, demo_files).await?;
+    run_advanced_demos(files_api, demo_files).await
 }

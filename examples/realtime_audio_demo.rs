@@ -146,17 +146,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     api.connect_webrtc(&session).await?;
     println!("Connected, call {}", common::show(session.call_id()));
-    // An error of the conversation must not leave the call open.
-    let conversation = demo_conversation(&session).await;
+    // The call is closed even if the conversation fails.
+    common::check_part("The conversation", demo_conversation(&session).await);
 
     let stats = session.get_stats();
     println!(
         "Packets sent: {}, received: {}, lost: {}",
         stats.audio_packets_sent, stats.audio_packets_received, stats.audio_packets_lost
     );
-    let closed = api.close_session(&session.id).await;
-    conversation?;
-    closed?;
-    println!("Heard {:.2} s of audio", listener.await?.as_secs_f64());
+    if let Err(e) = api.close_session(&session.id).await {
+        common::print_failure("Closing the call", &e);
+    } else {
+        // The audio ends with the call.
+        println!("Heard {:.2} s of audio", listener.await?.as_secs_f64());
+    }
     Ok(common::finish()?)
 }

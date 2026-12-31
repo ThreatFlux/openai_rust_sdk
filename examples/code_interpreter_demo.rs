@@ -266,13 +266,25 @@ async fn demo_multi_step_analysis(
     Ok(())
 }
 
-async fn demo_cleanup(
-    containers_api: &ContainersApi,
-    container_id: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+/// List the containers, and delete the one of this demo
+async fn demo_cleanup(containers_api: &ContainersApi, container_id: &str) {
     println!("\n🧹 Cleanup");
     println!("──────────");
 
+    // The container is deleted even if the list fails.
+    common::check_part(
+        "Listing the containers",
+        list_containers(containers_api).await,
+    );
+
+    println!("\n🗑️ Deleting container {container_id}...");
+    match containers_api.delete_container(container_id).await {
+        Ok(()) => println!("✅ Container deleted"),
+        Err(e) => common::print_failure("Deleting the container", &e),
+    }
+}
+
+async fn list_containers(containers_api: &ContainersApi) -> Result<(), Box<dyn std::error::Error>> {
     let container_list = containers_api.list_containers(None).await?;
     let active = container_list.data.iter().filter(|container| {
         matches!(
@@ -288,11 +300,6 @@ async fn demo_cleanup(
     for c in &container_list.data {
         println!("  - {} ({:?})", c.id, c.status);
     }
-
-    println!("\n🗑️ Deleting container {container_id}...");
-    containers_api.delete_container(container_id).await?;
-    println!("✅ Container deleted");
-
     Ok(())
 }
 
@@ -312,11 +319,10 @@ async fn run_all_demos(
 ) -> Result<(), Box<dyn std::error::Error>> {
     demo_auto_mode(client).await?;
     let container = demo_explicit_mode(containers_api).await?;
-    // Delete the container even if a step fails.
+    // The container is deleted even if a step fails.
     let demos = run_container_demos(containers_api, client, &container.id).await;
-    let cleanup = demo_cleanup(containers_api, &container.id).await;
-    demos?;
-    cleanup?;
+    common::check_part("The demo", demos);
+    demo_cleanup(containers_api, &container.id).await;
     print_demo_summary();
     Ok(())
 }
