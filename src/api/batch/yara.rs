@@ -191,7 +191,7 @@ fn is_yara(mark: &str) -> bool {
     // Attributes can follow in braces too, as in `yara{title="a.yar"}`.
     let mut words = mark.split(|c: char| c.is_whitespace() || "{,:".contains(c));
     let language = words.next().unwrap_or_default();
-    ["yara", "yar", "yara-x", "yara_x", "yarax"]
+    ["yara", "yar", "yara-x", "yarax"]
         .iter()
         .any(|name| language.eq_ignore_ascii_case(name))
 }
