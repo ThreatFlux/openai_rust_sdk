@@ -315,8 +315,8 @@ mod tests {
                 "missing field `id` at line 1 column 31",
             ),
             (
-                r#"{"id":"MARKER, expected \"x\""}"#,
-                "invalid type: string, expected u32 at line 1 column 30",
+                r#"{"id":"MARKER, expected 'x'"}"#,
+                "invalid type: string, expected u32 at line 1 column 28",
             ),
             (
                 r#"{"id":-7}"#,
