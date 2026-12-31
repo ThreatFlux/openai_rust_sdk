@@ -145,26 +145,36 @@ async fn print_events(mut stream: ResponsesEventStream) -> anyhow::Result<String
                 }
                 return Ok(assistant_text);
             }
-            ResponseStreamEvent::RefusalDone { refusal, .. } => {
-                bail!("the model refused: {refusal}");
+            event => {
+                if let Some(problem) = problem(event) {
+                    println!();
+                    bail!(problem);
+                }
             }
-            ResponseStreamEvent::ResponseIncomplete { response, .. } => {
-                println!();
-                let reason = response.incomplete_reason();
-                let reason = reason
-                    .as_ref()
-                    .map_or("unknown reason", |reason| reason.as_str());
-                bail!("the answer was cut off: {reason}");
-            }
-            ResponseStreamEvent::ResponseFailed { response, .. } => {
-                let message = response.error.and_then(|error| error.message);
-                bail!("the response failed: {}", message.unwrap_or_default());
-            }
-            ResponseStreamEvent::StreamError { error, .. } => {
-                bail!("stream error: {}", error.message.unwrap_or_default());
-            }
-            _ => {}
         }
     }
     bail!("the stream ended before the answer did")
+}
+
+/// Why an event means that there is no complete answer
+fn problem(event: ResponseStreamEvent) -> Option<String> {
+    let text = match event {
+        ResponseStreamEvent::RefusalDone { refusal, .. } => format!("the model refused: {refusal}"),
+        ResponseStreamEvent::ResponseIncomplete { response, .. } => {
+            let reason = response.incomplete_reason();
+            let reason = reason
+                .as_ref()
+                .map_or("unknown reason", |reason| reason.as_str());
+            format!("the answer was cut off: {reason}")
+        }
+        ResponseStreamEvent::ResponseFailed { response, .. } => {
+            let message = response.error.and_then(|error| error.message);
+            format!("the response failed: {}", message.unwrap_or_default())
+        }
+        ResponseStreamEvent::StreamError { error, .. } => {
+            format!("stream error: {}", error.message.unwrap_or_default())
+        }
+        _ => return None,
+    };
+    Some(text)
 }

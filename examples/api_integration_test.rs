@@ -143,17 +143,9 @@ async fn test_basic_completion(api_key: &str) -> Result<(), Box<dyn std::error::
     print_test_header(1, "Basic Client Creation and Simple Completion");
 
     let client = OpenAIClient::new(api_key)?;
-    let response = client
-        .generate_text("gpt-6-luna", "Say hello in a creative way!")
-        .await?;
-
-    // `generate_text` returns no text for a refusal.
-    if response.trim().is_empty() {
-        print_error("Simple completion gave no text");
-    } else {
-        print_success("Simple completion successful:");
-        println!("   Response: {response}");
-    }
+    let request = ResponseRequest::new_text("gpt-6-luna", "Say hello in a creative way!");
+    let response = client.create_response(&request).await?;
+    print_answer("Simple completion", &response);
 
     Ok(())
 }

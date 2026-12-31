@@ -54,9 +54,8 @@ fn demo_local_audio() {
     }
 }
 
-/// Send a message, and print what comes back until the response is done and its audio ended
-async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result<()> {
-    let mut events = session.event_stream().expect("taken once");
+/// Send some audio and a message, and ask for a response
+async fn send_greeting(session: &RealtimeSession) -> openai_rust_sdk::Result<()> {
     session.send_audio(tone()).await?;
     let greeting = RealtimeItem::user_text("Hello! Can you hear me?");
     session
@@ -64,7 +63,13 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
         .await?;
     session
         .send_event(&RealtimeClientEvent::create_response())
-        .await?;
+        .await
+}
+
+/// Send a message, and print what comes back until the response is done and its audio ended
+async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result<()> {
+    let mut events = session.event_stream().expect("taken once");
+    send_greeting(session).await?;
     let (mut done, mut audio_ended) = (false, false);
     while !(done && audio_ended)
         && let Some(event) = events.recv().await

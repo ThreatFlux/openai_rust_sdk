@@ -223,19 +223,6 @@ pub fn print_answer(label: &str, response: &ResponseResult) {
     println!("{label}: {}", answer(response));
 }
 
-/// Print the text of a method such as `generate_text`, which returns none for a refusal.
-///
-/// Such a method can't tell whether the answer was cut off. `create_response` can.
-#[allow(dead_code)]
-pub fn print_text(label: &str, text: &str) {
-    if text.trim().is_empty() {
-        PROBLEMS.fetch_add(1, Ordering::Relaxed);
-        println!("{label}: (no text: the model may have refused)");
-    } else {
-        println!("{label}: {text}");
-    }
-}
-
 /// Say whether a call gave a whole answer
 #[allow(dead_code)]
 pub fn print_outcome(name: &str, response: &ResponseResult) {
@@ -451,11 +438,8 @@ mod tests {
         print_outcome("Test", &reply(json!({"refusal": "I can't"}), "stop"));
         print_failure("Test", &OpenAIError::streaming("closed"));
         assert_eq!(problems(), before + 3);
-        print_text("Answer", "");
-        assert_eq!(problems(), before + 4);
         print_outcome("Test", &reply(json!({"content": "Hi"}), "stop"));
-        print_text("Answer", "Hi");
-        assert_eq!(problems(), before + 4);
+        assert_eq!(problems(), before + 3);
     }
 
     #[test]

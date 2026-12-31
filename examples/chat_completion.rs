@@ -68,10 +68,12 @@ async fn simple_text_generation(client: &OpenAIClient) -> Result<(), Box<dyn std
 
     let prompt = "Explain what Rust programming language is in one sentence.";
 
-    match client.generate_text("gpt-6-luna", prompt).await {
+    // `generate_text` returns only the text, so it can't tell whether the answer is whole.
+    let request = ResponseRequest::new_text("gpt-6-luna", prompt);
+    match client.create_response(&request).await {
         Ok(response) => {
             println!("Prompt: {prompt}");
-            common::print_text("Response", &response);
+            common::print_answer("Response", &response);
         }
         Err(e) => {
             common::print_demo_error(&e);
@@ -118,10 +120,11 @@ async fn multi_turn_conversation(client: &OpenAIClient) -> Result<(), Box<dyn st
         .assistant("Of course! Async programming allows you to write non-blocking code that can handle multiple tasks concurrently. What specific aspect would you like to learn about?")
         .user("How does it work in Rust specifically?");
 
-    match client.chat("gpt-6-luna", conversation).await {
+    let request = ResponseRequest::new_messages("gpt-6-luna", conversation.build());
+    match client.create_response(&request).await {
         Ok(response) => {
             println!("Final user message: How does it work in Rust specifically?");
-            common::print_text("Assistant response", &response);
+            common::print_answer("Assistant response", &response);
         }
         Err(e) => {
             common::print_demo_error(&e);
@@ -143,11 +146,12 @@ async fn conversation_with_instructions(
         .developer("You are a helpful Rust programming tutor. Always provide code examples and explain concepts clearly.")
         .user("What is the difference between String and &str in Rust?");
 
-    match client.chat("gpt-6-luna", conversation).await {
+    let request = ResponseRequest::new_messages("gpt-6-luna", conversation.build());
+    match client.create_response(&request).await {
         Ok(response) => {
             println!("System: You are a helpful Rust programming tutor...");
             println!("User: What is the difference between String and &str in Rust?");
-            common::print_text("Assistant", &response);
+            common::print_answer("Assistant", &response);
         }
         Err(e) => {
             common::print_demo_error(&e);
@@ -266,11 +270,12 @@ async fn error_handling_example(client: &OpenAIClient) -> Result<(), Box<dyn std
     println!("-------------------------");
 
     // This will likely fail with invalid API key in demo mode
-    let result = client.generate_text("gpt-6-luna", "Hello").await;
+    let request = ResponseRequest::new_text("gpt-6-luna", "Hello");
+    let result = client.create_response(&request).await;
 
     match result {
         Ok(response) => {
-            common::print_text("Success", &response);
+            common::print_answer("Answer", &response);
         }
         Err(openai_rust_sdk::OpenAIError::Authentication(msg)) => {
             println!("Authentication error: {msg}");
