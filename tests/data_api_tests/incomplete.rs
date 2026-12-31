@@ -332,6 +332,16 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         answer(json!({"status": "completed", "output": [
             {"type": "image_generation_call", "result": null}]})),
         chat(json!({"content": rule}), "a new reason"),
+        // Nothing says that these are whole.
+        answer(json!({"choices": [{"message": {"content": rule}, "finish_reason": null}]})),
+        answer(json!({"choices": [{"message": {"content": rule}}]})),
+        answer(json!({"object": "response", "output": [
+            {"type": "message", "content": [text()]}]})),
+        // The rule is only a comment.
+        chat(
+            json!({"content": "// rule demo { condition: true }"}),
+            "stop",
+        ),
         // A word in a string is no condition.
         chat(
             json!({"content": "```yara\nrule demo { strings: $a = \"condition\" }\n```"}),
@@ -345,7 +355,7 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     let report = api.generate_batch_report(&results, None, &report).await;
     let report = report.unwrap();
     assert_eq!(report.total_responses, lines.len());
-    assert_eq!(report.successful_responses, 10);
+    assert_eq!(report.successful_responses, 11);
     assert_eq!(report.yara_rules_found, 2);
     let mut types: Vec<_> = report.error_types.into_iter().collect();
     types.sort();
@@ -353,7 +363,7 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         ("a new reason", 1),
         ("content_filter", 1),
         ("empty", 22),
-        ("incomplete", 2),
+        ("incomplete", 5),
         ("length", 1),
         ("max_output_tokens", 1),
         ("refusal", 2),

@@ -138,7 +138,7 @@ fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> String {
         {
             Some("max_output_tokens") => "length",
             // Also a new one, unless it looks like a complete answer
-            Some(reason) if ended_early(reason) => reason,
+            Some(reason) if ended_early(Some(reason)) => reason,
             _ => "incomplete",
         },
         ResponseStatus::Completed if has_calls => "tool_calls",

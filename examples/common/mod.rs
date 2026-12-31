@@ -547,9 +547,11 @@ mod tests {
                 response,
             })
         };
-        assert_eq!(shown(Some("Hi"), None, json!({})), "Hi");
-        assert_eq!(shown(None, None, json!({})), "(no text)");
-        assert_eq!(shown(None, Some("no"), json!({})), "(refused: no)");
+        let whole = || json!({"choices": [{"finish_reason": "stop"}]});
+        assert_eq!(shown(Some("Hi"), None, whole()), "Hi");
+        assert_eq!(shown(None, None, whole()), "(no text)");
+        assert_eq!(shown(None, Some("no"), whole()), "(refused: no)");
+        assert_eq!(shown(Some("Hi"), None, json!({})), "Hi (cut off)");
         let cut_off = json!({"status": "incomplete", "output": []});
         assert_eq!(shown(Some("Hi"), None, cut_off), "Hi (cut off)");
     }

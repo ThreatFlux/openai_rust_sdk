@@ -724,6 +724,15 @@ async fn a_function_conversation_answers_every_reply_in_turn() {
     first.assert_calls_async(2).await;
 }
 
+/// The same chat completion with a finish reason of null and without one
+fn without_finish_reason(reply: &Value) -> [Value; 2] {
+    let (mut null, mut missing) = (reply.clone(), reply.clone());
+    null["choices"][0]["finish_reason"] = Value::Null;
+    let choice = missing["choices"][0].as_object_mut().unwrap();
+    choice.remove("finish_reason").unwrap();
+    [null, missing]
+}
+
 #[tokio::test]
 async fn a_function_conversation_does_not_run_the_calls_of_a_cut_off_answer() {
     // The arguments are partial, which `get_time` wouldn't notice.
@@ -739,11 +748,18 @@ async fn a_function_conversation_does_not_run_the_calls_of_a_cut_off_answer() {
         let reply = response("resp_1", status, json!([call]));
         replies.push(("gpt-6-luna", RESPONSES, reply));
     }
-    for reason in ["length", "content_filter"] {
-        let mut reply = completion(json!({"role": "assistant", "content": null, "tool_calls": [
+    let chat = |arguments: &str| {
+        completion(json!({"role": "assistant", "content": null, "tool_calls": [
             {"id": "call_1", "type": "function",
-                "function": {"name": "get_time", "arguments": "{\"timezone\":\"Eur"}}]}));
+                "function": {"name": "get_time", "arguments": arguments}}]}))
+    };
+    for reason in ["length", "content_filter"] {
+        let mut reply = chat("{\"timezone\":\"Eur");
         reply["choices"][0]["finish_reason"] = json!(reason);
+        replies.push(("gpt-4.1", CHAT, reply));
+    }
+    // The call is whole, but the reply doesn't say so.
+    for reply in without_finish_reason(&chat("{}")) {
         replies.push(("gpt-4.1", CHAT, reply));
     }
     for (model, path, reply) in replies {
@@ -780,7 +796,12 @@ async fn cut_off_calls_are_not_pending() {
     let calls = |id: &str| json!({"role": "assistant", "content": null, "tool_calls": [chat_call(id, "Oslo")]});
     let mut cut_completion = completion(calls("call_1"));
     cut_completion["choices"][0]["finish_reason"] = json!("length");
-    let mut cases = vec![("gpt-4.1", CHAT, completion(calls("call_0")), cut_completion)];
+    let mut cuts = vec![cut_completion];
+    cuts.extend(without_finish_reason(&completion(calls("call_1"))));
+    let mut cases = Vec::new();
+    for cut in cuts {
+        cases.push(("gpt-4.1", CHAT, completion(calls("call_0")), cut));
+    }
     for cut in UNFINISHED.map(partial).into_iter().chain([cut_response]) {
         cases.push(("gpt-6-luna", RESPONSES, whole_response.clone(), cut));
     }

@@ -86,7 +86,7 @@ impl FunctionStreamState {
             .collect::<Option<Vec<FunctionCall>>>()
             .ok_or_else(|| OpenAIError::streaming("a streamed tool call has no ID or name"))?;
         // The last call of an answer that was stopped may be cut off. The response holds it.
-        if !ended_early(reason) {
+        if !ended_early(Some(reason)) {
             events.extend(
                 calls
                     .iter()

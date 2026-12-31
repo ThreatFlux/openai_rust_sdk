@@ -66,9 +66,9 @@ pub struct ResponseResult {
 
 /// Whether an answer with this finish reason is partial.
 ///
-/// A reason that this crate doesn't know must not look like a complete answer.
-pub(crate) fn ended_early(finish_reason: &str) -> bool {
-    !matches!(finish_reason, "stop" | "tool_calls" | "function_call")
+/// A missing reason, or one that this crate doesn't know, must not look like a complete answer.
+pub(crate) fn ended_early(finish_reason: Option<&str>) -> bool {
+    !matches!(finish_reason, Some("stop" | "tool_calls" | "function_call"))
 }
 
 impl ResponseResult {
@@ -81,15 +81,14 @@ impl ResponseResult {
             .unwrap_or_default()
     }
 
-    /// Whether the first choice ended early, for example at a token limit or a content filter.
+    /// Whether the first choice ended early, for example at a token limit or a content filter,
+    /// or has no finish reason.
     ///
     /// Its text and function calls may be partial then. `finish_reason` holds the reason.
     #[must_use]
     pub fn is_incomplete(&self) -> bool {
-        self.choices
-            .first()
-            .and_then(|choice| choice.finish_reason.as_deref())
-            .is_some_and(ended_early)
+        let choice = self.choices.first();
+        ended_early(choice.and_then(|choice| choice.finish_reason.as_deref()))
     }
 
     /// Get structured data from the first choice.

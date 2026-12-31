@@ -335,7 +335,8 @@ fn a_timestamp_beyond_the_clock_is_shown_as_a_number() {
 fn output_line(custom_id: &str, content: &str) -> String {
     json!({"id": "batch_req_1", "custom_id": custom_id, "error": null,
         "response": {"status_code": 200, "request_id": "r", "body": {"choices": [
-            {"index": 0, "message": {"role": "assistant", "content": content}}]}}})
+            {"index": 0, "message": {"role": "assistant", "content": content},
+                "finish_reason": "stop"}]}}})
     .to_string()
 }
 
@@ -345,14 +346,14 @@ async fn a_batch_report_counts_each_line_once() {
     let results = folder.path().join("results.jsonl");
     let errors = folder.path().join("errors.jsonl");
     let responses = json!({"custom_id": "b", "error": null, "response": {"status_code": 200,
-        "body": {"output": [{"type": "reasoning", "summary": []}, {"type": "message",
+        "body": {"status": "completed", "output": [{"type": "reasoning", "summary": []}, {"type": "message",
             "content": [{"type": "output_text", "text": "world"}]}]}}});
     let embedding = json!({"custom_id": "e", "error": null, "response": {"status_code": 200,
         "body": {"object": "list", "data": [{"object": "embedding", "embedding": [0.1]}]}}});
     let tool_only = json!({"custom_id": "f", "error": null, "response": {"status_code": 200,
         "body": {"choices": [{"index": 0, "message": {"role": "assistant", "content": null,
             "tool_calls": [{"id": "call_1", "type": "function",
-                "function": {"name": "scan", "arguments": "{}"}}]}}]}}});
+                "function": {"name": "scan", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]}}});
     // Failed requests count once, also when their line is in the results file or has text,
     // and no rule is taken from it.
     let rule = "```yara\nrule g { condition: true }\n```";

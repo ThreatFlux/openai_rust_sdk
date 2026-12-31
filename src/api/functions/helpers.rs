@@ -23,7 +23,7 @@ pub struct FunctionResponseResult {
 
 impl FunctionResponseResult {
     /// Whether the answer ended early, for example at a token limit or a content filter, or
-    /// isn't finished yet.
+    /// isn't finished yet, or doesn't say how it ended.
     ///
     /// Its calls may be partial then, so they shouldn't be run. The client doesn't count them
     /// as pending.
@@ -33,9 +33,7 @@ impl FunctionResponseResult {
         if self.response["output"].is_array() || self.response["status"].is_string() {
             return self.response["status"] != "completed";
         }
-        self.response["choices"][0]["finish_reason"]
-            .as_str()
-            .is_some_and(ended_early)
+        ended_early(self.response["choices"][0]["finish_reason"].as_str())
     }
 }
 

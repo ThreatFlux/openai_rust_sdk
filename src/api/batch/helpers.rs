@@ -238,8 +238,12 @@ fn unusable_answer(line: &Value) -> Option<String> {
 /// Whether a choice of a chat completion holds a refusal, why it was cut off, and whether it
 /// holds something else than text
 fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
+    if !choice.is_object() {
+        return (false, None, false);
+    }
     let message = &choice["message"];
     let reason = choice["finish_reason"].as_str();
+    let reason = ended_early(reason).then(|| reason.unwrap_or("incomplete").to_string());
     let has_other =
         ["tool_calls", "function_call", "audio"]
             .iter()
@@ -247,13 +251,7 @@ fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
                 Value::Array(calls) => !calls.is_empty(),
                 other => !other.is_null(),
             });
-    (
-        message["refusal"].is_string(),
-        reason
-            .filter(|reason| ended_early(reason))
-            .map(ToString::to_string),
-        has_other,
-    )
+    (message["refusal"].is_string(), reason, has_other)
 }
 
 /// The same as [`read_choice`] for a reply of the Responses API. Its output can be missing.
@@ -265,7 +263,10 @@ fn read_output(body: &Value) -> (bool, Option<String>, bool) {
         .flatten();
     let refused = parts.any(|part| part["type"] == "refusal");
     let has_other = output.iter().any(|item| is_answer(item, output));
-    (refused, unfinished(body), has_other)
+    // Every response has a status.
+    let status = body["status"].as_str().map(|_| unfinished(body));
+    let reason = status.unwrap_or_else(|| Some("incomplete".to_string()));
+    (refused, reason, has_other)
 }
 
 /// Why a reply with a status isn't complete. `None` if it is, or has no status.

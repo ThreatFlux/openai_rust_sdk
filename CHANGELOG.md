@@ -175,7 +175,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
     registered, is an error.
   - Flagged content without a named category has the violation `other`. Categories that the
     crate doesn't know count too.
-  - A finish reason that the crate doesn't know means that the answer isn't complete.
+  - An answer without a finish reason, or with one that the crate doesn't know, isn't
+    complete, so its calls aren't run.
   - `size_human_readable` of a file says `unknown` when the API doesn't tell the size.
   - `monitor_fine_tuning_job` reports every event once, oldest first, also the last ones.
   - `YaraValidator` doesn't accept a source without rules.

@@ -63,7 +63,7 @@ transcript of what was said.
 | Batch reports counted refused, cut-off and empty answers as successes | They count as errors, with `refusal`, the finish reason or `empty` as the type. `process_yara_results` takes no rule from them, and only complete rules with a `condition` section from others. |
 | `get_batch_errors` had nothing for a batch that failed as a whole, and `download_all_batch_files` was an error | `get_batch_errors` returns the errors in the batch as JSON lines. `download_all_batch_files` writes them to the errors file, next to an empty results file, and returns the two counts, such as `(0, 1)`. |
 | A response that isn't finished had no finish reason, or `tool_calls` | It has the reason: `length` at the token limit, others as the API names them, such as `content_filter`, and `incomplete` if there is none. Check `is_incomplete()`, which covers them all, instead of comparing the finish reason. |
-| `FunctionsApi` counted the calls of an answer that was cut off as pending | It doesn't, so `submit_function_results` refuses results for them |
+| `FunctionsApi` counted the calls of an answer that was cut off as pending | It doesn't, so `submit_function_results` refuses results for them. An answer without a known finish reason counts as cut off. |
 | `CustomToolsApi::parse_input` accepted any input and tool name | Input that doesn't match a regex grammar, and an unknown name, are errors |
 | `embed_texts` and `moderate_texts` returned what the reply had | A reply without a result for each text is an error, and so are embeddings that are empty or differ in length |
 | `delete_container` and `delete_file` of a container ignored `deleted: false` | It is an error |

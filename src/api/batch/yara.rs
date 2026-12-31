@@ -110,6 +110,10 @@ fn is_between_rules(code: &str) -> bool {
 fn first_rule<'a>(code: &'a str, searched: &str) -> Option<&'a str> {
     let mut from = 0;
     while let Some(start) = RULE_START.find_at(searched, from) {
+        if is_commented(searched, start.start()) {
+            from = start.end();
+            continue;
+        }
         let rule = &code[start.start()..];
         from = match rule_end(&blank_literals(rule), start.len()) {
             Some((end, true)) => return Some(&rule[..end]),
@@ -119,6 +123,20 @@ fn first_rule<'a>(code: &'a str, searched: &str) -> Option<&'a str> {
         };
     }
     None
+}
+
+/// Whether the text at this position is in a comment. `//` in an address doesn't start one, and
+/// `/*` only does if the comment is closed.
+fn is_commented(text: &str, position: usize) -> bool {
+    let (before, after) = text.split_at(position);
+    let line = before.rsplit('\n').next().unwrap_or_default();
+    let in_line = line
+        .match_indices("//")
+        .any(|(i, _)| !line[..i].ends_with(':'));
+    let in_block = before
+        .rfind("/*")
+        .is_some_and(|open| !before[open..].contains("*/") && after.contains("*/"));
+    in_line || in_block
 }
 
 /// Where a rule ends whose body starts at `body`, after the brace, and whether it has a condition
@@ -186,6 +204,12 @@ mod tests {
             format!("```yara\n{rule}\nrule my-rule {{ condition: true }}\n```"),
             format!("```\nHere is the rule:\n{rule}\nHope it helps.\n```"),
             format!("```yara\n{rule}"),
+            // Not in a code block, after a rule in a comment
+            format!("// rule demo {{ condition: true }}\n{rule}"),
+            format!("  // private rule demo {{ condition: true }}\r\n{rule}"),
+            format!("/* rule demo {{\n condition: true\n}} */\n{rule}"),
+            format!("From https://example.com/rules: {rule}"),
+            format!("For src/* and a/b: {rule}"),
             // The second rule is cut off, and the first one is only a comment.
             format!("```yara\n// rule b {{ condition: true }}\n{rule}\nrule c {{ condition:\n```"),
             format!("```yara\nrule b {{ strings: $a = \"condition: x\" }}\n```\n{rule}"),
@@ -204,6 +228,9 @@ mod tests {
             "I can't write a rule for that. Fill in {your indicators} first. No condition.",
             "```yara\nrule a { strings: $a = \"x\"\n```",
             "rule a { condition:",
+            "// rule demo { condition: true }",
+            "Such as this one:\n// rule demo { condition: true }\nGood luck.",
+            "/*\nrule demo { condition: true }\n*/",
             "Look: rule demo { strings: $a = \"rule x { condition: true }\" }",
             // The word only looks like the condition.
             "```yara\nrule demo { strings: $a = \"condition\" }\n```",
