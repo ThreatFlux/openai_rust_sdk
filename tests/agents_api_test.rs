@@ -795,6 +795,13 @@ fn credentials_in_unmodeled_fields_stay_out_of_debug_output() {
         json!({"mcp_server_url": "u", "access_token": "hunter2"}),
     ));
     check::<McpOauthCredentialUpdate>(with(json!({})));
+    check::<OauthRefresh>(with(json!({"token_endpoint": "u", "client_id": "c",
+        "token_endpoint_auth": {"type": "none"}})));
+    check::<VaultCredential>(with(
+        json!({"id": "cred_1", "object": "vault.credential", "vault_id": "vault_1",
+            "name": "n", "auth": auth, "created_at": 1, "updated_at": 1}),
+    ));
+    check::<HostedEnvironment>(with(json!({"id": "e"})));
     check::<McpHttpTransport>(with(json!({"server_url": "u"})));
     check::<HostedEnvironmentConfig>(with(json!({})));
     check::<LiveMcpTool>(with(json!({"server_label": "l"})));

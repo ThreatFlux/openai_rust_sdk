@@ -133,7 +133,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   JSON, and setup commands and inline files of agent environments aren't shown at all.
 - Builder methods no longer leave two settings in a request that the API doesn't take together:
   `previous_response_id` and `conversation`, and the `server_url`, `connector_id` and `tunnel_id`
-  of an MCP tool. The last one set counts.
+  of an MCP tool. The last one set counts. Another server for an MCP tool also clears
+  `authorization` and `headers`, so that it doesn't get the credentials of the previous one.
 - Methods that ask for timestamps of a transcription set the `verbose_json` format that they need.
   Timestamps with another format are an error before the request is sent.
 - IDs are escaped in the paths of files, uploads, Batch, vector stores, containers,

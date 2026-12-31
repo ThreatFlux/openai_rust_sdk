@@ -287,9 +287,16 @@ fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
         Value::Array(calls) => calls.is_empty(),
         _ => false,
     };
-    let has_function_call = has_no_calls && is_filled(&message["function_call"]["name"]);
+    let call = Some(&message["function_call"]).filter(|call| has_no_calls && !call.is_null());
+    let has_function_call =
+        call.is_some_and(|call| is_filled(&call["name"]) && call["arguments"].is_string());
     let calls = parse_tool_calls(choice);
-    let reason = reason.or_else(|| (calls.is_err() && !has_function_call).then(invalid_calls));
+    let is_broken = if call.is_some() {
+        !has_function_call
+    } else {
+        calls.is_err()
+    };
+    let reason = reason.or_else(|| is_broken.then(invalid_calls));
     let has_other = calls.is_ok_and(|calls| !calls.is_empty())
         || has_function_call
         || is_filled(&message["audio"]["data"]);

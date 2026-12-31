@@ -33,7 +33,8 @@ tool_config! {
     ///
     /// Set exactly one of `server_url`, `connector_id` and `tunnel_id`; [`McpTool::server`],
     /// [`McpTool::connector`] and [`McpTool::tunnel`] do, and the method that sets one of them
-    /// clears the others.
+    /// clears the others. It also clears `authorization` and `headers`, which were meant for the
+    /// previous server, so set them after it.
     McpTool {
         required {
             /// Label that names the server in tool calls
@@ -41,9 +42,9 @@ tool_config! {
         }
         text {
             /// URL of the server
-            server_url: String => with_server_url [clears connector_id tunnel_id],
+            server_url: String => with_server_url [after leave_server],
             /// ID of a Secure MCP Tunnel
-            tunnel_id: String => with_tunnel_id [clears server_url connector_id],
+            tunnel_id: String => with_tunnel_id [after leave_server],
             /// What the server offers
             server_description: String => with_server_description,
             /// OAuth access token for the server or connector
@@ -53,7 +54,7 @@ tool_config! {
         }
         value {
             /// Service to connect to
-            connector_id: McpConnector => with_connector_id [clears server_url tunnel_id],
+            connector_id: McpConnector => with_connector_id [after leave_server],
             /// HTTP headers to send to the server
             headers: HashMap<String, Secret> => with_headers,
             /// Which calls need approval. The API defaults to all.
@@ -83,6 +84,19 @@ impl McpTool {
     #[must_use]
     pub fn tunnel(label: impl Into<String>, tunnel_id: impl Into<String>) -> Self {
         Self::new(label).with_tunnel_id(tunnel_id)
+    }
+
+    /// Forget where the server is, and the credentials that were meant for it
+    fn leave_server(&mut self) {
+        let had_server =
+            self.server_url.is_some() || self.connector_id.is_some() || self.tunnel_id.is_some();
+        if had_server {
+            self.server_url = None;
+            self.connector_id = None;
+            self.tunnel_id = None;
+            self.authorization = None;
+            self.headers = None;
+        }
     }
 }
 

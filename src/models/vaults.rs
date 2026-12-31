@@ -32,7 +32,7 @@ pub struct Vault {
     pub created_at: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Parameters for creating a vault to store credentials used by agent tools.
@@ -47,7 +47,7 @@ pub struct CreateVaultRequest {
     pub metadata: Option<HashMap<String, String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CreateVaultRequest {
@@ -79,7 +79,7 @@ pub struct UpdateVaultRequest {
     pub name: Change<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl UpdateVaultRequest {
@@ -120,7 +120,7 @@ pub enum CredentialNetworking {
     },
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// Client authentication credentials for OAuth token refresh.
@@ -298,7 +298,7 @@ pub struct OauthRefresh {
     pub token_endpoint_auth: TokenEndpointAuth,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// An OAuth credential for an HTTPS MCP destination.
@@ -505,7 +505,7 @@ pub struct VaultCredential {
     pub updated_at: u64,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Parameters for storing a credential for an MCP server or an OpenAI-hosted environment.

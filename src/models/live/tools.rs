@@ -151,6 +151,10 @@ setters! {
 }
 
 /// An MCP server whose tools the Responses model can use.
+///
+/// Set one of `server_url`, `connector_id` and `tunnel_id`; the method that sets one clears the
+/// others. It also clears `authorization` and `headers`, which were meant for the previous server,
+/// so set them after it.
 #[derive(Debug, Clone, Default, Ser, De)]
 #[non_exhaustive]
 pub struct LiveMcpTool {
@@ -200,19 +204,32 @@ impl LiveMcpTool {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Forget where the server is, and the credentials that were meant for it
+    fn leave_server(&mut self) {
+        let had_server =
+            self.server_url.is_some() || self.connector_id.is_some() || self.tunnel_id.is_some();
+        if had_server {
+            self.server_url = None;
+            self.connector_id = None;
+            self.tunnel_id = None;
+            self.authorization = None;
+            self.headers = None;
+        }
+    }
 }
 
 setters! {
     LiveMcpTool {
         with_server_label(server_label: into String);
-        with_server_url(server_url: into String) [clears connector_id tunnel_id];
+        with_server_url(server_url: into String) [after leave_server];
         with_server_description(server_description: into String);
         with_authorization(authorization: into Secret);
         with_headers(headers: HashMap<String, Secret>);
         with_allowed_tools(allowed_tools: LiveAllowedTools);
         with_require_approval(require_approval: LiveRequireApproval);
-        with_connector_id(connector_id: into String) [clears server_url tunnel_id];
-        with_tunnel_id(tunnel_id: into String) [clears server_url connector_id];
+        with_connector_id(connector_id: into String) [after leave_server];
+        with_tunnel_id(tunnel_id: into String) [after leave_server];
         with_allowed_callers(allowed_callers: Vec<LiveToolCaller>);
         with_defer_loading(defer_loading: bool);
     }

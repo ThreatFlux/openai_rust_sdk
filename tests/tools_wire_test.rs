@@ -16,6 +16,7 @@ use openai_rust_sdk::models::responses_v2::{CreateResponseRequest, from_legacy_r
 use openai_rust_sdk::models::tools::*;
 use openai_rust_sdk::models::vector_stores::AttributeFilter;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 fn wire(tool: EnhancedTool) -> Value {
     serde_json::to_value(tool).unwrap()
@@ -401,6 +402,49 @@ fn an_mcp_tool_reaches_its_server_in_one_way() {
         .with_connector_id("connector_gmail")
         .with_tunnel_id("tunnel_1");
     assert_eq!(serde_json::to_value(tool).unwrap(), expected);
+}
+
+/// A token goes only to the server it was set for
+#[test]
+fn another_mcp_server_doesnt_get_the_credentials() {
+    use openai_rust_sdk::models::live::LiveMcpTool;
+    use openai_rust_sdk::models::realtime::RealtimeMcpTool;
+
+    macro_rules! check {
+        ($tool:expr, $connector:expr) => {
+            let headers = || HashMap::from([("X-Key".to_string(), "dummy".into())]);
+            // Set before the first server, they are for that server.
+            let tool = $tool
+                .with_authorization("dummy")
+                .with_headers(headers())
+                .with_connector_id($connector);
+            let sent = serde_json::to_value(tool.clone()).unwrap();
+            assert_eq!(sent["authorization"], "dummy");
+            assert_eq!(sent["headers"], json!({"X-Key": "dummy"}));
+            for moved in [
+                tool.clone().with_server_url("https://example.com"),
+                tool.clone().with_tunnel_id("tunnel_1"),
+                tool.with_server_url("https://example.com")
+                    .with_authorization("dummy")
+                    .with_headers(headers())
+                    .with_server_url("https://example.org"),
+            ] {
+                let sent = serde_json::to_string(&moved).unwrap();
+                assert!(!sent.contains("dummy"), "{sent}");
+                let sent = serde_json::to_value(moved.with_authorization("new")).unwrap();
+                assert_eq!(sent["authorization"], "new");
+            }
+        };
+    }
+    check!(McpTool::new("crm"), McpConnector::Gmail);
+    check!(
+        RealtimeMcpTool::new().with_server_label("crm"),
+        "connector_gmail"
+    );
+    check!(
+        LiveMcpTool::new().with_server_label("crm"),
+        "connector_gmail"
+    );
 }
 
 #[test]

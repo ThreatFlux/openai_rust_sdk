@@ -141,7 +141,7 @@ pub struct NetworkPolicy {
     pub blocked_domains: Option<Vec<String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl NetworkPolicy {
@@ -152,7 +152,7 @@ impl NetworkPolicy {
             access,
             allowed_domains: None,
             blocked_domains: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -511,7 +511,7 @@ pub struct SelfHostedEnvironmentConfig {
     pub workspace_directory: String,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl SelfHostedEnvironmentConfig {
@@ -521,7 +521,7 @@ impl SelfHostedEnvironmentConfig {
         Self {
             capability_directories: None,
             workspace_directory: workspace_directory.into(),
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -548,7 +548,7 @@ pub enum Environment {
     SelfHosted(SelfHostedEnvironment),
     /// A variant this SDK doesn't model, as received.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// An OpenAI-hosted workspace as resolved by the API.
@@ -592,7 +592,7 @@ pub struct HostedEnvironment {
     pub environment_template_id: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A workspace that the caller runs.
@@ -615,5 +615,5 @@ pub struct SelfHostedEnvironment {
     pub environment_id: Option<String>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }

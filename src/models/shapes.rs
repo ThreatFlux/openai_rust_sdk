@@ -246,11 +246,11 @@ macro_rules! setters {
         $crate::models::shapes::setters!(@clear $clear $field);
         $crate::models::shapes::setters!(@method $($rest)*);
     };
-    (@method $with:ident($field:ident: into $ty:ty) [clears $($other:ident)+]; $($rest:tt)*) => {
-        #[doc = concat!("Set `", stringify!($field), "` in place of", $(" `", stringify!($other), "`",)+)]
+    (@method $with:ident($field:ident: into $ty:ty) [after $reset:ident]; $($rest:tt)*) => {
+        #[doc = concat!("Set `", stringify!($field), "`")]
         #[must_use]
         pub fn $with(mut self, value: impl Into<$ty>) -> Self {
-            $(self.$other = None;)+
+            self.$reset();
             self.$field = Some(value.into());
             self
         }

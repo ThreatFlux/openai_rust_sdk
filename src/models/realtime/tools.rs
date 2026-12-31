@@ -113,16 +113,17 @@ settings! {
     /// Tools of a remote MCP server.
     ///
     /// Set one of `server_url`, `connector_id` and `tunnel_id`; the method that sets one clears
-    /// the others.
+    /// the others. It also clears `authorization` and `headers`, which were meant for the previous
+    /// server, so set them after it.
     @secret RealtimeMcpTool {
         /// Label that identifies the server in tool calls. Required.
         server_label: String => with_server_label,
         /// URL of the server
-        server_url: String => with_server_url [clears connector_id tunnel_id],
+        server_url: String => with_server_url [after leave_server],
         /// A service connector, such as `connector_gmail`
-        connector_id: String => with_connector_id [clears server_url tunnel_id],
+        connector_id: String => with_connector_id [after leave_server],
         /// A Secure MCP Tunnel
-        tunnel_id: String => with_tunnel_id [clears server_url connector_id],
+        tunnel_id: String => with_tunnel_id [after leave_server],
         /// OAuth access token for the server
         authorization: Secret => with_authorization,
         /// Context about the server for the model
@@ -147,6 +148,19 @@ impl RealtimeMcpTool {
     #[must_use]
     pub fn server(label: impl Into<String>, url: impl Into<String>) -> Self {
         Self::new().with_server_label(label).with_server_url(url)
+    }
+
+    /// Forget where the server is, and the credentials that were meant for it
+    fn leave_server(&mut self) {
+        let had_server =
+            self.server_url.is_some() || self.connector_id.is_some() || self.tunnel_id.is_some();
+        if had_server {
+            self.server_url = None;
+            self.connector_id = None;
+            self.tunnel_id = None;
+            self.authorization = None;
+            self.headers = Change::Keep;
+        }
     }
 }
 

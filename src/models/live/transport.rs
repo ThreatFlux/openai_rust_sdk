@@ -1,6 +1,6 @@
 //! How the media of a session travels, and the replies to creating one
 
-use crate::models::shapes::{Secret, setters};
+use crate::models::shapes::{Secret, Unmodeled, setters};
 use crate::{De, Ser};
 use serde_json::{Map, Value};
 
@@ -70,7 +70,7 @@ pub struct LiveSipTrunk {
     pub audio_codec_preferences: Option<Vec<String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl LiveSipTrunk {
@@ -86,7 +86,7 @@ impl LiveSipTrunk {
             auth,
             caller_number: caller_number.into(),
             audio_codec_preferences: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -149,7 +149,7 @@ pub enum LiveTransportAnswer {
     Sip,
     /// A transport this SDK doesn't model, kept as raw JSON.
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 /// The session part of a create or fork response.

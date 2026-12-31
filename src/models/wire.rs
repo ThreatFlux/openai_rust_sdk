@@ -149,7 +149,7 @@ macro_rules! settings {
         $(@$secret:ident)? $name:ident {
             $(
                 $(#[$fmeta:meta])*
-                $field:ident: $ty:ty => $with:ident $([clears $($other:ident)+])?,
+                $field:ident: $ty:ty => $with:ident $([after $reset:ident])?,
             )*
             $( @nullable { $( $(#[$nmeta:meta])* $nfield:ident: $nty:ty => $nwith:ident, $clear:ident, )+ } )?
         }
@@ -184,7 +184,7 @@ macro_rules! settings {
                 $(#[$fmeta])*
                 #[must_use]
                 pub fn $with(mut self, value: impl Into<$ty>) -> Self {
-                    $($(self.$other = None;)+)?
+                    $(self.$reset();)?
                     self.$field = Some(value.into());
                     self
                 }
@@ -235,19 +235,19 @@ macro_rules! object {
 }
 
 /// Tool settings: `new` takes the `required` fields, and a `with_*` method sets each other
-/// one. `text` fields take anything that converts to their type. A method with `[clears ..]`
-/// resets the fields that the API doesn't take together with its own.
+/// one. `text` fields take anything that converts to their type. `[after reset]` calls
+/// `reset` first, for fields that the API doesn't take together.
 macro_rules! tool_config {
     (
         $(#[$meta:meta])* $name:ident {
             $(required { $($(#[$rmeta:meta])* $rfield:ident: $rty:ty,)+ })?
             $(text { $(
                 $(#[$tmeta:meta])*
-                $tfield:ident: $tty:ty => $twith:ident $([clears $($tother:ident)+])?,
+                $tfield:ident: $tty:ty => $twith:ident $([after $treset:ident])?,
             )+ })?
             $(value { $(
                 $(#[$ometa:meta])*
-                $ofield:ident: $oty:ty => $owith:ident $([clears $($oother:ident)+])?,
+                $ofield:ident: $oty:ty => $owith:ident $([after $oreset:ident])?,
             )+ })?
         }
     ) => {
@@ -284,7 +284,7 @@ macro_rules! tool_config {
                 #[doc = concat!("Set `", stringify!($tfield), "`")]
                 #[must_use]
                 pub fn $twith(mut self, value: impl Into<$tty>) -> Self {
-                    $($(self.$tother = None;)+)?
+                    $(self.$treset();)?
                     self.$tfield = Some(value.into());
                     self
                 }
@@ -294,7 +294,7 @@ macro_rules! tool_config {
                 #[doc = concat!("Set `", stringify!($ofield), "`")]
                 #[must_use]
                 pub fn $owith(mut self, value: $oty) -> Self {
-                    $($(self.$oother = None;)+)?
+                    $(self.$oreset();)?
                     self.$ofield = Some(value);
                     self
                 }

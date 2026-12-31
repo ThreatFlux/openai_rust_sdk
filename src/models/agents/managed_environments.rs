@@ -33,7 +33,7 @@ pub struct AgentEnvironment {
     pub plugins: Vec<EnvironmentPlugin>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Parameters for creating an execution environment before its sessions.
@@ -47,7 +47,7 @@ pub struct CreateAgentEnvironmentRequest {
     pub vault_ids: Option<Vec<String>>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 impl CreateAgentEnvironmentRequest {
@@ -57,7 +57,7 @@ impl CreateAgentEnvironmentRequest {
         Self {
             environment,
             vault_ids: None,
-            extra: Map::new(),
+            extra: Unmodeled::default(),
         }
     }
 }
@@ -118,7 +118,7 @@ pub struct EnvironmentTemplate {
     pub files: Vec<MountedFile>,
     /// Fields this SDK doesn't model.
     #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Parameters for creating a reusable, project-scoped OpenAI-hosted environment template.

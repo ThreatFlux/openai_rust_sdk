@@ -111,7 +111,7 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 | --- | --- |
 | `EnhancedTool::ComputerUse`, `ToolBuilder::computer_use()`, `ComputerUseConfig`, `ComputerUseBuilder` | `ToolBuilder::computer()`, or `computer_use_preview(..)` |
 | `McpApproval::Sensitive` | `Always`, `Never` or `Filter(..)` |
-| `McpTool` literals | `McpTool::server`, `connector` or `tunnel`. `server_url` and `require_approval` are `Option`, and `timeout_ms` is gone. |
+| `McpTool` literals | `McpTool::server`, `connector` or `tunnel`. `server_url` and `require_approval` are `Option`, and `timeout_ms` is gone. A method that sets another server clears `authorization` and `headers`, so set them after it. |
 | `CodeInterpreterConfig` mode, ID and limits, and their builder methods | `container` |
 | `FileSearchConfig.max_chunks`, `file_types` | `max_num_results`, `filters` |
 | `SearchFilters.include_domains` | `allowed_domains`. The other filters are gone, because the API has none. |

@@ -6,7 +6,7 @@ use super::server_events::{RealtimeErrorEvent, RealtimeSimpleEvent, decode_audio
 use crate::models::wire::{object, settings};
 
 use crate::error::Result;
-use crate::models::shapes::Change;
+use crate::models::shapes::{Change, Unmodeled};
 use crate::models::typed_events::typed_events;
 use crate::{De, Ser};
 use base64::Engine as _;
@@ -161,7 +161,7 @@ pub enum RealtimeTranslationClientEvent {
     SessionClose,
     /// An event this SDK doesn't model, as JSON with its `type`
     #[serde(untagged)]
-    Other(Value),
+    Other(Unmodeled<Value>),
 }
 
 impl RealtimeTranslationClientEvent {
