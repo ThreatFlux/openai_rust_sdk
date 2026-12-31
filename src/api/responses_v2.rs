@@ -3,6 +3,7 @@ use crate::api::common::{
     ApiClientConstructors, ListQueryParams, StandardListParams, build_list_query_params,
 };
 use crate::api::shared_utilities::EnumConverter;
+use crate::api::sse::sse_events;
 use crate::error::{OpenAIError, Result};
 use crate::models::responses_v2::{
     CompactResponseRequest, CompactedResponse, ContentPart, CreateResponseRequest,
@@ -10,7 +11,6 @@ use crate::models::responses_v2::{
     ResponseStreamEnvelope, ResponseStreamEvent,
 };
 use crate::{De, Ser};
-use eventsource_stream2::Eventsource;
 use futures::StreamExt as FuturesStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -93,14 +93,7 @@ impl ResponsesApiV2 {
             .http_client
             .post_stream("/v1/responses", &payload)
             .await?;
-        let stream = response
-            .bytes_stream()
-            .eventsource()
-            .take_while(|event| {
-                futures::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
-            })
-            .filter_map(|event| async move { parse_sse_envelope(event) });
-        Ok(Box::pin(stream))
+        Ok(envelope_stream(response.bytes_stream()))
     }
 
     /// Retrieve a response by ID
@@ -275,6 +268,19 @@ impl ListQueryParams for ListResponsesParams {
     }
 }
 
+/// Decode envelopes until a terminal marker or framing failure.
+fn envelope_stream(
+    chunks: impl futures::Stream<Item = reqwest::Result<bytes::Bytes>> + Send + 'static,
+) -> ResponsesEnvelopeStream {
+    Box::pin(
+        sse_events(chunks)
+            .take_while(|event| {
+                futures::future::ready(!matches!(event, Ok(event) if event.data.trim() == "[DONE]"))
+            })
+            .filter_map(|event| async move { parse_sse_envelope(event) }),
+    )
+}
+
 /// Parse an SSE event into a ResponseStreamEvent
 ///
 /// Returns None for ping events (keep-alive), and Some(Result) for data events
@@ -388,12 +394,34 @@ mod tests {
 
     #[tokio::test]
     async fn parse_event_error_surface() {
-        let chunks = [Ok::<_, reqwest::Error>(b"data: \xff\n\n")];
-        let mut events = futures::stream::iter(chunks).eventsource();
-        let error = events.next().await.unwrap().unwrap_err();
-        assert!(error.is_utf8());
-        let result = parse_sse_event(Err(error)).expect("some");
-        assert!(result.is_err());
+        let chunks = [Ok(bytes::Bytes::from_static(b"data: \xff\n\n"))];
+        let mut events = envelope_stream(futures::stream::iter(chunks));
+        assert!(events.next().await.unwrap().is_err());
+        assert!(events.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn split_bom_preserves_first_field() {
+        for split in [1, 2] {
+            for first in [
+                "data: {\"type\":\"response.future_fixture\"}\n",
+                "event: fixture\ndata: {\"type\":\"response.future_fixture\"}\n",
+            ] {
+                let raw = bytes::Bytes::from(format!("\u{feff}{first}\n"));
+                let chunks = [
+                    Ok(raw.slice(..split)),
+                    Ok(bytes::Bytes::new()),
+                    Ok(raw.slice(split..)),
+                ];
+                let mut events = envelope_stream(futures::stream::iter(chunks));
+                let envelope = events.next().await.unwrap().unwrap();
+                assert_eq!(envelope.payload["type"], "response.future_fixture");
+                if first.starts_with("event:") {
+                    assert_eq!(envelope.sse_event, "fixture");
+                }
+                assert!(events.next().await.is_none());
+            }
+        }
     }
 
     fn sample_response(text: &str) -> serde_json::Value {

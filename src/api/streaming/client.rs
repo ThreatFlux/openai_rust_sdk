@@ -3,11 +3,11 @@
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::responses::ResponsesApi;
+use crate::api::sse::sse_events;
 use crate::constants::endpoints;
 use crate::error::{ApiErrorResponse, OpenAIError, Result};
 use crate::models::functions::{Tool, ToolChoice};
 use crate::models::responses::{Message, ResponseRequest};
-use eventsource_stream2::Eventsource;
 use futures::StreamExt as FuturesStreamExt;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
@@ -80,9 +80,7 @@ impl StreamingApi {
         }
 
         // Convert the response to a stream with event processing
-        let stream = response
-            .bytes_stream()
-            .eventsource()
+        let stream = sse_events(response.bytes_stream())
             .filter_map(|event_result| async move { process_stream_event(event_result) });
 
         Ok(Box::pin(stream))
@@ -193,6 +191,27 @@ impl ApiClientConstructors for StreamingApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn channel_closes_after_a_single_framing_error() {
+        use httpmock::prelude::*;
+
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path("/v1/chat/completions");
+                then.status(200)
+                    .header("Content-Type", "text/event-stream")
+                    .body(b"data: \xff\n\n");
+            })
+            .await;
+        let api = StreamingApi::with_base_url("test-key".to_owned(), server.base_url()).unwrap();
+        let request = ResponseRequest::new_text("gpt-4", "Hello");
+        let mut receiver = api.create_channel_stream(&request).await.unwrap();
+        assert!(receiver.next().await.unwrap().is_err());
+        assert!(receiver.next().await.is_none());
+        mock.assert_async().await;
+    }
 
     #[test]
     fn test_streaming_api_creation() {
