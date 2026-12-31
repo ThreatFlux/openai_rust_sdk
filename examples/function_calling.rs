@@ -583,44 +583,6 @@ async fn submit_weather_function_results(
     }
 }
 
-/// Helper function to demonstrate function result formats
-fn _demo_function_results() {
-    println!("Demo: Different function result formats");
-
-    // JSON result
-    let json_result = FunctionCallOutput::from_json(
-        "call-123",
-        &json!({
-            "temperature": 22.5,
-            "humidity": 65,
-            "description": "Partly cloudy",
-            "wind": {
-                "speed": 10,
-                "direction": "NW"
-            }
-        }),
-    )
-    .unwrap();
-
-    println!("JSON result: {}", json_result.output);
-
-    // Simple string result
-    let string_result = FunctionCallOutput::new(
-        "call-456",
-        "The meeting has been scheduled for 2:00 PM tomorrow.",
-    );
-
-    println!("String result: {}", string_result.output);
-
-    // Error result
-    let error_result = FunctionCallOutput::new(
-        "call-789",
-        "Error: Location not found. Please check the spelling and try again.",
-    );
-
-    println!("Error result: {}", error_result.output);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
