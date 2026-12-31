@@ -28,8 +28,8 @@ Sample Realtime server events, read by the unit tests of `src/models/realtime`.
 
 ## Usage
 
-The JSONL files show the input format. They name `gpt-5-nano`, which OpenAI shut down on
-December 11, 2026, so generate a file for a current model before you submit a batch:
+The JSONL files show the input format and name `gpt-6-luna`. To run a batch with another model,
+generate a file for it:
 
 ```bash
 # Write batch-input/basic_batch_jobs.jsonl
