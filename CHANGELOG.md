@@ -75,7 +75,7 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - Built-in prices are given only where they are known. The old ones were out of
   date.
 - `include` is sent as one query parameter per value.
-- `reqwest` is at least 0.13.6, `serde_json` 1.0.158 and `thiserror` 2.0.27.
+- `reqwest` is at least 0.13.6, `serde_json` 1.0.158 and `thiserror` 2.0.28.
 - Container images are signed and get their version tag only after every platform has
   passed the vulnerability scan. The `+` of a version's build metadata becomes `_` in
   the tag, no longer `-`.
