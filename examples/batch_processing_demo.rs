@@ -108,38 +108,26 @@ async fn process_completed_batch(
     println!("   📄 Result lines: {result_count}");
     println!("   ❌ Error lines: {error_count}");
 
-    let report =
-        extract_yara_rules_and_generate_report(batch_api, batch_id, &output_dir, error_count)
-            .await?;
-    println!("\n{}", common::batch_outcome(&report, counts));
-    Ok(())
+    generate_report_and_extract_yara_rules(batch_api, batch_id, &output_dir, error_count, counts)
+        .await
 }
 
-/// Extract YARA rules and generate comprehensive report
-async fn extract_yara_rules_and_generate_report(
+/// Generate a comprehensive report and extract the YARA rules
+async fn generate_report_and_extract_yara_rules(
     batch_api: &BatchApi,
     batch_id: &str,
     output_dir: &std::path::Path,
     error_count: usize,
-) -> Result<BatchReport, Box<dyn std::error::Error>> {
-    println!("\n🔧 Step 6: Processing YARA rules and generating report...");
+    counts: &BatchRequestCounts,
+) -> Result<(), Box<dyn std::error::Error>> {
+    println!("\n🔧 Step 6: Generating report and processing YARA rules...");
 
     let results_file = output_dir.join(format!("{batch_id}_results.jsonl"));
     let errors_file = output_dir.join(format!("{batch_id}_errors.jsonl"));
     let yara_dir = output_dir.join(format!("{batch_id}_yara_rules"));
     let report_file = output_dir.join(format!("{batch_id}_report.md"));
 
-    // Extract YARA rules
-    let yara_count = batch_api
-        .process_yara_results(&results_file, &yara_dir)
-        .await?;
-    println!(
-        "   🔍 Extracted {} YARA rules to: {}",
-        yara_count,
-        yara_dir.display()
-    );
-
-    // Generate comprehensive report
+    // The report comes first, because it also shows why no rule can be extracted.
     let error_file_path = if error_count > 0 {
         Some(errors_file.as_path())
     } else {
@@ -154,9 +142,18 @@ async fn extract_yara_rules_and_generate_report(
         report_file.display()
     );
     display_batch_statistics(&report);
-    display_yara_files(&yara_dir, yara_count)?;
+    println!("\n{}", common::batch_outcome(&report, counts));
 
-    Ok(report)
+    // Extract YARA rules
+    let yara_count = batch_api
+        .process_yara_results(&results_file, &yara_dir)
+        .await?;
+    println!(
+        "   🔍 Extracted {} YARA rules to: {}",
+        yara_count,
+        yara_dir.display()
+    );
+    display_yara_files(&yara_dir, yara_count)
 }
 
 /// Display batch processing statistics
@@ -168,6 +165,9 @@ fn display_batch_statistics(report: &BatchReport) {
         report.successful_responses
     );
     println!("   ❌ Error responses: {}", report.error_responses);
+    for (error_type, count) in &report.error_types {
+        println!("      • {error_type}: {count}");
+    }
     println!("   🎯 Success rate: {:.1}%", report.success_rate());
     println!("   🔍 YARA rules found: {}", report.yara_rules_found);
     println!(

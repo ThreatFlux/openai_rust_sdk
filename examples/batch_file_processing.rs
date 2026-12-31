@@ -3,9 +3,9 @@
 //!
 //! This example demonstrates how to download and process completed batch files:
 //! 1. Download batch results and error files
-//! 2. Extract YARA rules from AI responses  
-//! 3. Generate comprehensive reports
-//! 4. Analyze batch processing statistics
+//! 2. Generate comprehensive reports
+//! 3. Analyze batch processing statistics
+//! 4. Extract YARA rules from AI responses
 //!
 //! Usage:
 //! ```bash
@@ -102,7 +102,7 @@ impl BatchProcessor {
     }
 
     async fn extract_yara_rules(&self) -> Result<usize, Box<dyn std::error::Error>> {
-        println!("\n🔍 Step 3: Extracting YARA rules...");
+        println!("\n🔍 Step 5: Extracting YARA rules...");
         let results_file = self
             .output_dir
             .join(format!("{}_results.jsonl", self.batch_id));
@@ -180,7 +180,7 @@ impl BatchProcessor {
         &self,
         error_count: usize,
     ) -> Result<BatchReport, Box<dyn std::error::Error>> {
-        println!("\n📊 Step 4: Generating comprehensive report...");
+        println!("\n📊 Step 3: Generating comprehensive report...");
         let results_file = self
             .output_dir
             .join(format!("{}_results.jsonl", self.batch_id));
@@ -205,7 +205,7 @@ impl BatchProcessor {
     }
 
     fn display_statistics(&self, report: &BatchReport) {
-        println!("\n📈 Step 5: Summary Statistics");
+        println!("\n📈 Step 4: Summary Statistics");
         println!("─────────────────────────────");
 
         self.display_batch_processing_stats(report);
@@ -384,14 +384,13 @@ async fn execute_batch_processing(
     let counts = processor.check_batch_status().await?;
     processor.create_output_dir(&env::current_dir()?)?;
     let (_, error_count) = processor.download_files().await?;
-    let yara_count = processor.extract_yara_rules().await?;
+    // The report comes first, because it also shows why no rule can be extracted.
     let report = processor.generate_report(error_count).await?;
+    processor.display_statistics(&report);
+    println!("\n{}", common::batch_outcome(&report, &counts));
+    let yara_count = processor.extract_yara_rules().await?;
 
-    Ok(ProcessingResults {
-        yara_count,
-        report,
-        counts,
-    })
+    Ok(ProcessingResults { yara_count, report })
 }
 
 /// Display final results and recommendations
@@ -399,9 +398,6 @@ fn display_final_results(
     processor: &BatchProcessor,
     results: &ProcessingResults,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    processor.display_statistics(&results.report);
-    let outcome = common::batch_outcome(&results.report, &results.counts);
-    println!("\n{outcome}");
     processor.display_sample_yara_content(results.yara_count)?;
     processor.display_recommendations(&results.report, results.yara_count);
 
@@ -418,7 +414,6 @@ fn display_final_results(
 struct ProcessingResults {
     yara_count: usize,
     report: BatchReport,
-    counts: BatchRequestCounts,
 }
 
 #[tokio::main]

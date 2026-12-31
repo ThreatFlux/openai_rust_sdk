@@ -337,7 +337,7 @@ async fn stream_errors_are_reported() {
         ),
         (
             sse("data: {\"type\":\"image_generation.completed\"}\n\n"),
-            "b64_json",
+            "missing field",
         ),
     ] {
         let server = MockServer::start().await;

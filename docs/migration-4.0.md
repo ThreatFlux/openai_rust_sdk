@@ -59,7 +59,7 @@ transcript of what was said.
 | Transcription and translation errors were `ApiError` with raw JSON | They are `Api { status_code, message }` |
 | IDs went into the path of a request as given | They are escaped, and an empty ID, `.` or `..` is an `InvalidRequest` error. Files, uploads, Batch, vector stores, containers, conversations, skills, models and administration do this. Containers refuse every ID with other characters than letters, digits, `-` and `_`. |
 | A reply that the crate couldn't use, such as one without choices, was an `InvalidRequest` | It is a `ParseError`. `InvalidRequest` is for what the crate refuses to send. |
-| The error for a reply that didn't fit held the whole reply | It says what kind of problem it is, such as `invalid type`, with the line and column and the name of a missing field where they are known. `HttpClient::get_text` returns the text of a reply. `JsonSchema::validate` leaves out the value too, and names its place in the data. |
+| The error for a reply that didn't fit held the whole reply | It says what kind of problem it is, such as `missing field`, with the line and column in the text of the reply, but without the names of fields. `HttpClient::get_text` returns the text of a reply. `JsonSchema::validate` leaves out the value too, and names its place in the data. |
 | `BatchApi::wait_for_completion` returned `RequestError` at its deadline | It returns `Timeout`, as the other polling helpers do |
 | `wait_for_vector_store_ready` waited on for a store that was cancelled or had expired | It returns the store. Check `is_ready()`. |
 | `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page, and return an error if the list breaks off or starts over |
@@ -252,8 +252,10 @@ In a Realtime session, set `instructions` instead of `prompt` too.
   instead of a report without them. It counts the second line with a custom ID as `duplicate`, and
   a reply without an ID as `unreadable`. A reply with tool calls that can't be answered, for
   example two with the same ID, counts as `invalid_tool_calls`.
-- `BatchApi::process_yara_results` returns an error, and writes nothing, when two rules have the
-  same custom ID.
+- `BatchApi::process_yara_results` returns an error, and writes nothing, when any earlier line has the
+  custom ID of a rule. That line can hold another rule, a failed request or an answer without a
+  rule. A line after the rule that has its ID but no rule makes no difference, so the file is
+  written.
 - `get_batch_errors` returns an error for a batch that failed without saying why.
 - `is_available()` means that a model has not shut down. Use `!is_deprecated()`
   for the old meaning. Built-in prices are mostly `None`.

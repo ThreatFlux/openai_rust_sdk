@@ -10,9 +10,9 @@ pub enum OpenAIError {
     Request(#[from] reqwest::Error),
 
     /// JSON serialization/deserialization failed. If the crate reads the JSON, this says what
-    /// kind of problem it has, such as "invalid type", but doesn't repeat any of it. It has the
-    /// line and column unless the JSON was parsed before, and the name of a missing field where that
-    /// certainly comes from the type and not from the reply.
+    /// kind of problem it has, such as "missing field", with the line and column if it reads the
+    /// text of a reply. It doesn't repeat any of the JSON, and leaves out the names of fields,
+    /// because they can come from the reply too.
     #[error("JSON serialization/deserialization failed: {0}")]
     Json(#[source] serde_json::Error),
 
@@ -140,98 +140,48 @@ const DATA_PROBLEMS: [&str; 7] = [
     "invalid length",
 ];
 
-/// The text of a JSON error in fixed words, with the line and column if it has them.
+/// The text of a JSON error in fixed words.
 ///
-/// A type can write errors of its own, which may repeat a value of the reply, and nothing tells
-/// them from those of serde. So no other part of the text is kept.
+/// A type can write errors of its own, which may repeat a value of the reply, also as the name of
+/// a field or as a position, and nothing tells them from those of serde. So nothing else is kept.
 pub(crate) fn json_problem(error: &serde_json::Error) -> String {
-    if error.is_data() {
-        at_place(kind_of_problem(error), error)
-    } else {
-        error.to_string()
-    }
-}
-
-/// What is wrong with JSON of the wrong shape, in fixed words
-fn kind_of_problem(error: &serde_json::Error) -> &'static str {
     let text = error.to_string();
-    let known = DATA_PROBLEMS.iter().find(|start| text.starts_with(*start));
-    known.unwrap_or(&"the JSON doesn't fit the expected type")
-}
-
-/// Add the line and column of an error, unless the JSON was parsed before
-fn at_place(problem: &str, error: &serde_json::Error) -> String {
-    match (error.line(), error.column()) {
-        (0, _) => problem.to_string(),
-        (line, column) => format!("{problem} at line {line} column {column}"),
+    if !error.is_data() {
+        return text;
     }
+    let known = DATA_PROBLEMS.iter().find(|start| text.starts_with(*start));
+    known
+        .unwrap_or(&"the JSON doesn't fit the expected type")
+        .to_string()
 }
 
-/// Decode a reply. The error doesn't repeat any of it, but names a missing field.
+/// Decode a reply. The error has the text of [`json_problem`], with the line and column.
 pub(crate) fn read_json<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
     serde_json::from_str(text).map_err(|error| {
+        let (line, column) = (error.line(), error.column());
+        // A position that isn't in the reply comes from the text of the error.
+        let in_text = line > 0 && line <= text.lines().count() && column <= text.len();
         if !error.is_data() {
             return error;
         }
-        let problem = describe::<T>(&error, serde_json::from_str(text).unwrap_or_default());
-        // Any error with a text that ends in a position takes that as its own.
-        let in_text = error.line() <= text.lines().count() && error.column() <= text.len();
+        let problem = json_problem(&error);
         serde::de::Error::custom(if in_text {
-            at_place(&problem, &error)
+            // Read back from the end of the text
+            format!("{problem} at line {line} column {column}")
         } else {
             problem
         })
     })
 }
 
-/// Decode a part of a reply that was parsed before, like [`read_json`]
+/// Decode a part of a reply that was parsed before. The error has the text of [`json_problem`].
 pub(crate) fn read_value<T: DeserializeOwned>(value: &Value) -> serde_json::Result<T> {
-    T::deserialize(value)
-        .map_err(|error| serde::de::Error::custom(describe::<T>(&error, value.clone())))
-}
-
-/// The kind of a problem, with the name of a missing field if that comes from the type `T`: it
-/// does if the type gives the same name for the reply without everything that holds the name.
-fn describe<T: DeserializeOwned>(error: &serde_json::Error, mut reply: Value) -> String {
-    let problem = kind_of_problem(error);
-    let Some(name) = missing_field(error) else {
-        return problem.to_string();
-    };
-    remove(&mut reply, &name.to_lowercase());
-    match T::deserialize(&reply) {
-        Err(again) if missing_field(&again).as_ref() == Some(&name) => {
-            format!("{problem} `{name}`")
-        }
-        _ => problem.to_string(),
-    }
-}
-
-/// The name in an error with the text of serde's error about a missing field
-fn missing_field(error: &serde_json::Error) -> Option<String> {
-    let text = error.to_string();
-    let (name, place) = text.strip_prefix("missing field `")?.split_once('`')?;
-    (!name.is_empty() && at_place("", error) == place).then(|| name.to_string())
-}
-
-/// Remove the keys of a reply that hold a name in lower case, and clear the values that do
-fn remove(value: &mut Value, name: &str) {
-    let holds = |text: &str| text.to_lowercase().contains(name);
-    match value {
-        Value::Array(items) => items.iter_mut().for_each(|item| remove(item, name)),
-        Value::Object(fields) => {
-            fields.retain(|key, _| !holds(key));
-            fields.values_mut().for_each(|value| remove(value, name));
-        }
-        Value::String(text) if holds(text) => text.clear(),
-        Value::Number(number) if holds(&number.to_string()) => *number = 0.into(),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-    }
+    T::deserialize(value).map_err(|error| serde::de::Error::custom(json_problem(&error)))
 }
 
 impl From<serde_json::Error> for OpenAIError {
     fn from(error: serde_json::Error) -> Self {
         if error.is_data() {
-            // Reads the position back from the end of the text
             Self::Json(serde::de::Error::custom(json_problem(&error)))
         } else {
             Self::Json(error)
@@ -340,11 +290,11 @@ mod tests {
         for (json, expected) in [
             (
                 r#"{"kind":"text","note":"MARKER"}"#,
-                "missing field `id` at line 1 column 31",
+                "missing field at line 1 column 31",
             ),
             (
                 r#"{"id":1,"kind":"image","parts":[{"type":"word","id":"MARKER"}]}"#,
-                "missing field `text` at line 1 column 62",
+                "missing field at line 1 column 62",
             ),
             (r#"{"id":"MARKER"}"#, "invalid type at line 1 column 14"),
             (r#"{"id":-7}"#, "invalid value at line 1 column 8"),
@@ -358,11 +308,7 @@ mod tests {
         }
         let parsed = serde_json::json!({"kind": "text", "note": "MARKER"});
         let error = super::read_value::<Reply>(&parsed).unwrap_err();
-        check(error, "missing field `id`");
-
-        // Without the reply, nothing tells whether the name is part of it.
-        let error = serde_json::from_value::<Reply>(parsed).unwrap_err();
-        assert_eq!(super::json_problem(&error), "missing field");
+        check(error, "missing field");
     }
 
     #[derive(Debug, serde::Deserialize)]
@@ -420,6 +366,40 @@ mod tests {
                 "invalid type",
             );
         }
+    }
+
+    /// Counts how often it is read, and reports the path in the reply as a missing field
+    #[derive(Debug)]
+    struct Joined;
+
+    static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    impl<'de> serde::Deserialize<'de> for Joined {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let reply = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+            let path: Vec<_> = reply["path"].as_array().into_iter().flatten().collect();
+            let path = path.iter().filter_map(|part| part.as_str());
+            let name = path.collect::<Vec<_>>().join(".");
+            Err(serde::de::Error::custom(format!("missing field `{name}`")))
+        }
+    }
+
+    #[test]
+    fn a_name_that_is_made_from_the_reply_is_left_out() {
+        let reads = || READS.swap(0, std::sync::atomic::Ordering::SeqCst);
+        let reply = serde_json::json!({"path": ["account", "MARKER"]});
+        check(
+            super::read_value::<Joined>(&reply).unwrap_err(),
+            "missing field",
+        );
+        assert_eq!(reads(), 1);
+        let error = super::read_json::<Joined>(&reply.to_string()).unwrap_err();
+        check(error, "missing field");
+        assert_eq!(reads(), 1);
+        let error = serde_json::from_value::<Joined>(reply).unwrap_err();
+        let error = super::OpenAIError::from(error);
+        assert!(!format!("{error} {error:?}").contains("account"));
     }
 
     #[test]

@@ -256,8 +256,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
 - Errors about JSON that doesn't fit no longer repeat any of the reply. They say what kind of
-  problem it is, such as `invalid type`, with the line and column unless the JSON was parsed
-  before, and with the name of a missing field where that certainly comes from the type.
+  problem it is, such as `missing field`, with the line and column in the text of a reply, but
+  leave out the names of fields, because they can come from the reply too.
   `JsonSchema::validate` names the place in the data instead of the value.
 - The examples end with a nonzero exit status when a step failed or an answer isn't whole, and
   they name `OPENAI_API_KEY` when it isn't set. `files_demo`, `vector_stores_demo` and
