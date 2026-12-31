@@ -132,8 +132,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics`
   read every page of the list.
 - `upload_files_parallel` with a limit of 0 waited for ever.
-- Batch reports counted each successful line as an error too, and left out the error
-  code of refused requests. `process_yara_results` wrote outside the output directory
+- Batch reports counted each successful line as an error too, and left out replies
+  without text, such as embeddings, and the error code of refused requests. `process_yara_results` wrote outside the output directory
   if a custom ID in the results named another path.
 - `WebhookVerifier::unwrap` accepts deliveries without `object`.
 - Timestamps beyond the range of the system clock no longer panic when formatted.

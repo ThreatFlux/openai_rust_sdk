@@ -139,15 +139,13 @@ impl<'a> BatchHelpers<'a> {
             return;
         };
 
-        // Handle successful responses
-        if let Some(response_content) = reply_text(&parsed) {
-            let has_yara = YaraProcessor::extract_yara_rule(&response_content).is_some();
-            report.add_successful_response(response_content.len(), has_yara);
-        }
-
-        // Successful lines have an `error` field as well, set to null
-        if parsed.get("error").is_some_and(|error| !error.is_null()) {
-            report.add_error_response(None);
+        if request_failed(&parsed) {
+            report.add_error_response(error_code(&parsed));
+        } else if parsed.get("response").is_some_and(Value::is_object) {
+            // Not every reply has text, such as embeddings or a chat reply with only tool calls
+            let text = reply_text(&parsed).unwrap_or_default();
+            let has_yara = YaraProcessor::extract_yara_rule(&text).is_some();
+            report.add_successful_response(text.len(), has_yara);
         }
     }
 
@@ -176,17 +174,29 @@ impl<'a> BatchHelpers<'a> {
             return;
         };
 
-        // `error` is null when the request ran and the API refused it. The reply
-        // then holds the error.
-        if let Some(error) = parsed.get("error") {
-            let error_code = error
-                .get("code")
-                .or_else(|| parsed.pointer("/response/body/error/code"))
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            report.add_error_response(error_code);
+        if parsed.get("error").is_some() || parsed.get("response").is_some() {
+            report.add_error_response(error_code(&parsed));
         }
     }
+}
+
+/// Whether the request of a batch output line failed. A successful line has an `error`
+/// field as well, set to null.
+fn request_failed(line: &Value) -> bool {
+    let status = line
+        .pointer("/response/status_code")
+        .and_then(Value::as_u64);
+    line.get("error").is_some_and(|error| !error.is_null())
+        || status.is_some_and(|status| !(200..300).contains(&status))
+}
+
+/// Error code of a batch output line. `error` is null when the request ran and the API
+/// refused it. The reply then holds the error.
+fn error_code(line: &Value) -> Option<String> {
+    ["/error/code", "/response/body/error/code"]
+        .iter()
+        .find_map(|path| line.pointer(path)?.as_str())
+        .map(ToString::to_string)
 }
 
 /// Text of a reply in a batch output line, from any endpoint that generates text

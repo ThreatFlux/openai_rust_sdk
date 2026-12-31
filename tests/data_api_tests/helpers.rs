@@ -293,7 +293,24 @@ async fn a_batch_report_counts_each_line_once() {
     let responses = json!({"custom_id": "b", "error": null, "response": {"status_code": 200,
         "body": {"output": [{"type": "reasoning", "summary": []}, {"type": "message",
             "content": [{"type": "output_text", "text": "world"}]}]}}});
-    let lines = [output_line("a", "hello"), responses.to_string()];
+    let embedding = json!({"custom_id": "e", "error": null, "response": {"status_code": 200,
+        "body": {"object": "list", "data": [{"object": "embedding", "embedding": [0.1]}]}}});
+    let tool_only = json!({"custom_id": "f", "error": null, "response": {"status_code": 200,
+        "body": {"choices": [{"index": 0, "message": {"role": "assistant", "content": null,
+            "tool_calls": [{"id": "call_1", "type": "function",
+                "function": {"name": "scan", "arguments": "{}"}}]}}]}}});
+    // Failed requests count once, also when their line is in the results file or has text
+    let failed = json!({"custom_id": "g", "error": {"code": null}, "response": {
+        "status_code": 500, "body": {"choices": [{"message": {"content": "partial"}}],
+            "error": {"code": "server_error"}}}});
+    let lines = [
+        output_line("a", "hello"),
+        responses.to_string(),
+        embedding.to_string(),
+        tool_only.to_string(),
+        failed.to_string(),
+        String::new(),
+    ];
     std::fs::write(&results, lines.join("\n")).unwrap();
     let refused = json!({"id": "batch_req_2", "custom_id": "c", "error": null, "response": {
         "status_code": 400, "request_id": "r", "body": {"error": {"code": "invalid_model"}}}});
@@ -315,9 +332,12 @@ async fn a_batch_report_counts_each_line_once() {
         .generate_batch_report(&results, Some(&errors), &output)
         .await
         .unwrap();
-    assert_eq!(report.successful_responses, 2);
-    assert_eq!(report.error_responses, 2);
-    assert_eq!(report.total_responses, 4);
+    assert_eq!(report.successful_responses, 4);
+    assert_eq!(report.error_responses, 3);
+    assert_eq!(report.total_responses, 7);
+    assert_eq!(report.yara_rules_found, 0);
+    assert_eq!(report.total_tokens, "helloworld".len());
+    assert_eq!(report.error_types["server_error"], 1);
     assert_eq!(report.error_types["invalid_model"], 1);
     assert_eq!(report.error_types["batch_expired"], 1);
 }
