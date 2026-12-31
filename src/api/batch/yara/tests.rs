@@ -128,7 +128,19 @@ fn a_rule_in_a_string_of_a_cut_off_rule_is_none() {
     }
     let prose = format!("Here it is: rule outer {{ strings: {inner}");
     assert_eq!(YaraProcessor::extract_yara_rule(&prose), None);
-    // The text after the block has the brace that is missing in it.
+    // A complete rule after it still counts.
+    let rule = "rule new { condition: true }";
+    for text in [
+        format!("rule outer {{ strings: {inner}\n...\nShorter:\n{rule}"),
+        format!("```yara\nrule outer {{ strings: {inner}\n```\nShorter:\n```yara\n{rule}\n```"),
+    ] {
+        let found = YaraProcessor::extract_yara_rule(&text);
+        assert_eq!(found.as_deref(), Some(rule), "{text}");
+    }
+}
+
+#[test]
+fn a_rule_never_ends_in_the_text_after_its_block() {
     for fence in ["~~~", "```", "~~~~"] {
         let cut_off = "rule demo { condition: true";
         for text in [
@@ -141,15 +153,6 @@ fn a_rule_in_a_string_of_a_cut_off_rule_is_none() {
         ] {
             assert_eq!(YaraProcessor::extract_yara_rule(&text), None, "{text}");
         }
-    }
-    // A complete rule after it still counts.
-    let rule = "rule new { condition: true }";
-    for text in [
-        format!("rule outer {{ strings: {inner}\n...\nShorter:\n{rule}"),
-        format!("```yara\nrule outer {{ strings: {inner}\n```\nShorter:\n```yara\n{rule}\n```"),
-    ] {
-        let found = YaraProcessor::extract_yara_rule(&text);
-        assert_eq!(found.as_deref(), Some(rule), "{text}");
     }
 }
 
