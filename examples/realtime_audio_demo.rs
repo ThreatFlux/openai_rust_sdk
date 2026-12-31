@@ -86,8 +86,9 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
                 let tokens = usage.and_then(|usage| usage.total_tokens);
                 println!("Tokens: {}", common::show(tokens));
                 // Without audio, none stops playing either.
-                if let Some(failure) = event.response.failure() {
-                    println!("The response is not complete: {failure}");
+                if !event.response.is_completed() {
+                    let failure = event.response.failure();
+                    println!("The response is not complete: {}", common::show(failure));
                     return Ok(());
                 }
                 done = true;

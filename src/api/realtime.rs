@@ -26,8 +26,8 @@
 //!             let _pcm = delta.audio()?;
 //!         }
 //!         RealtimeServerEvent::ResponseDone(event) => {
-//!             if let Some(failure) = event.response.failure() {
-//!                 println!("The answer isn't complete: {failure}");
+//!             if !event.response.is_completed() {
+//!                 println!("The answer isn't complete: {:?}", event.response.failure());
 //!             }
 //!             break;
 //!         }

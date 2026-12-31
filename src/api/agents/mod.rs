@@ -24,7 +24,12 @@
 //! while let Some(event) = events.next().await {
 //!     match event?.event {
 //!         AgentSessionEvent::TurnOutputTextDelta(delta) => print!("{}", delta.delta),
-//!         AgentSessionEvent::TurnFailed(_) => println!("\nThe turn failed."),
+//!         AgentSessionEvent::TurnCompleted(_) => println!("\n[done]"),
+//!         AgentSessionEvent::TurnFailed(_)
+//!         | AgentSessionEvent::TurnCancelled(_)
+//!         | AgentSessionEvent::BudgetReached(_)
+//!         | AgentSessionEvent::Failed(_)
+//!         | AgentSessionEvent::Error(_) => println!("\nThe answer isn't complete."),
 //!         _ => {}
 //!     }
 //! }

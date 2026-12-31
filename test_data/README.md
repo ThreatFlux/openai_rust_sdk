@@ -66,4 +66,9 @@ Each line in the JSONL files represents a single request with:
 When the batch completes, responses will be in JSONL format with:
 - `custom_id`: Matching the request identifier
 - `response`: Contains status_code, request_id, and response body
-- `error`: Present if the request failed
+- `error`: Set if the request didn't run, for example because the batch expired
+
+`error` is null for a request that ran, also when the API refused it. So a line is
+a success only if `error` is null, `response.status_code` is 200 and the body has no
+`error`. The answer itself can still be cut off or refused: check its `finish_reason`
+and `refusal`.

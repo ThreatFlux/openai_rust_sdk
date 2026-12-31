@@ -264,6 +264,17 @@ impl ResponseObject {
         self.message_texts().next()
     }
 
+    /// Why the model declined to answer, if it did. The response can be completed then.
+    #[must_use]
+    pub fn refusal(&self) -> Option<String> {
+        let parts = self.output.iter().flat_map(|item| &item.content);
+        let refusal: String = parts
+            .filter(|part| part.part_type == "refusal")
+            .filter_map(|part| part.extra.get("refusal")?.as_str())
+            .collect();
+        (!refusal.is_empty()).then_some(refusal)
+    }
+
     /// Whether the response completed successfully
     #[must_use]
     pub fn is_completed(&self) -> bool {

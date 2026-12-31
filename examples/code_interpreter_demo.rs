@@ -172,7 +172,10 @@ async fn demo_file_management(
         fs::write(output_path, content_str).await?;
         println!("💾 Saved to: {}", output_path.display());
     } else {
-        println!("\n⚠️ The analysis saved no analysis_report.txt, so there's nothing to download.");
+        println!(
+            "\n⚠️ Found no analysis_report.txt to download{}.",
+            common::page_note(files.has_more)
+        );
     }
 
     Ok(())

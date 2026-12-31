@@ -203,11 +203,14 @@ fn display_yara_files(
 fn print_partial_results(batch: &openai_rust_sdk::api::batch::Batch) {
     let counts = &batch.request_counts;
     println!(
-        "   {} of {} requests completed.",
-        counts.completed, counts.total
+        "   {} of {} requests completed, and {} failed.",
+        counts.completed, counts.total, counts.failed
     );
     if let Some(file_id) = &batch.output_file_id {
         println!("   Their partial results are in file {file_id}");
+    }
+    if let Some(file_id) = &batch.error_file_id {
+        println!("   The requests that failed or didn't run are in file {file_id}");
     }
 }
 

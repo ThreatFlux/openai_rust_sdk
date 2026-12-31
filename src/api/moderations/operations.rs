@@ -96,13 +96,16 @@ impl ModerationsApi {
 
     /// Check if text is safe with a custom confidence threshold.
     ///
-    /// Only the scores count. A reply without any score falls back to its `flagged`.
+    /// The scores count, so flagged text can be safe. It isn't if the scores don't tell why it is
+    /// flagged: when the reply has none, or no category that this crate knows is violated.
     pub async fn is_safe_with_threshold(&self, text: &str, threshold: f64) -> Result<bool> {
         let result = self.moderate_text(text).await?;
 
         // Check if any score exceeds the threshold
         let max_score = result.category_scores.max_score();
-        Ok(max_score < threshold && (max_score > 0.0 || !result.flagged))
+        let unexplained =
+            result.flagged && (max_score <= 0.0 || result.violated_categories() == ["other"]);
+        Ok(max_score < threshold && !unexplained)
     }
 
     /// Check if text is safe with a specific threshold constant

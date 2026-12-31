@@ -3,6 +3,7 @@
 //! This module contains types and functions for managing batch operations
 //! on multiple files within vector stores.
 
+use crate::models::shared_traits::StatusEnum;
 use crate::models::vector_stores::common_types::{
     ChunkingStrategy, FileAttributes, FileCounts, StatusChecker,
 };
@@ -57,7 +58,7 @@ impl VectorStoreFileBatch {
     #[must_use]
     pub fn all_files_processed(&self) -> bool {
         // A new batch reports no files at all for a moment.
-        let counted = self.file_counts.total > 0 || !self.is_processing();
+        let counted = self.file_counts.total > 0 || self.status.is_terminal();
         counted && self.file_counts.is_processing_complete()
     }
 }

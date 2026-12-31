@@ -90,13 +90,18 @@ impl BatchApi {
         file_ops.upload_batch_file(file_path).await
     }
 
-    /// Retrieves the results of a completed batch
+    /// Retrieves the results of a batch, one JSON line for each request that ran.
+    ///
+    /// Batches that expired or were cancelled have results too, though not for every request.
     pub async fn get_batch_results(&self, batch_id: &str) -> Result<String> {
         let file_ops = FileOperations::new(&self.http_client);
         file_ops.get_batch_results(batch_id).await
     }
 
-    /// Retrieves error information for a batch (if any errors occurred)
+    /// Retrieves error information for a batch (if any errors occurred), as JSON lines.
+    ///
+    /// These are the requests that failed. For a batch that failed as a whole, for example
+    /// because its input file is invalid, they are the errors in the batch itself.
     pub async fn get_batch_errors(&self, batch_id: &str) -> Result<Option<String>> {
         let file_ops = FileOperations::new(&self.http_client);
         file_ops.get_batch_errors(batch_id).await
@@ -112,13 +117,17 @@ impl BatchApi {
         file_ops.download_batch_results(batch_id, output_path).await
     }
 
-    /// Downloads and saves batch errors to a local file (if any errors occurred)
+    /// Downloads and saves batch errors, as [`get_batch_errors`](Self::get_batch_errors) has them,
+    /// to a local file (if any errors occurred). Returns their number.
     pub async fn download_batch_errors(&self, batch_id: &str, error_path: &Path) -> Result<usize> {
         let file_ops = FileOperations::new(&self.http_client);
         file_ops.download_batch_errors(batch_id, error_path).await
     }
 
-    /// Downloads and saves all batch files (results and errors) to a directory
+    /// Downloads and saves all batch files (results and errors) to a directory.
+    ///
+    /// Returns the number of results and of errors, as [`get_batch_errors`](Self::get_batch_errors)
+    /// has them. If every request or the batch as a whole failed, the results file is empty.
     pub async fn download_all_batch_files(
         &self,
         batch_id: &str,
@@ -132,7 +141,10 @@ impl BatchApi {
 
     // Helper Operations
 
-    /// Processes batch results and extracts YARA rules from responses
+    /// Processes batch results and extracts YARA rules from responses.
+    ///
+    /// Replies that failed, were refused or were cut off give no rule. The report of
+    /// [`generate_batch_report`](Self::generate_batch_report) counts them.
     pub async fn process_yara_results(
         &self,
         results_file: &Path,
@@ -142,7 +154,15 @@ impl BatchApi {
         helpers.process_yara_results(results_file, output_dir).await
     }
 
-    /// Generates a comprehensive report from batch results
+    /// Generates a comprehensive report from batch results.
+    ///
+    /// A reply that was refused or cut off counts as an error, with `refusal` or its finish
+    /// reason as the type. One without any answer counts as `empty`, and a line that can't be read
+    /// as `unreadable`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if one of the files can't be read or the report can't be written.
     pub async fn generate_batch_report(
         &self,
         results_file: &Path,

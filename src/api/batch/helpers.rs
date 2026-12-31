@@ -52,7 +52,8 @@ impl<'a> BatchHelpers<'a> {
     /// Generates a comprehensive report from batch results.
     ///
     /// A reply that was refused or cut off counts as an error, with `refusal` or its finish
-    /// reason as the type. A line that can't be read counts as `unreadable`.
+    /// reason as the type. One without any answer counts as `empty`, and a line that can't be read
+    /// as `unreadable`.
     ///
     /// # Errors
     ///
@@ -155,7 +156,7 @@ impl<'a> BatchHelpers<'a> {
             report.add_error_response(error_code(&parsed));
         } else if let Some(reason) = unusable_answer(&parsed) {
             report.add_error_response(Some(reason));
-        } else if parsed.get("response").is_some_and(Value::is_object) {
+        } else {
             // Not every reply has text, such as embeddings or a chat reply with only tool calls
             let text = reply_text(&parsed).unwrap_or_default();
             let has_yara = YaraProcessor::extract_yara_rule(&text).is_some();
@@ -188,9 +189,7 @@ impl<'a> BatchHelpers<'a> {
             return;
         };
 
-        if parsed.get("error").is_some() || parsed.get("response").is_some() {
-            report.add_error_response(error_code(&parsed));
-        }
+        report.add_error_response(error_code(&parsed));
     }
 }
 
@@ -199,44 +198,81 @@ fn parse_line(report: &mut BatchReport, line: &str) -> Option<Value> {
     if line.trim().is_empty() {
         return None;
     }
-    let parsed = serde_json::from_str(line).ok();
+    let parsed = serde_json::from_str(line).ok().filter(Value::is_object);
     if parsed.is_none() {
         report.add_error_response(Some("unreadable".to_string()));
     }
     parsed
 }
 
-/// Why the answer in a batch output line can't be used, although the request ran: `refusal`,
-/// or the reason why it was cut off
+/// Why the answer in a batch output line can't be used, although the request ran: `refusal`, the
+/// reason why it was cut off, or `empty` if there is none
 fn unusable_answer(line: &Value) -> Option<String> {
-    let body = line.pointer("/response/body")?;
-    let choice = body.pointer("/choices/0");
-    let parts = body
-        .get("output")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| item.get("content")?.as_array())
-        .flatten();
-    let refused = choice
-        .and_then(|choice| choice.pointer("/message/refusal"))
-        .is_some_and(Value::is_string)
-        || parts
-            .filter_map(|part| part.get("type"))
-            .any(|kind| kind == "refusal");
+    let empty = || Some("empty".to_string());
+    let Some(body) = line
+        .pointer("/response/body")
+        .filter(|body| body.is_object())
+    else {
+        return empty();
+    };
+    let (refused, reason, has_answer) = if let Some(choices) = body.get("choices") {
+        read_choice(&choices[0])
+    } else {
+        // Replies of other endpoints, such as embeddings, have no output either.
+        read_output(body, body.get("output")?.as_array()?)
+    };
     if refused {
         return Some("refusal".to_string());
     }
-    if let Some(choice) = choice {
-        let reason = choice.get("finish_reason")?.as_str()?;
-        return ended_early(reason).then(|| reason.to_string());
+    if reason.is_some() {
+        return reason;
     }
-    // Replies of other endpoints, such as embeddings, have no status.
-    let status = body.get("status")?.as_str()?;
+    if has_answer || reply_text(line).is_some_and(|text| !text.trim().is_empty()) {
+        None
+    } else {
+        empty()
+    }
+}
+
+/// Whether a choice of a chat completion holds a refusal, why it was cut off, and whether it
+/// holds something else than text
+fn read_choice(choice: &Value) -> (bool, Option<String>, bool) {
+    let message = &choice["message"];
+    let reason = choice["finish_reason"].as_str();
+    let has_other =
+        ["tool_calls", "function_call", "audio"]
+            .iter()
+            .any(|part| match &message[part] {
+                Value::Array(calls) => !calls.is_empty(),
+                other => !other.is_null(),
+            });
+    (
+        message["refusal"].is_string(),
+        reason
+            .filter(|reason| ended_early(reason))
+            .map(ToString::to_string),
+        has_other,
+    )
+}
+
+/// The same as [`read_choice`] for a reply of the Responses API
+fn read_output(body: &Value, output: &[Value]) -> (bool, Option<String>, bool) {
+    let mut parts = output
+        .iter()
+        .filter_map(|item| item["content"].as_array())
+        .flatten();
+    let refused = parts.any(|part| part["type"] == "refusal");
+    let status = body["status"].as_str();
     let reason = body
         .pointer("/incomplete_details/reason")
         .and_then(Value::as_str);
-    (status != "completed").then(|| reason.unwrap_or(status).to_string())
+    let reason = status
+        .filter(|status| *status != "completed")
+        .map(|status| reason.unwrap_or(status).to_string());
+    let has_other = output
+        .iter()
+        .any(|item| !matches!(item["type"].as_str(), Some("message" | "reasoning")));
+    (refused, reason, has_other)
 }
 
 /// Whether the request of a batch output line failed. A successful line has an `error`
@@ -258,11 +294,13 @@ fn request_failed(line: &Value) -> bool {
 }
 
 /// Error code of a batch output line, or else the type of the error. `error` is null when
-/// the request ran and the API refused it. The reply then holds the error.
+/// the request ran and the API refused it. The reply then holds the error. A line about a batch
+/// that failed as a whole is the error itself.
 fn error_code(line: &Value) -> Option<String> {
     let paths = [
         "/error/code",
         "/response/body/error/code",
+        "/code",
         "/error/type",
         "/response/body/error/type",
     ];

@@ -7,6 +7,9 @@ use futures::StreamExt;
 use openai_rust_sdk::api::functions::FunctionResponseResult;
 use openai_rust_sdk::api::streaming::ResponseStream;
 use openai_rust_sdk::models::responses::ResponseResult;
+use openai_rust_sdk::models::responses_v2::{
+    IncompleteReason, ResponseObject, ResponseStreamEvent,
+};
 use openai_rust_sdk::{OpenAIError, Timestamp};
 use std::env;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -294,6 +297,7 @@ pub async fn print_stream(mut stream: ResponseStream) -> Streamed {
         }
     };
     println!();
+    let problem = problem.or_else(|| text.trim().is_empty().then(|| "no text".to_string()));
     if problem.is_some() {
         PROBLEMS.fetch_add(1, Ordering::Relaxed);
     }
@@ -302,6 +306,38 @@ pub async fn print_stream(mut stream: ResponseStream) -> Streamed {
         chunks,
         problem,
     }
+}
+
+/// Whether an event ends a stream of the Responses API: with the whole answer, or with the reason
+/// why there is none. `None` if the stream goes on.
+#[allow(dead_code)]
+pub fn stream_end(event: ResponseStreamEvent) -> Option<Result<ResponseObject, String>> {
+    let problem = match event {
+        ResponseStreamEvent::ResponseCompleted { response, .. } => {
+            if let Some(refusal) = response.refusal() {
+                format!("the model refused: {refusal}")
+            } else if response.output_text().trim().is_empty() {
+                "the answer has no text".to_string()
+            } else {
+                return Some(Ok(response));
+            }
+        }
+        ResponseStreamEvent::RefusalDone { refusal, .. } => format!("the model refused: {refusal}"),
+        ResponseStreamEvent::ResponseIncomplete { response, .. } => {
+            let reason = response.incomplete_reason();
+            let reason = reason.as_ref().map(IncompleteReason::as_str);
+            format!("the answer was cut off: {}", show(reason))
+        }
+        ResponseStreamEvent::ResponseFailed { response, .. } => {
+            let message = response.error.and_then(|error| error.message);
+            format!("the response failed: {}", show(message))
+        }
+        ResponseStreamEvent::StreamError { error, .. } => {
+            format!("stream error: {}", show(error.message))
+        }
+        _ => return None,
+    };
+    Some(Err(problem))
 }
 
 /// What to add to the number of items on a page of a list that goes on
@@ -397,8 +433,60 @@ mod tests {
         assert_eq!(shown(Some("Hi"), None, json!({})), "Hi");
         assert_eq!(shown(None, None, json!({})), "(no text)");
         assert_eq!(shown(None, Some("no"), json!({})), "(refused: no)");
-        let cut_off = json!({"status": "incomplete"});
+        let cut_off = json!({"status": "incomplete", "output": []});
         assert_eq!(shown(Some("Hi"), None, cut_off), "Hi (cut off)");
+    }
+
+    #[test]
+    fn events_of_the_responses_api_end_with_an_answer_or_a_problem() {
+        let end = |event: Value| stream_end(serde_json::from_value(event).unwrap());
+        let ends = |kind: &str, status: &str, parts: Value, more: Value| {
+            let mut response = json!({"id": "resp_1", "object": "response", "created_at": 1,
+                "status": status, "model": "m", "output": [{"type": "message", "id": "msg_1",
+                    "role": "assistant", "status": status, "content": parts}]});
+            for (name, value) in more.as_object().unwrap() {
+                response[name] = value.clone();
+            }
+            end(json!({"type": kind, "sequence_number": 1, "response": response})).unwrap()
+        };
+        let part = |text: &str| json!({"type": "output_text", "text": text, "annotations": []});
+
+        let parts = json!([part("One, "), part("two")]);
+        let whole = ends("response.completed", "completed", parts, json!({})).unwrap();
+        assert_eq!(whole.output_text(), "One, two");
+        let refused = json!([{"type": "refusal", "refusal": "No"}]);
+        let refused = ends("response.completed", "completed", refused, json!({}));
+        assert_eq!(refused.unwrap_err(), "the model refused: No");
+        let empty = ends(
+            "response.completed",
+            "completed",
+            json!([part(" ")]),
+            json!({}),
+        );
+        assert_eq!(empty.unwrap_err(), "the answer has no text");
+
+        let reason = json!({"incomplete_details": {"reason": "steered"}});
+        let cut = ends(
+            "response.incomplete",
+            "incomplete",
+            json!([part("On")]),
+            reason,
+        );
+        assert_eq!(cut.unwrap_err(), "the answer was cut off: steered");
+        let error = json!({"error": {"code": "server_error", "message": "boom"}});
+        let failed = ends("response.failed", "failed", json!([]), error);
+        assert_eq!(failed.unwrap_err(), "the response failed: boom");
+
+        let place = json!({"sequence_number": 1, "item_id": "msg_1", "output_index": 0,
+            "content_index": 0, "refusal": "No", "delta": "On", "logprobs": []});
+        let event = |kind: &str| {
+            let mut event = place.clone();
+            event["type"] = json!(kind);
+            end(event)
+        };
+        let refused = event("response.refusal.done").unwrap();
+        assert_eq!(refused.unwrap_err(), "the model refused: No");
+        assert!(event("response.output_text.delta").is_none());
     }
 
     #[tokio::test]
@@ -412,6 +500,8 @@ mod tests {
                 Some("cut off: length"),
             ),
             (json!({"refusal": "No"}), Some("stop"), Some("refused")),
+            (json!({}), Some("stop"), Some("no text")),
+            (json!({"content": " \n"}), Some("stop"), Some("no text")),
             (
                 json!({"content": "Hi"}),
                 None,

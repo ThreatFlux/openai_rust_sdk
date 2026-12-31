@@ -25,9 +25,15 @@ pub enum StreamEventType {
         /// The content fragment
         content: String,
     },
+    /// The model declines to answer. Like text, a refusal can come in several pieces.
+    Refusal {
+        /// The piece of the refusal
+        refusal: String,
+    },
     /// The answer ended. It may have been cut off: see [`ResponseResult::is_incomplete`].
     Completed {
-        /// The complete response result
+        /// The ID, model and finish reason. It has no text or refusal: collect these from the
+        /// `Delta` and `Refusal` events before it.
         response: ResponseResult,
     },
     /// Error occurred during streaming

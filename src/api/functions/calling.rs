@@ -9,9 +9,9 @@ use super::turns::{Turn, TurnMemory};
 impl FunctionsApi {
     /// Ask the model, letting it call functions.
     ///
-    /// The GPT-6 family, and GPT-5.4 and later, call functions through `/v1/responses`, as
-    /// Chat Completions refuses functions for them or takes them only without reasoning. Other
-    /// models use Chat Completions. The result is the same, apart from its raw `response`.
+    /// The GPT-6 family, GPT-5.4 and later, and models without Chat Completions, such as `o3-pro`
+    /// and `gpt-5.3-codex`, call functions through `/v1/responses`. Chat Completions refuses
+    /// functions for them or takes them only without reasoning. Other models use Chat Completions. The result is the same, apart from its raw `response`.
     ///
     /// Options are sent as given. Models refuse `temperature` and `top_p` while they reason,
     /// so leave these out, or turn reasoning off where the model allows it.
@@ -99,7 +99,7 @@ impl FunctionsApi {
     }
 
     /// Keep the calls of a reply until their results come. Those of an answer that ended early
-    /// may be partial, so nobody should run them.
+    /// or isn't finished may be partial, so nobody should run them.
     fn record(&mut self, result: &FunctionResponseResult, turn: Turn) {
         if result.is_incomplete() {
             return;

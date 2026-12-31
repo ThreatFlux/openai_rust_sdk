@@ -152,6 +152,9 @@ async fn failed_and_cancelled_responses_are_errors() {
     assert!(error.to_string().contains("resp_2 was cancelled"));
 }
 
+/// Statuses of a response that isn't finished, the last one unknown to the crate
+const UNFINISHED: [&str; 3] = ["in_progress", "queued", "something_new"];
+
 #[tokio::test]
 async fn finish_reasons_follow_the_response_status() {
     for (reason, expected) in [
@@ -183,7 +186,7 @@ async fn finish_reasons_follow_the_response_status() {
     assert_eq!(choice["finish_reason"], "length");
 
     // Neither must one of a response that isn't finished.
-    for status in ["in_progress", "queued", "something_new"] {
+    for status in UNFINISHED {
         let output = json!([function_item("call_1", "Par")]);
         let choice = gpt5_reply(response("resp_1", status, output)).await;
         assert_eq!(choice.unwrap()["finish_reason"], "incomplete", "{status}");
@@ -731,6 +734,10 @@ async fn a_function_conversation_does_not_run_the_calls_of_a_cut_off_answer() {
         reply["incomplete_details"] = json!({"reason": reason});
         replies.push(("gpt-6-luna", RESPONSES, reply));
     }
+    for status in UNFINISHED {
+        let reply = response("resp_1", status, json!([call]));
+        replies.push(("gpt-6-luna", RESPONSES, reply));
+    }
     for reason in ["length", "content_filter"] {
         let mut reply = completion(json!({"role": "assistant", "content": null, "tool_calls": [
             {"id": "call_1", "type": "function",
@@ -766,19 +773,17 @@ async fn cut_off_calls_are_not_pending() {
         "completed",
         json!([function_item("call_0", "Oslo")]),
     );
-    let mut cut_response = response(
-        "resp_1",
-        "incomplete",
-        json!([function_item("call_1", "Ro")]),
-    );
+    let partial = |status| response("resp_1", status, json!([function_item("call_1", "Ro")]));
+    let mut cut_response = partial("incomplete");
     cut_response["incomplete_details"] = json!({"reason": "max_output_tokens"});
     let calls = |id: &str| json!({"role": "assistant", "content": null, "tool_calls": [chat_call(id, "Oslo")]});
     let mut cut_completion = completion(calls("call_1"));
     cut_completion["choices"][0]["finish_reason"] = json!("length");
-    for (model, path, whole, cut) in [
-        ("gpt-6-luna", RESPONSES, whole_response, cut_response),
-        ("gpt-4.1", CHAT, completion(calls("call_0")), cut_completion),
-    ] {
+    let mut cases = vec![("gpt-4.1", CHAT, completion(calls("call_0")), cut_completion)];
+    for cut in UNFINISHED.map(partial).into_iter().chain([cut_response]) {
+        cases.push(("gpt-6-luna", RESPONSES, whole_response.clone(), cut));
+    }
+    for (model, path, whole, cut) in cases {
         let server = MockServer::start_async().await;
         for (question, reply) in [("Whole?", whole), ("Cut?", cut)] {
             server

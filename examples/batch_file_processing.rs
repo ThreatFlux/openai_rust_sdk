@@ -54,7 +54,12 @@ impl BatchProcessor {
 
         match batch_status.status {
             BatchStatus::Completed => return Ok(()),
-            BatchStatus::Failed => println!("❌ The batch failed, so it has no results."),
+            BatchStatus::Failed => {
+                println!("❌ The batch failed, so it has no results.");
+                if let Some(errors) = self.batch_api.get_batch_errors(&self.batch_id).await? {
+                    println!("   Errors: {}", errors.trim_end());
+                }
+            }
             BatchStatus::Expired | BatchStatus::Cancelled => {
                 println!("⚠️ The batch ended early, so its files hold only a part of the results.");
                 let files = [batch_status.output_file_id, batch_status.error_file_id];

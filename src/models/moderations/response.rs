@@ -108,10 +108,12 @@ impl ModerationResult {
         self.categories.harassment || self.categories.harassment_threatening
     }
 
-    /// Get a list of violated categories as strings
+    /// Get a list of violated categories as strings. It holds `other` for flagged content without
+    /// a category that this crate knows.
     #[must_use]
     pub fn violated_categories(&self) -> Vec<String> {
-        self.get_category_violations()
+        let violated: Vec<_> = self
+            .get_category_violations()
             .into_iter()
             .filter_map(|(name, is_violated)| {
                 if is_violated {
@@ -120,7 +122,11 @@ impl ModerationResult {
                     None
                 }
             })
-            .collect()
+            .collect();
+        if self.flagged && violated.is_empty() {
+            return vec!["other".to_string()];
+        }
+        violated
     }
 
     /// Helper method to get all category names with their violation status

@@ -71,8 +71,12 @@ async fn embeddings_follow_the_order_of_the_texts() {
 #[tokio::test]
 async fn each_text_needs_a_moderation_result() {
     let result = |flagged: bool, scores: Value| {
-        json!({"flagged": flagged, "categories": ModerationCategories::default(),
-            "category_scores": scores})
+        let hate = flagged && scores["hate"].is_number();
+        let categories = ModerationCategories {
+            hate,
+            ..Default::default()
+        };
+        json!({"flagged": flagged, "categories": categories, "category_scores": scores})
     };
     let reply = |results: Value| json!({"id": "modr-1", "model": "m", "results": results});
     let one = reply(json!([result(false, json!({"hate": 0.1}))]));
@@ -81,12 +85,18 @@ async fn each_text_needs_a_moderation_result() {
     let outcome = api.moderate_texts(strings(&["a", "b"])).await;
     assert!(matches!(outcome, Err(OpenAIError::ParseError(_))));
 
-    // Without scores only `flagged` tells.
+    // A category that the crate doesn't know
+    let flagged = reply(json!([result(true, json!({}))]));
+    let (_server, api) = client::<ModerationsApi>(vec![flagged]).await;
+    assert_eq!(api.check_violations("a").await.unwrap(), ["other"]);
+
+    // Without a score of what was flagged only `flagged` tells.
     for (flagged, scores, safe) in [
         (true, json!({}), false),
         (false, json!({}), true),
         (true, json!({"hate": 0.4}), true),
         (false, json!({"hate": 0.6}), false),
+        (true, json!({"violence": 0.1}), false),
     ] {
         let replies = vec![reply(json!([result(flagged, scores)]))];
         let (_server, api) = client::<ModerationsApi>(replies).await;
@@ -166,6 +176,7 @@ fn a_new_file_batch_is_not_done() {
     };
     for (batch, done, percentage) in [
         (batch("in_progress", 0, 0), false, 0.0),
+        (batch("queued", 0, 0), false, 0.0),
         (batch("in_progress", 1, 2), true, 50.0),
         (batch("failed", 0, 0), true, 0.0),
         (batch("completed", 0, 0), true, 100.0),
@@ -194,10 +205,27 @@ async fn errors_of_a_batch_that_failed_as_a_whole_are_returned() {
     let saved = folder.path().join("errors.jsonl");
     let count = api.download_batch_errors("batch_1", &saved).await.unwrap();
     assert_eq!(count, 1);
-    assert_eq!(std::fs::read_to_string(saved).unwrap(), text);
+    assert_eq!(std::fs::read_to_string(&saved).unwrap(), text);
+
+    // The report has the error, with the results file empty.
+    let files = folder.path().join("files");
+    let counts = api.download_all_batch_files("batch_1", &files).await;
+    assert_eq!(counts.unwrap(), (0, 1));
+    let results = files.join("batch_1_results.jsonl");
+    assert_eq!(std::fs::read_to_string(&results).unwrap(), "");
+    for errors in [saved, files.join("batch_1_errors.jsonl")] {
+        let report = api
+            .generate_batch_report(&results, Some(&errors), &folder.path().join("report.md"))
+            .await
+            .unwrap();
+        assert_eq!((report.total_responses, report.error_responses), (1, 1));
+        assert_eq!(report.error_types["invalid_json_line"], 1);
+    }
 
     let (_server, api) = client::<BatchApi>(vec![batch(Value::Null)]).await;
     assert_eq!(api.get_batch_errors("batch_1").await.unwrap(), None);
+    let files = api.download_all_batch_files("batch_1", folder.path()).await;
+    assert!(files.is_err());
 }
 
 /// A batch output line with an answer of the Responses API or of Chat Completions
@@ -236,6 +264,14 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
             json!({"content": "```yara\nI can't write that rule.\n```"}),
             "stop",
         ),
+        "{\"custom_id\": \"a\", \"response\": null, \"error\": null}".to_string(),
+        "42".to_string(),
+        answer(Value::Null),
+        answer(json!({"choices": []})),
+        chat(json!({"content": ""}), "stop"),
+        answer(json!({"status": "completed", "output": []})),
+        answer(json!({"status": "completed", "output": [{"type": "function_call"}]})),
+        answer(json!({"object": "list", "data": []})),
     ];
     let folder = tempfile::tempdir().unwrap();
     let (results, report) = (folder.path().join("r.jsonl"), folder.path().join("r.md"));
@@ -243,16 +279,18 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     let api = BatchApi::new("test-key").unwrap();
     let report = api.generate_batch_report(&results, None, &report).await;
     let report = report.unwrap();
-    assert_eq!(report.successful_responses, 3);
+    assert_eq!(report.total_responses, lines.len());
+    assert_eq!(report.successful_responses, 5);
     assert_eq!(report.yara_rules_found, 2);
     let mut types: Vec<_> = report.error_types.into_iter().collect();
     types.sort();
     let expected = [
+        ("empty", 5),
         ("incomplete", 1),
         ("length", 1),
         ("max_output_tokens", 1),
         ("refusal", 2),
-        ("unreadable", 1),
+        ("unreadable", 2),
     ];
     assert_eq!(types, expected.map(|(name, n)| (name.to_string(), n)));
 

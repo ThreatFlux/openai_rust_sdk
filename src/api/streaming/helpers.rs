@@ -27,24 +27,52 @@ mod tests {
         existing_stream: Option<bool>,
     }
 
+    /// The events of chunks with these deltas and finish reasons
+    fn events(chunks: &[(serde_json::Value, Option<&str>)]) -> Vec<StreamEventType> {
+        let events = chunks.iter().flat_map(|(delta, finish_reason)| {
+            let chunk = serde_json::json!({"id": "c", "object": "chat.completion.chunk",
+                "created": 1, "model": "m", "choices": [{"index": 0, "delta": delta,
+                    "finish_reason": finish_reason}]});
+            chunk_to_events(serde_json::from_value(chunk).unwrap())
+        });
+        events.collect()
+    }
+
     #[test]
-    fn a_refusal_reaches_the_events() {
-        let chunk = serde_json::json!({"id": "c", "object": "chat.completion.chunk",
-            "created": 1, "model": "m", "choices": [{"index": 0,
-                "delta": {"content": "Hi", "refusal": "No"}, "finish_reason": "length"}]});
-        let events = chunk_to_events(serde_json::from_value(chunk).unwrap());
+    fn text_and_refusal_in_the_last_chunk_become_events() {
+        let last = serde_json::json!({"content": "Hi", "refusal": "No"});
+        let events = events(&[(last, Some("length"))]);
         let [
             StreamEventType::Delta { content },
+            StreamEventType::Refusal { refusal },
             StreamEventType::Completed { response },
         ] = &events[..]
         else {
             panic!("{events:?}");
         };
-        assert_eq!(content, "Hi");
+        assert_eq!((content.as_str(), refusal.as_str()), ("Hi", "No"));
         assert!(response.is_incomplete());
-        let message = &response.choices[0].message;
-        assert_eq!(message.refusal.as_deref(), Some("No"));
-        assert_eq!(message.content, None);
+        assert_eq!(response.choices[0].message.content, None);
+    }
+
+    #[test]
+    fn a_refusal_in_pieces_is_not_lost() {
+        let piece = |text: &str| (serde_json::json!({"refusal": text}), None);
+        let events = events(&[
+            piece("I can't "),
+            piece("do that."),
+            (serde_json::json!({}), Some("stop")),
+        ]);
+        let refusal: String = events
+            .iter()
+            .filter_map(|event| match event {
+                StreamEventType::Refusal { refusal } => Some(refusal.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(refusal, "I can't do that.");
+        assert!(matches!(events[2], StreamEventType::Completed { .. }));
+        assert_eq!(events.len(), 3);
     }
 
     #[test]

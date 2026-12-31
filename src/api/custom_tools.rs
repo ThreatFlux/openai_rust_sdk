@@ -125,10 +125,14 @@ impl CustomToolsApi {
     /// Returns an error if no tool has this name, or if its grammar can't be checked, which
     /// is so for Lark.
     pub fn validate_input(&self, tool_name: &str, input: &str) -> Result<bool> {
-        let tool = self.tools.get(tool_name).ok_or_else(|| {
-            OpenAIError::validation(format!("No custom tool is registered as {tool_name}"))
-        })?;
-        self.validate_definition(tool, input)
+        self.validate_definition(self.registered(tool_name)?, input)
+    }
+
+    /// The tool with this name, or an error
+    fn registered(&self, name: &str) -> Result<&CustomTool> {
+        self.tools.get(name).ok_or_else(|| {
+            OpenAIError::validation(format!("No custom tool is registered as {name}"))
+        })
     }
 
     /// Validate input for a tool by its own grammar, whether it is registered or not
@@ -151,8 +155,9 @@ impl CustomToolsApi {
     ///
     /// # Errors
     ///
-    /// Returns an error if the input doesn't match the tool's regex grammar.
+    /// Returns an error if no tool has this name, or if the input doesn't match its regex grammar.
     pub fn parse_input(&self, tool_name: &str, input: &str) -> Result<Value> {
+        self.registered(tool_name)?;
         self.validators.get(tool_name).map_or_else(
             || Ok(Value::String(input.to_string())),
             |validator| validator.parse(input),
@@ -473,6 +478,8 @@ mod tests {
         api.register_tool(CustomTool::new("n", "Anything")).unwrap();
         assert!(api.validate_input("n", "abc").unwrap());
         assert!(api.validate_input("other", "abc").is_err());
+        assert_eq!(api.parse_input("n", "abc").unwrap(), "abc");
+        assert!(api.parse_input("other", "abc").is_err());
     }
 
     #[test]

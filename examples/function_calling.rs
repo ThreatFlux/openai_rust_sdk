@@ -325,6 +325,8 @@ fn stream_ending(response: &ResponseResult) -> String {
     if response.is_incomplete() {
         let reason = reason.unwrap_or("unknown reason");
         format!("⚠️ The answer ended early ({reason}), so its last call isn't run.")
+    } else if !common::is_whole(response) {
+        format!("⚠️ The model didn't answer: {}", common::answer(response))
     } else {
         "🏁 Stream completed".to_string()
     }

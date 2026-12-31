@@ -25,7 +25,7 @@
 //!
 //! ```rust,no_run
 //! use openai_rust_sdk::api::{fine_tuning::FineTuningApi, common::ApiClientConstructors};
-//! use openai_rust_sdk::models::fine_tuning::{FineTuningJobRequest, Hyperparameters};
+//! use openai_rust_sdk::models::fine_tuning::{FineTuningJobEvent, FineTuningJobRequest, Hyperparameters};
 //!
 //! # tokio_test::block_on(async {
 //! let api = FineTuningApi::new("your-api-key")?;
@@ -45,19 +45,12 @@
 //! let job = api.create_fine_tuning_job(job_request).await?;
 //! println!("Created fine-tuning job: {}", job.id);
 //!
-//! // Monitor job progress
-//! while !job.status.is_terminal() {
-//!     let current_job = api.retrieve_fine_tuning_job(&job.id).await?;
-//!     println!("Job status: {:?}", current_job.status);
-//!     
-//!     // Get recent events
-//!     let events = api.list_fine_tuning_events(&job.id, None).await?;
-//!     for event in &events.data {
-//!         println!("{}: {}", event.level, event.message);
-//!     }
-//!     
-//!     tokio::time::sleep(tokio::time::Duration::from_secs(30)).await;
-//! }
+//! // Print the events until the job ends
+//! let print = Box::new(|event: &FineTuningJobEvent| {
+//!     println!("{}: {}", event.level, event.message);
+//! });
+//! let job = api.monitor_fine_tuning_job(&job.id, None, Some(print)).await?;
+//! println!("Job status: {:?}", job.status);
 //!
 //! // Use the fine-tuned model
 //! if let Some(model_name) = job.fine_tuned_model {

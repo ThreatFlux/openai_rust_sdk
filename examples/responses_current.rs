@@ -6,9 +6,11 @@
 use futures::StreamExt;
 use openai_rust_sdk::models::responses_v2::{
     CompactResponseRequest, ContextManagement, CreateResponseRequest, PromptCacheRetention,
-    ResponseCreateOptions, ResponseInput, ResponseStreamEvent,
+    ResponseCreateOptions, ResponseInput,
 };
 use openai_rust_sdk::{OpenAIError, Result, from_env};
+
+mod common;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -33,7 +35,10 @@ async fn main() -> Result<()> {
     let mut completed = false;
     while let Some(event) = stream.next().await {
         // Application handlers can also persist event.payload.
-        completed |= is_completed(event?.event)?;
+        if let Some(answer) = common::stream_end(event?.event) {
+            answer.map_err(OpenAIError::streaming)?;
+            completed = true;
+        }
     }
     if !completed {
         return Err(OpenAIError::streaming(
@@ -54,27 +59,4 @@ async fn main() -> Result<()> {
     };
     println!("Responses operations completed.");
     Ok(())
-}
-
-/// Whether this event ends a complete answer. An answer that failed or was cut off is an error.
-fn is_completed(event: ResponseStreamEvent) -> Result<bool> {
-    let problem = match event {
-        ResponseStreamEvent::ResponseCompleted { .. } => return Ok(true),
-        ResponseStreamEvent::ResponseIncomplete { response, .. } => {
-            let reason = response.incomplete_reason();
-            let reason = reason
-                .as_ref()
-                .map_or("unknown reason", |reason| reason.as_str());
-            format!("the answer was cut off: {reason}")
-        }
-        ResponseStreamEvent::ResponseFailed { response, .. } => {
-            let message = response.error.and_then(|error| error.message);
-            format!("the response failed: {}", message.unwrap_or_default())
-        }
-        ResponseStreamEvent::StreamError { error, .. } => {
-            format!("stream error: {}", error.message.unwrap_or_default())
-        }
-        _ => return Ok(false),
-    };
-    Err(OpenAIError::streaming(problem))
 }

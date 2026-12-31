@@ -1,77 +1,44 @@
 //! YARA processing utilities for batch results
 
-/// Extraction strategy for YARA rules
-#[derive(Debug, PartialEq)]
-enum ExtractionStrategy {
-    /// Extract from ```yara code blocks
-    YaraCodeBlock,
-    /// Extract from generic ``` code blocks
-    GenericCodeBlock,
-    /// Extract as plain text
-    PlainText,
-}
+use regex::Regex;
+use std::sync::LazyLock;
+
+/// Start of a rule, with the imports before it. The first group is the name of the rule.
+static RULE_START: LazyLock<Regex> = LazyLock::new(|| {
+    let imports = r#"(?:import\s+"[^"]+"\s+)*"#;
+    let rule = r"\b(?:(?:private|global)\s+)*rule\s+([A-Za-z_]\w*)\s*(?::[\w\s]+)?\{";
+    Regex::new(&format!("{imports}{rule}")).expect("the pattern is valid")
+});
 
 /// YARA processing utilities
 pub struct YaraProcessor;
 
 impl YaraProcessor {
-    /// Extracts YARA rule content from AI response text
+    /// Extracts YARA rule content from AI response text.
+    ///
+    /// This is the first Markdown code block with a rule, one marked as `yara` before others, or
+    /// else the first rule in the text. Without a rule, such as `rule name { condition: true }`,
+    /// it is `None`.
     pub fn extract_yara_rule(content: &str) -> Option<String> {
-        let strategies = [
-            ExtractionStrategy::YaraCodeBlock,
-            ExtractionStrategy::GenericCodeBlock,
-            ExtractionStrategy::PlainText,
-        ];
-
-        strategies
-            .iter()
-            .find_map(|strategy| Self::try_extraction_strategy(content, strategy))
-    }
-
-    /// Attempts extraction using a specific strategy
-    fn try_extraction_strategy(content: &str, strategy: &ExtractionStrategy) -> Option<String> {
-        match strategy {
-            ExtractionStrategy::YaraCodeBlock => Self::extract_from_yara_block(content),
-            ExtractionStrategy::GenericCodeBlock => Self::extract_from_generic_block(content),
-            ExtractionStrategy::PlainText => Self::extract_from_plain_text(content),
-        }
-    }
-
-    /// Extract rule from ```yara code block
-    fn extract_from_yara_block(content: &str) -> Option<String> {
-        let start = content.find("```yara")? + 7;
-        let rule_start = Self::skip_to_next_line(content, start);
-        let end = content[rule_start..].find("```")? + rule_start;
-        let rule = content[rule_start..end].trim();
-        Self::is_valid_yara_structure(rule).then(|| rule.to_string())
-    }
-
-    /// Extract rule from generic ``` code block
-    fn extract_from_generic_block(content: &str) -> Option<String> {
-        let start = content.find("```")? + 3;
-        let rule_start = Self::skip_to_next_line(content, start);
-        let end = content[rule_start..].find("```")? + rule_start;
-        let rule = content[rule_start..end].trim();
-        Self::is_valid_yara_structure(rule).then(|| rule.to_string())
+        let blocks = code_blocks(content);
+        let (marked, others): (Vec<_>, Vec<_>) = blocks.into_iter().partition(|(language, _)| {
+            language.eq_ignore_ascii_case("yara") || language.eq_ignore_ascii_case("yar")
+        });
+        marked
+            .into_iter()
+            .chain(others)
+            .map(|(_, code)| code.trim())
+            .find(|code| Self::validate_yara_rule(code))
+            .map(ToString::to_string)
+            .or_else(|| Self::extract_from_plain_text(content))
     }
 
     /// Extract rule from plain text using brace matching
     fn extract_from_plain_text(content: &str) -> Option<String> {
-        if !Self::is_valid_yara_structure(content) {
-            return None;
-        }
-        let rule_start = content.find("rule ")?;
-        Self::extract_balanced_braces(&content[rule_start..])
-    }
-
-    /// Helper to skip to next line after position
-    fn skip_to_next_line(content: &str, pos: usize) -> usize {
-        content[pos..].find('\n').map_or(pos, |i| pos + i + 1)
-    }
-
-    /// Check if content has basic YARA structure
-    fn is_valid_yara_structure(content: &str) -> bool {
-        content.contains("rule ") && content.contains('{') && content.contains('}')
+        RULE_START
+            .find_iter(content)
+            .filter_map(|start| Self::extract_balanced_braces(&content[start.start()..]))
+            .find(|rule| Self::validate_yara_rule(rule))
     }
 
     /// Extract content with balanced braces
@@ -92,33 +59,71 @@ impl YaraProcessor {
         None
     }
 
-    /// Validate YARA rule syntax (basic validation)
+    /// Validate YARA rule syntax (basic validation): a rule with a name and a condition
     pub fn validate_yara_rule(rule_content: &str) -> bool {
-        // Basic validation - check for required components
-        rule_content.contains("rule ")
-            && rule_content.contains('{')
+        RULE_START
+            .find(rule_content)
+            .is_some_and(|start| rule_content[start.end()..].contains("condition"))
             && rule_content.contains('}')
-            && rule_content.contains("condition")
     }
 
     /// Extract rule name from YARA rule content
     pub fn extract_rule_name(rule_content: &str) -> Option<String> {
-        if let Some(rule_pos) = rule_content.find("rule ") {
-            let after_rule = &rule_content[rule_pos + 5..]; // Skip "rule "
-            if let Some(space_or_brace) = after_rule.find(|c: char| c.is_whitespace() || c == '{') {
-                let name = after_rule[..space_or_brace].trim();
-                if !name.is_empty() {
-                    return Some(name.to_string());
-                }
-            }
-        }
-        None
+        let name = RULE_START.captures(rule_content)?.get(1)?;
+        Some(name.as_str().to_string())
     }
+}
+
+/// The closed Markdown code blocks of a text, each with its language, which can be empty
+fn code_blocks(content: &str) -> Vec<(&str, &str)> {
+    let parts: Vec<_> = content.split("```").collect();
+    // Every second part is inside of a block. The last one is never closed.
+    let inside = (1..parts.len().saturating_sub(1)).step_by(2);
+    inside
+        .map(|i| match parts[i].split_once('\n') {
+            Some((language, code)) if !language.contains('{') => (language.trim(), code),
+            _ => ("", parts[i]),
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_real_rule_is_extracted() {
+        let rule = "rule a : tag\n{\n  condition: true\n}";
+        for text in [
+            format!("```yara\n{rule}\n```"),
+            format!("```YARA\n{rule}\n```\nDone."),
+            format!("```\n{rule}\n```"),
+            format!("Here it is: {rule} Good luck."),
+            format!(
+                "This rule needs the module:\n```yara\nimport \"pe\"\n```\n```yara\n{rule}\n```"
+            ),
+            format!("```text\nrule b {{ condition: false }}\n```\n```yara\n{rule}\n```"),
+            format!("The rule x {{is short}}: {rule}"),
+            format!("```yara\n{rule}"),
+        ] {
+            let found = YaraProcessor::extract_yara_rule(&text);
+            assert_eq!(found.as_deref(), Some(rule), "{text}");
+        }
+        for text in [
+            "",
+            "```yara\nI can't write that rule.\n```",
+            "The rule body would be:\n```yara\nstrings:\n $a = { 4D 5A }\n```",
+            "I can't write a rule for that. Fill in {your indicators} first. No condition.",
+            "```yara\nrule a { strings: $a = \"x\"\n```",
+            "rule a { condition:",
+        ] {
+            assert_eq!(YaraProcessor::extract_yara_rule(text), None, "{text}");
+        }
+        let with_import = format!("Use this: import \"pe\"\nprivate {rule}");
+        let found = YaraProcessor::extract_yara_rule(&with_import).unwrap();
+        assert_eq!(found, with_import["Use this: ".len()..]);
+        assert_eq!(YaraProcessor::extract_rule_name(&found).unwrap(), "a");
+    }
 
     #[test]
     fn test_yara_processor_extract_rule() {

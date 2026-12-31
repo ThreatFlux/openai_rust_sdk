@@ -30,6 +30,8 @@ use serde_json::to_string_pretty;
 
 const DEFAULT_MCP_URL: &str = "http://localhost:8989";
 
+mod common;
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let api_key =
@@ -101,80 +103,51 @@ async fn main() -> anyhow::Result<()> {
 
     println!("Streaming response with MCP tool events:\n");
 
-    let assistant_text = print_events(stream).await?;
-    if assistant_text.is_empty() {
-        println!("\nThe assistant gave no summary.");
-    } else {
-        println!("\nAssistant summary:\n{assistant_text}");
-    }
+    let summary = print_events(stream).await?;
+    println!("\nAssistant summary:\n{summary}");
 
     Ok(())
 }
 
 /// Print the events of a stream and return the text of the answer.
 ///
-/// An answer that failed or was cut off is an error.
+/// An answer that failed, was refused or was cut off is an error.
 async fn print_events(mut stream: ResponsesEventStream) -> anyhow::Result<String> {
-    let mut assistant_text = String::new();
-
     while let Some(event) = stream.next().await {
-        match event? {
-            ResponseStreamEvent::OutputItemAdded { item, .. } => {
-                println!("→ Output item: {}", item.item_type);
+        let event = event?;
+        print_event(&event)?;
+        if let Some(answer) = common::stream_end(event) {
+            let response = answer.map_err(anyhow::Error::msg)?;
+            println!("\nFinal status: {:?}", response.status);
+            if let Some(usage) = &response.usage {
+                println!(
+                    "Token usage => input: {}, output: {}, total: {}",
+                    usage.input_tokens, usage.output_tokens, usage.total_tokens
+                );
             }
-            // The arguments and the output are complete only now.
-            ResponseStreamEvent::OutputItemDone { item, .. } if item.item_type == "mcp_call" => {
-                println!("  MCP call payload:\n{}", to_string_pretty(&item)?);
-            }
-            ResponseStreamEvent::OutputTextDelta { delta, .. } => {
-                print!("{delta}");
-                assistant_text.push_str(&delta);
-                io::stdout().flush().ok();
-            }
-            ResponseStreamEvent::OutputTextDone { text, .. } => {
-                assistant_text = text;
-                println!("\n");
-            }
-            ResponseStreamEvent::ResponseCompleted { response, .. } => {
-                println!("\nFinal status: {:?}", response.status);
-                if let Some(usage) = response.usage {
-                    println!(
-                        "Token usage => input: {}, output: {}, total: {}",
-                        usage.input_tokens, usage.output_tokens, usage.total_tokens
-                    );
-                }
-                return Ok(assistant_text);
-            }
-            event => {
-                if let Some(problem) = problem(event) {
-                    println!();
-                    bail!(problem);
-                }
-            }
+            return Ok(response.output_text());
         }
     }
+    println!();
     bail!("the stream ended before the answer did")
 }
 
-/// Why an event means that there is no complete answer
-fn problem(event: ResponseStreamEvent) -> Option<String> {
-    let text = match event {
-        ResponseStreamEvent::RefusalDone { refusal, .. } => format!("the model refused: {refusal}"),
-        ResponseStreamEvent::ResponseIncomplete { response, .. } => {
-            let reason = response.incomplete_reason();
-            let reason = reason
-                .as_ref()
-                .map_or("unknown reason", |reason| reason.as_str());
-            format!("the answer was cut off: {reason}")
+/// Print the text and the tool calls of a stream
+fn print_event(event: &ResponseStreamEvent) -> anyhow::Result<()> {
+    match event {
+        ResponseStreamEvent::OutputItemAdded { item, .. } => {
+            println!("→ Output item: {}", item.item_type);
         }
-        ResponseStreamEvent::ResponseFailed { response, .. } => {
-            let message = response.error.and_then(|error| error.message);
-            format!("the response failed: {}", message.unwrap_or_default())
+        // The arguments and the output are complete only now.
+        ResponseStreamEvent::OutputItemDone { item, .. } if item.item_type == "mcp_call" => {
+            println!("  MCP call payload:\n{}", to_string_pretty(item)?);
         }
-        ResponseStreamEvent::StreamError { error, .. } => {
-            format!("stream error: {}", error.message.unwrap_or_default())
+        ResponseStreamEvent::OutputTextDelta { delta, .. } => {
+            print!("{delta}");
+            io::stdout().flush().ok();
         }
-        _ => return None,
-    };
-    Some(text)
+        ResponseStreamEvent::OutputTextDone { .. } => println!("\n"),
+        _ => {}
+    }
+    Ok(())
 }

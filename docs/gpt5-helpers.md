@@ -51,4 +51,7 @@ println!("{}", response.output_text());
 # }
 ```
 
+The answer can be cut off or refused. `response.is_incomplete()` tells the former, and
+the `refusal` of the choice's message the latter.
+
 See [`examples/gpt5_features.rs`](../examples/gpt5_features.rs) for the convenience methods.

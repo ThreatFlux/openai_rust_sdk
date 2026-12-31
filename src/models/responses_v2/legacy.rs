@@ -99,7 +99,7 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
 
     let legacy_output = LegacyResponseOutput {
         content: text,
-        refusal: collect_refusal(response),
+        refusal: response.refusal(),
         tool_calls: legacy_tool_calls,
         function_calls: legacy_function_calls,
         structured_data: None,
@@ -168,16 +168,6 @@ fn collect_legacy_text(response: &ResponseObject) -> Option<String> {
     } else {
         Some(text)
     }
-}
-
-/// The refusal in a response, which replaces the text
-fn collect_refusal(response: &ResponseObject) -> Option<String> {
-    let parts = response.output.iter().flat_map(|item| &item.content);
-    let refusal: String = parts
-        .filter(|part| part.part_type == "refusal")
-        .filter_map(|part| part.extra.get("refusal")?.as_str())
-        .collect();
-    (!refusal.is_empty()).then_some(refusal)
 }
 
 /// The call that an output item asks for, if it is one.

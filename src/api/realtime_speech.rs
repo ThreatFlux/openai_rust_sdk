@@ -32,8 +32,7 @@ use crate::api::realtime::{RealtimeApi, RealtimeConnection};
 use crate::error::{OpenAIError, Result};
 use crate::models::realtime::{
     RealtimeAudioFormat, RealtimeClientEvent, RealtimeItem, RealtimeModality, RealtimeResponse,
-    RealtimeResponseStatus, RealtimeServerEvent, RealtimeSessionConfig, RealtimeToolChoice,
-    RealtimeUsage, RealtimeVoice,
+    RealtimeServerEvent, RealtimeSessionConfig, RealtimeToolChoice, RealtimeUsage, RealtimeVoice,
 };
 use crate::models::realtime_audio::{AudioBuffer, RealtimeAudioModels};
 use futures::StreamExt;
@@ -337,7 +336,7 @@ fn check_response(response: &RealtimeResponse, any_audio: bool) -> Result<()> {
             "The model didn't finish reading: {failure}"
         )));
     }
-    if response.status != Some(RealtimeResponseStatus::Completed) {
+    if !response.is_completed() {
         return Err(OpenAIError::streaming(
             "The model didn't say that it finished reading",
         ));

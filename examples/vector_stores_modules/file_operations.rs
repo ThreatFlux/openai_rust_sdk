@@ -6,6 +6,7 @@ use crate::common::page_note;
 use openai_rust_sdk::api::{files::FilesApi, vector_stores::VectorStoresApi};
 use openai_rust_sdk::error::Result;
 use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
+use openai_rust_sdk::models::shared_traits::StatusEnum;
 use openai_rust_sdk::models::vector_stores::{
     ChunkingStrategy, ListVectorStoreFilesParams, VectorStoreFileBatchRequest,
     VectorStoreFileRequest, VectorStoreFileStatus,
@@ -137,15 +138,16 @@ pub async fn demo_monitor_batch_processing(
             current_batch.file_counts.total
         );
 
-        if current_batch.file_counts.is_processing_complete() {
-            if current_batch.file_counts.completed == current_batch.file_counts.total {
+        if current_batch.status.is_terminal() {
+            let counts = &current_batch.file_counts;
+            if current_batch.is_completed() && counts.completed == counts.total {
                 println!("✅ Batch processing completed!");
             } else {
                 println!("⚠️ Batch processing ended, but not every file was added.");
             }
             println!(
                 "   Success rate: {:.1}%\n",
-                current_batch.file_counts.completion_percentage()
+                current_batch.progress_percentage()
             );
             break;
         }

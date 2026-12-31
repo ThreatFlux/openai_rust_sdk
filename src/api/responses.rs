@@ -35,7 +35,8 @@ impl ResponsesApi {
 
     /// Create a response using the /v1/chat/completions endpoint
     ///
-    /// GPT-5.4 and later, and GPT-6, take tools only without reasoning here, or not at all.
+    /// GPT-5.4 and later, and GPT-6, take tools only without reasoning here, or not at all. Models
+    /// such as `o3-pro` and `gpt-5.3-codex` aren't available here.
     /// `OpenAIClient::create_response` sends them to `/v1/responses`.
     ///
     /// # Errors

@@ -116,8 +116,8 @@ impl<'a> FileOperations<'a> {
 
     /// Downloads and saves all batch files (results and errors) to a directory.
     ///
-    /// Returns the number of results and of errors. If every request failed,
-    /// the results file is empty.
+    /// Returns the number of results and of errors, as [`get_batch_errors`](Self::get_batch_errors)
+    /// has them. If every request or the batch as a whole failed, the results file is empty.
     pub async fn download_all_batch_files(
         &self,
         batch_id: &str,
@@ -132,20 +132,18 @@ impl<'a> FileOperations<'a> {
         })?;
 
         let batch = self.get_batch_status(batch_id).await?;
-        if batch.output_file_id.is_none() && batch.error_file_id.is_none() {
-            return Err(no_output_file(&batch));
-        }
+        let errors = self.errors_of(&batch).await?;
         let results = match &batch.output_file_id {
             Some(file_id) => self.download_file(file_id).await?,
+            None if errors.is_none() => return Err(no_output_file(&batch)),
             None => String::new(),
         };
         let results_path = output_dir.join(format!("{batch_id}_results.jsonl"));
         crate::helpers::write_string(&results_path, &results).await?;
 
-        let Some(file_id) = &batch.error_file_id else {
+        let Some(errors) = errors else {
             return Ok((results.lines().count(), 0));
         };
-        let errors = self.download_file(file_id).await?;
         let errors_path = output_dir.join(format!("{batch_id}_errors.jsonl"));
         crate::helpers::write_string(&errors_path, &errors).await?;
         Ok((results.lines().count(), errors.lines().count()))

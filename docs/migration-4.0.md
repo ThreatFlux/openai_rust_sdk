@@ -48,7 +48,7 @@ transcript of what was said.
 | --- | --- |
 | `GPT5Api` used Chat Completions | It calls `/v1/responses`. Failed or cancelled responses and `stream: true` are errors. Truncated replies have the finish reason `length`, completed text `stop`. |
 | `OpenAIClient::create_response` returned a failed response as an empty answer | It returns an error, and refuses `stream: true` |
-| `FunctionsApi` always used Chat Completions | GPT-5.4 and later, and GPT-6, go through `/v1/responses`. The result type is the same, but its raw `response` is a response object. Those follow-ups need stored responses. |
+| `FunctionsApi` always used Chat Completions | GPT-5.4 and later, GPT-6, and models that have only the Responses API, such as `o3-pro` and `gpt-5.3-codex`, go through `/v1/responses`. The result type is the same, but its raw `response` is a response object. Those follow-ups need stored responses. |
 | `ResponsesApi` and `StreamingApi` ignored tools, reasoning, verbosity, and instructions next to messages | They send them, and `ResponseChoice` holds the calls |
 | `ResponsesApi` and `StreamingApi` ignored `previous_response_id`, `enhanced_tools`, `enhanced_tool_choice`, `prompt` and `text.format` | These settings are errors, because Chat Completions has none of them. Use `OpenAIClient::create_response`. |
 | Function streams never sent the tools, and ended without a word on an error | The tools are sent. The stream ends with `Completed` or an `Err` item. |
@@ -59,11 +59,15 @@ transcript of what was said.
 | IDs went into the path of a request as given | They are escaped, and an empty ID, `.` or `..` is an `InvalidRequest` error. Files, uploads, Batch, vector stores, containers, conversations, skills, models and administration do this. Containers refuse every ID with other characters than letters, digits, `-` and `_`. |
 | `BatchApi::wait_for_completion` returned `RequestError` at its deadline | It returns `Timeout`, as the other polling helpers do |
 | `wait_for_vector_store_ready` waited on for a store that was cancelled or had expired | It returns the store. Check `is_ready()`. |
-| `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page |
-| Batch reports counted refused and cut-off answers as successes | They count as errors, with `refusal` or the finish reason as the type. `process_yara_results` takes no rule from them. |
+| `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page, and return an error if the list breaks off |
+| Batch reports counted refused, cut-off and empty answers as successes | They count as errors, with `refusal`, the finish reason or `empty` as the type. `process_yara_results` takes no rule from them. |
+| `get_batch_errors` had nothing for a batch that failed as a whole, and `download_all_batch_files` was an error | Both return the errors of the batch. The results file is empty then. |
+| A response that isn't finished had no finish reason, or `tool_calls` | It has `incomplete`, and `is_incomplete()` is true |
+| `FunctionsApi` counted the calls of an answer that was cut off as pending | It doesn't, so `submit_function_results` refuses results for them |
+| `CustomToolsApi::parse_input` accepted any input and tool name | Input that doesn't match a regex grammar, and an unknown name, are errors |
 | `embed_texts` and `moderate_texts` returned what the reply had | A reply without a result for each text is an error |
 | `delete_container` and `delete_file` of a container ignored `deleted: false` | It is an error |
-| `chunk_to_events` ended with an empty text in `Completed` | `content` is `None`. The text comes in the `Delta` events. |
+| `chunk_to_events` ended with an empty text in `Completed` | `content` is `None`. The text comes in the `Delta` events, and a refusal in the new `Refusal` events. |
 | `YaraValidator` accepted a source without rules | It isn't valid |
 
 `api::streaming::process_stream_event` takes the crate's own `SseEvent` instead of a

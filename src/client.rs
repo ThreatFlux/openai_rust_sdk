@@ -328,8 +328,8 @@ impl OpenAIClient {
     /// has no calls or `max_iterations` rounds (10 if absent) are over. If calls are left then,
     /// the last result holds them.
     ///
-    /// A reply that was cut off also ends the conversation, without running its calls, because
-    /// they may be partial. [`FunctionResponseResult::is_incomplete`] is true for the last result
+    /// A reply that was cut off or isn't finished also ends the conversation, without running its
+    /// calls, because they may be partial. [`FunctionResponseResult::is_incomplete`] is true for the last result
     /// then.
     ///
     /// Only the built-in demo functions `get_weather` and `get_time` can be executed; a call of

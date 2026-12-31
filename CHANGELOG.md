@@ -11,9 +11,9 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   GPT-6 instead of GPT-5 for `GPT5Api` and `GPT5RequestBuilder`, `gpt-transcribe`
   instead of `whisper-1`, and `gpt-6-luna` instead of `gpt-4` for
   `BatchJobGenerator::new(None)`.
-- `GPT5Api` calls `POST /v1/responses`. `FunctionsApi` does so for GPT-6 and for
-  GPT-5.4 and later, which take function calls in Chat Completions only without
-  reasoning, or not at all.
+- `GPT5Api` calls `POST /v1/responses`. `FunctionsApi` does so for GPT-6, for
+  GPT-5.4 and later, and for models such as `o3-pro` and `gpt-5.3-codex`, which take
+  function calls in Chat Completions only without reasoning, or not at all.
 - Realtime types follow the GA API and live in `models::realtime`. A WebRTC
   session is prepared with `create_session` and connected with `connect_webrtc`.
 - Container, conversation item, skill, hosted tool, admin, vector store, file,
@@ -99,7 +99,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   verbosity, the prompt cache key, and instructions next to messages. Chat
   completions with tool calls decode.
 - Function streams never sent the tools, hid errors, shuffled calls, and reported
-  calls that were cut off as complete. They work with GPT-5.4 and later, and GPT-6.
+  calls that were cut off as complete. They work with models that call functions only
+  through the Responses API, such as GPT-6 and `o3-pro`.
 - Custom tools keep their grammar and input in Chat Completions.
 - `ResponseObject::output_text` no longer includes reasoning.
 - `create_structured_response` checks the answer against the schema.
@@ -151,19 +152,22 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - Partial and failed results no longer pass for good ones:
   - A response that isn't finished has the finish reason `incomplete`, not `tool_calls`.
   - Batch reports count answers that were refused or cut off, and lines that can't be
-    read, as errors. No YARA rule is taken from such answers, nor from a code block
-    without a rule.
-  - `get_batch_errors` returns the errors of a batch that failed as a whole.
+    read or have no answer, as errors. No YARA rule is taken from such answers, nor from
+    text or a code block without a rule.
+  - `get_batch_errors` returns the errors of a batch that failed as a whole, and
+    `download_all_batch_files` and batch reports include them.
   - `embed_texts` keeps the order of the texts. It and `moderate_texts` return an error
     unless each text has a result.
-  - `is_safe_with_threshold` goes by `flagged` when the reply has no scores.
+  - `is_safe_with_threshold` goes by `flagged` when the scores don't tell why.
   - Deleting a container or its file is an error when the API says that it wasn't deleted.
   - Helpers that read a whole list return an error when the list breaks off.
   - Waiting for a vector store or file batch goes on at a status that the crate doesn't
     know, and a new batch without counted files isn't complete.
   - `RealtimeSpeech` needs the response to say that it completed.
   - `generate_and_save_images` returns an error for a reply without images.
-  - Parsing input that doesn't match a regex grammar is an error.
+  - Parsing input that doesn't match a regex grammar, or for a tool that isn't
+    registered, is an error.
+  - Flagged content without a known category has the violation `other`.
   - `monitor_fine_tuning_job` reports every event once, oldest first, also the last ones.
   - `YaraValidator` doesn't accept a source without rules.
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of

@@ -17,8 +17,9 @@ fn main() -> Result<(), &'static str> {
     let batch_file = generate_batch_job();
 
     if has_api_key() {
-        run_production_flow(&batch_file);
-    } else if !run_demo_flow() {
+        print_production_flow(&batch_file);
+    }
+    if !run_demo_flow() {
         return Err("the sample rule isn't valid");
     }
 
@@ -47,14 +48,13 @@ fn generate_batch_job() -> std::path::PathBuf {
 #[cfg(feature = "yara")]
 /// Check if API key is available
 fn has_api_key() -> bool {
-    std::env::var("OPENAI_API_KEY").is_ok()
+    std::env::var("OPENAI_API_KEY").is_ok_and(|key| !key.trim().is_empty())
 }
 
 #[cfg(feature = "yara")]
-/// Run production flow with API key
-fn run_production_flow(batch_file: &std::path::Path) {
-    println!("\nStep 2: Simulating OpenAI batch response...");
-    println!("✓ OPENAI_API_KEY found. In production, you would:");
+/// Say what to do with an API key
+fn print_production_flow(batch_file: &std::path::Path) {
+    println!("\n✓ OPENAI_API_KEY found. In production, you would:");
     println!("  1. Upload the batch file using OpenAI Files API");
     println!("  2. Create batch job with the file ID");
     println!("  3. Wait for batch completion (up to 24 hours)");
@@ -68,10 +68,10 @@ fn run_production_flow(batch_file: &std::path::Path) {
 }
 
 #[cfg(feature = "yara")]
-/// Run demo flow without API key. Returns whether the rule is valid.
+/// Validate a sample rule, without any API call. Returns whether the rule is valid.
 fn run_demo_flow() -> bool {
     println!("\nStep 2: Simulating OpenAI batch response...");
-    println!("⚠️  OPENAI_API_KEY not set. Using sample rule for validation...");
+    println!("Using a sample rule for validation...");
 
     let sample_rule = get_sample_yara_rule();
     validate_sample_rule(sample_rule)

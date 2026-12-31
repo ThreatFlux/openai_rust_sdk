@@ -180,6 +180,12 @@ object! {
 }
 
 impl RealtimeResponse {
+    /// Whether the response completed. Its audio can still be playing.
+    #[must_use]
+    pub fn is_completed(&self) -> bool {
+        self.status == Some(RealtimeResponseStatus::Completed)
+    }
+
     /// Why the response didn't complete, as one line of text. `None` if it did, is still
     /// running, or has no status.
     #[must_use]

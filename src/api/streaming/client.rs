@@ -125,9 +125,9 @@ impl StreamingApi {
 
     /// Create a streaming response with function calling support.
     ///
-    /// As in [`FunctionsApi`](crate::api::functions::FunctionsApi), the GPT-6 family, and
-    /// GPT-5.4 and later, call functions through `/v1/responses`, and other models through Chat
-    /// Completions. To answer the calls of a stored response, send its ID, which `Completed`
+    /// As in [`FunctionsApi`](crate::api::functions::FunctionsApi), the GPT-6 family, GPT-5.4 and
+    /// later, and models without Chat Completions, such as `o3-pro` and `gpt-5.3-codex`, call
+    /// functions through `/v1/responses`, and other models through Chat Completions. To answer the calls of a stored response, send its ID, which `Completed`
     /// holds, as `previous_response_id` with
     /// [`ResponsesApiV2`].
     pub async fn create_function_stream(

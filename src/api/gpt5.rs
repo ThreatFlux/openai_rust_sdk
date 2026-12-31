@@ -57,7 +57,8 @@ impl GPT5Api {
     ///
     /// The choice's `finish_reason` is `stop`, `tool_calls`, `length` when the answer was cut
     /// off at the token limit, or `content_filter`. Other reasons of an incomplete response
-    /// are passed on as the API names them. Calls of custom tools are listed with the function
+    /// are passed on as the API names them, or as `incomplete` if this crate doesn't know them.
+    /// So is a response that isn't finished yet. Calls of custom tools are listed with the function
     /// calls, with the raw input text as their arguments.
     ///
     /// # Errors
