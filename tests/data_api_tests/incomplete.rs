@@ -517,6 +517,65 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     assert_eq!(api.process_yara_results(&results, &rules).await.unwrap(), 2);
 }
 
+/// An output message that holds a rule
+fn message(role: Value, status: Value) -> Value {
+    let text = "```yara\nrule a { condition: true }\n```";
+    json!({"type": "message", "role": role, "status": status,
+        "content": [{"type": "output_text", "text": text}]})
+}
+
+#[tokio::test]
+async fn a_batch_answer_with_a_partial_message_counts_as_an_error() {
+    let folder = tempfile::tempdir().unwrap();
+    let results = folder.path().join("results");
+    let rules = folder.path().join("rules");
+    let api = BatchApi::new("test-key").unwrap();
+    let whole = || message(json!("assistant"), json!("completed"));
+    let partial = |status: &str| message(json!("assistant"), json!(status));
+    let computer =
+        |status: &str| json!({"type": "computer_call", "call_id": "c", "status": status});
+    for (output, problem) in [
+        (vec![whole()], None),
+        (vec![message(Value::Null, Value::Null)], None),
+        (vec![partial("incomplete")], Some("incomplete")),
+        (vec![partial("in_progress")], Some("incomplete")),
+        (vec![whole(), partial("incomplete")], Some("incomplete")),
+        (vec![partial("in_progress"), whole()], Some("incomplete")),
+        // Only the messages of the assistant are its answer.
+        (
+            vec![message(json!("user"), json!("incomplete")), whole()],
+            None,
+        ),
+        (
+            vec![message(json!("user"), json!("completed"))],
+            Some("empty"),
+        ),
+        (
+            vec![message(json!("tool"), json!("completed"))],
+            Some("empty"),
+        ),
+        (vec![computer("incomplete")], Some("incomplete")),
+        (vec![whole(), computer("incomplete")], Some("incomplete")),
+        (vec![whole(), computer("completed")], None),
+    ] {
+        let line = answer(json!({"object": "response", "status": "completed", "output": output}));
+        std::fs::write(&results, line).unwrap();
+        let report = folder.path().join("report");
+        let report = api.generate_batch_report(&results, None, &report).await;
+        let report = report.unwrap();
+        let types: Vec<_> = report.error_types.keys().map(String::as_str).collect();
+        assert_eq!(types, Vec::from_iter(problem), "{output:?}");
+
+        let count = usize::from(problem.is_none());
+        assert_eq!(report.successful_responses, count);
+        assert_eq!(report.yara_rules_found, count);
+        let written = api.process_yara_results(&results, &rules).await.unwrap();
+        assert_eq!(written, count, "{output:?}");
+        assert_eq!(std::fs::read_dir(&rules).unwrap().count(), count);
+        std::fs::remove_dir_all(&rules).unwrap();
+    }
+}
+
 #[tokio::test]
 async fn each_custom_id_of_a_batch_counts_once() {
     let line = |id: Value, rule: &str| {

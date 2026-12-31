@@ -129,8 +129,9 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
 /// A reason without a counterpart there, such as `steered`, is passed on as it is. An
 /// incomplete response keeps its reason even when it holds tool calls, since the last one may
 /// be cut off. A response that isn't finished yet, such as one that runs in the background,
-/// counts as incomplete too.
+/// counts as incomplete too, and so does one with a message that was cut off.
 fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> String {
+    let mut messages = response.output.iter().filter(|m| m.is_assistant_message());
     let reason = match response.status {
         ResponseStatus::Incomplete => match response
             .extra
@@ -143,6 +144,7 @@ fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> String {
             Some(reason) if ended_early(Some(reason)) => reason,
             _ => "incomplete",
         },
+        ResponseStatus::Completed if messages.any(is_cut_off) => "incomplete",
         ResponseStatus::Completed if has_calls => "tool_calls",
         ResponseStatus::Completed => "stop",
         _ => "incomplete",

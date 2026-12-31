@@ -252,10 +252,7 @@ impl ResponseObject {
     fn message_texts(&self) -> impl Iterator<Item = String> + '_ {
         self.output
             .iter()
-            .filter(|item| {
-                item.item_type == "message"
-                    && matches!(item.role, None | Some(MessageRole::Assistant))
-            })
+            .filter(|item| item.is_assistant_message())
             .flat_map(ResponseItem::text_fragments)
     }
 
@@ -316,6 +313,13 @@ pub struct ResponseItem {
 }
 
 impl ResponseItem {
+    /// Whether the item is a message of the assistant. Only those hold the text of an answer.
+    pub(crate) fn is_assistant_message(&self) -> bool {
+        // A role that isn't known is in `extra`.
+        let role = self.role.is_none() && !self.extra.contains_key("role");
+        self.item_type == "message" && (role || self.role == Some(MessageRole::Assistant))
+    }
+
     /// Extract contiguous text fragments from the item
     pub fn text_fragments(&self) -> Vec<String> {
         self.content

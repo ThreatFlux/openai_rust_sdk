@@ -197,8 +197,17 @@ async fn finish_reasons_follow_the_response_status() {
         .await
         .unwrap();
     assert_eq!(choice["finish_reason"], "stop");
-    let whole = response("resp_1", "completed", json!([text_item("Done")]));
-    assert!(!stream_ending(&whole).await.is_incomplete());
+    let mut reply = response("resp_1", "completed", json!([text_item("Done")]));
+    assert!(!stream_ending(&reply).await.is_incomplete());
+
+    // A message can be cut off on its own.
+    for status in ["incomplete", "in_progress"] {
+        reply["output"][0]["status"] = json!(status);
+        let ended = stream_ending(&reply).await;
+        assert!(ended.is_incomplete(), "{status}");
+        let choice = gpt5_reply(reply.clone()).await.unwrap();
+        assert_eq!(choice["finish_reason"], "incomplete");
+    }
 }
 
 #[tokio::test]

@@ -42,7 +42,7 @@ fn a_batch_without_counts_is_not_a_success() {
     report.add_error_response(None);
     assert_eq!(
         batch_outcome(&report, &counts),
-        "⚠️ 1 of 2 requests gave no usable answer."
+        "⚠️ 1 of 2 responses hold no usable answer."
     );
 }
 

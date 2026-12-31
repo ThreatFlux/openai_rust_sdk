@@ -210,7 +210,7 @@ pub fn batch_outcome(report: &BatchReport, counts: &BatchRequestCounts) -> Strin
     } else if failed == 0 {
         "🎉 Every request succeeded!".to_string()
     } else {
-        format!("⚠️ {failed} of {total} requests gave no usable answer.")
+        format!("⚠️ {failed} of {total} responses hold no usable answer.")
     }
 }
 
@@ -517,7 +517,10 @@ pub fn response_problem(response: &ResponseObject) -> Option<String> {
     if let Some(refusal) = response.refusal() {
         return Some(format!("the model refused: {refusal}"));
     }
+    let mut messages = response.output.iter().filter(|m| m.item_type == "message");
+    let is_partial = messages.any(|m| m.status.as_ref().is_some_and(|s| s != "completed"));
     match response.status {
+        ResponseStatus::Completed if is_partial => Some("the answer was cut off".to_string()),
         ResponseStatus::Completed => {
             let text = response.output_text();
             (text.trim().is_empty()).then(|| "the answer has no text".to_string())

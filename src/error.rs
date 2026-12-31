@@ -10,9 +10,9 @@ pub enum OpenAIError {
     Request(#[from] reqwest::Error),
 
     /// JSON serialization/deserialization failed. If the crate reads the JSON, this says what
-    /// kind of problem it has, such as "missing field", with the line and column if it reads the
-    /// text of a reply. It doesn't repeat any of the JSON, and leaves out the names of fields,
-    /// because they can come from the reply too.
+    /// kind of problem it has, such as "missing field", but no field, value or position, because
+    /// those can come from the reply. Text that isn't JSON at all has an error with the line and
+    /// column.
     #[error("JSON serialization/deserialization failed: {0}")]
     Json(#[source] serde_json::Error),
 
@@ -140,7 +140,8 @@ const DATA_PROBLEMS: [&str; 7] = [
     "invalid length",
 ];
 
-/// The text of a JSON error in fixed words.
+/// The text of a JSON error, in fixed words unless the text isn't JSON at all. Only the parser
+/// itself reports that, with the position.
 ///
 /// A type can write errors of its own, which may repeat a value of the reply, also as the name of
 /// a field or as a position, and nothing tells them from those of serde. So nothing else is kept.
@@ -155,37 +156,28 @@ pub(crate) fn json_problem(error: &serde_json::Error) -> String {
         .to_string()
 }
 
-/// Decode a reply. The error has the text of [`json_problem`], with the line and column.
+/// A JSON error that has the text of [`json_problem`]
+fn without_reply(error: serde_json::Error) -> serde_json::Error {
+    if error.is_data() {
+        serde::de::Error::custom(json_problem(&error))
+    } else {
+        error
+    }
+}
+
+/// Decode a reply. The error has the text of [`json_problem`].
 pub(crate) fn read_json<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
-    serde_json::from_str(text).map_err(|error| {
-        let (line, column) = (error.line(), error.column());
-        // A position that isn't in the reply comes from the text of the error.
-        let in_text = line > 0 && line <= text.lines().count() && column <= text.len();
-        if !error.is_data() {
-            return error;
-        }
-        let problem = json_problem(&error);
-        serde::de::Error::custom(if in_text {
-            // Read back from the end of the text
-            format!("{problem} at line {line} column {column}")
-        } else {
-            problem
-        })
-    })
+    serde_json::from_str(text).map_err(without_reply)
 }
 
 /// Decode a part of a reply that was parsed before. The error has the text of [`json_problem`].
 pub(crate) fn read_value<T: DeserializeOwned>(value: &Value) -> serde_json::Result<T> {
-    T::deserialize(value).map_err(|error| serde::de::Error::custom(json_problem(&error)))
+    T::deserialize(value).map_err(without_reply)
 }
 
 impl From<serde_json::Error> for OpenAIError {
     fn from(error: serde_json::Error) -> Self {
-        if error.is_data() {
-            Self::Json(serde::de::Error::custom(json_problem(&error)))
-        } else {
-            Self::Json(error)
-        }
+        Self::Json(without_reply(error))
     }
 }
 
@@ -288,20 +280,14 @@ mod tests {
     #[test]
     fn json_errors_do_not_repeat_the_reply() {
         for (json, expected) in [
-            (
-                r#"{"kind":"text","note":"MARKER"}"#,
-                "missing field at line 1 column 31",
-            ),
+            (r#"{"kind":"text","note":"MARKER"}"#, "missing field"),
             (
                 r#"{"id":1,"kind":"image","parts":[{"type":"word","id":"MARKER"}]}"#,
-                "missing field at line 1 column 62",
+                "missing field",
             ),
-            (r#"{"id":"MARKER"}"#, "invalid type at line 1 column 14"),
-            (r#"{"id":-7}"#, "invalid value at line 1 column 8"),
-            (
-                r#"{"id":1,"kind":"MARKER"}"#,
-                "unknown variant at line 1 column 23",
-            ),
+            (r#"{"id":"MARKER"}"#, "invalid type"),
+            (r#"{"id":-7}"#, "invalid value"),
+            (r#"{"id":1,"kind":"MARKER"}"#, "unknown variant"),
             ("[1", "EOF while parsing a list at line 1 column 2"),
         ] {
             check(super::read_json::<Reply>(json).unwrap_err(), expected);
@@ -344,19 +330,24 @@ mod tests {
             let json = serde_json::json!({ "text": text });
             check(super::read_value::<Custom>(&json).unwrap_err(), expected);
 
-            let json = json.to_string();
-            let error = serde_json::from_str::<Custom>(&json).unwrap_err();
-            let place = format!(" at line {} column {}", error.line(), error.column());
-            let error = super::read_json::<Custom>(&json).unwrap_err();
-            check(error, &(expected.to_string() + &place));
+            check(
+                super::read_json::<Custom>(&json.to_string()).unwrap_err(),
+                expected,
+            );
         }
-        // A place that isn't in the reply is a value of it.
+        // A position can be a value of the reply too, with or without a text as long as that.
         let json = r#"{"text":"invalid type at line 1 column 4242"}"#;
-        check(
-            super::read_json::<Custom>(json).unwrap_err(),
-            "invalid type",
-        );
-        // Neither a place in the text nor a key of the reply makes a difference.
+        for json in [json.to_string(), format!("{json}\n{}", " ".repeat(4200))] {
+            let error = super::read_json::<Custom>(&json).unwrap_err();
+            assert!(!format!("{error:?}").contains("4242"), "{error:?}");
+            check(error, "invalid type");
+            let error = serde_json::from_str::<Custom>(&json).unwrap_err();
+            let error = super::OpenAIError::from(error);
+            assert!(!format!("{error} {error:?}").contains("4242"), "{error:?}");
+        }
+        // The parser's own errors keep their position.
+        let error = super::read_json::<Custom>("{\n\"text\": MARKER}").unwrap_err();
+        check(error, "expected value at line 2 column 9");
         for json in [
             serde_json::json!({"text": "invalid type at line 7 column 7"}),
             serde_json::json!({"text": "invalid type", "MARKER": 1}),

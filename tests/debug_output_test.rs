@@ -109,9 +109,9 @@ async fn a_reply_that_does_not_fit_stays_out_of_the_error() {
         .build()
         .unwrap();
     for (at, expected) in [
-        ("/v1/missing", "missing field at line 1 column 48"),
-        ("/v1/type", "invalid type at line 1 column 6"),
-        ("/v1/list", "invalid type at line 1 column 8"),
+        ("/v1/missing", "missing field"),
+        ("/v1/type", "invalid type"),
+        ("/v1/list", "invalid type"),
     ] {
         let error = http.get::<Reply>(at).await.unwrap_err();
         assert_eq!(

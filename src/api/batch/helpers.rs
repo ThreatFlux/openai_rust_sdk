@@ -5,9 +5,10 @@
 
 use crate::api::base::HttpClient;
 use crate::api::functions::extraction::{check_calls, parse_tool_calls};
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, read_value};
 use crate::models::functions::FunctionCall;
 use crate::models::responses::response_types::ended_early;
+use crate::models::responses_v2::{ResponseItem, is_cut_off};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::path::{Component, Path};
@@ -316,17 +317,27 @@ fn is_filled(value: &Value) -> bool {
 /// The same as [`read_choice`] for a reply of the Responses API. Its output can be missing.
 fn read_output(body: &Value) -> (bool, Option<String>, bool) {
     let output = body["output"].as_array().map_or(&[][..], Vec::as_slice);
-    let mut parts = output
-        .iter()
-        .filter_map(|item| item["content"].as_array())
-        .flatten();
-    let refused = parts.any(|part| part["type"] == "refusal");
+    let messages: Vec<_> = assistant_messages(output).collect();
+    let mut parts = messages.iter().flat_map(|message| &message.content);
+    let refused = parts.any(|part| part.part_type == "refusal");
     let has_other = output.iter().any(|item| is_answer(item, output));
     // Every response has a status.
     let status = body["status"].as_str().map(|_| unfinished(body));
     let reason = status.unwrap_or_else(|| Some("incomplete".to_string()));
     let reason = reason.or_else(|| response_calls(output).is_none().then(invalid_calls));
+    // The status of the response doesn't cover its items.
+    let is_partial = messages.iter().any(is_cut_off)
+        || output
+            .iter()
+            .any(|item| item["status"] == "incomplete" && is_answer(item, output));
+    let reason = reason.or_else(|| is_partial.then(|| "incomplete".to_string()));
     (refused, reason, has_other)
+}
+
+/// The messages in the output of a response that hold its answer
+fn assistant_messages(output: &[Value]) -> impl Iterator<Item = ResponseItem> {
+    let items = output.iter().filter_map(|item| read_value(item).ok());
+    items.filter(ResponseItem::is_assistant_message)
 }
 
 /// Why a reply with a status isn't complete. `None` if it is, or has no status.
@@ -447,14 +458,9 @@ fn reply_text(line: &Value) -> Option<String> {
     if let Some(text) = chat {
         return Some(text.to_string());
     }
-    let parts: Vec<_> = body
-        .get("output")?
-        .as_array()?
-        .iter()
-        .filter_map(|item| item.get("content")?.as_array())
-        .flatten()
-        .filter(|part| part.get("type").and_then(Value::as_str) == Some("output_text"))
-        .filter_map(|part| part.get("text")?.as_str())
+    let output = body.get("output")?.as_array()?;
+    let parts: Vec<_> = assistant_messages(output)
+        .flat_map(|message| message.text_fragments())
         .collect();
     (!parts.is_empty()).then(|| parts.concat())
 }

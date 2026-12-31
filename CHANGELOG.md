@@ -175,6 +175,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   - A response that isn't finished has the finish reason `length` at the token limit, the
     reason of the API such as `content_filter`, or else `incomplete`, but never `tool_calls`.
     `is_incomplete()` covers them all.
+  - An answer with a message that was cut off counts as cut off, in batch results as well, even
+    if its response is complete otherwise.
   - Batch reports count answers that were refused or cut off, and lines that can't be
     read or have no answer, as errors, also when a cut-off response has no output at all.
     No YARA rule is taken from such answers, nor from text or a code block without a
@@ -256,8 +258,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
 - Errors about JSON that doesn't fit no longer repeat any of the reply. They say what kind of
-  problem it is, such as `missing field`, with the line and column in the text of a reply, but
-  leave out the names of fields, because they can come from the reply too.
+  problem it is, such as `missing field`, but no field, value or position, because those can
+  come from the reply. Text that isn't JSON at all has an error with the line and column.
   `JsonSchema::validate` names the place in the data instead of the value.
 - The examples end with a nonzero exit status when a step failed or an answer isn't whole, and
   they name `OPENAI_API_KEY` when it isn't set. `files_demo`, `vector_stores_demo` and
