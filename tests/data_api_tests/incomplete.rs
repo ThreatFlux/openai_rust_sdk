@@ -382,6 +382,17 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
             json!({"content": rule, "tool_calls": [call(), call()]}),
             "tool_calls",
         ),
+        // The older form of a call doesn't make up for them, but is an answer on its own.
+        chat(
+            json!({"content": null, "tool_calls": [call(), call()],
+                "function_call": {"name": "f", "arguments": "{}"}}),
+            "tool_calls",
+        ),
+        chat(
+            json!({"content": null, "tool_calls": [],
+                "function_call": {"name": "f", "arguments": "{}"}}),
+            "function_call",
+        ),
         answer(json!({"status": "completed", "output": [
             {"type": "mcp_approval_request", "id": "mcpr_1", "name": "f"}]})),
         // Items without anything to use or to do
@@ -465,7 +476,7 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
     let report = api.generate_batch_report(&results, None, &report).await;
     let report = report.unwrap();
     assert_eq!(report.total_responses, lines.len());
-    assert_eq!(report.successful_responses, 12);
+    assert_eq!(report.successful_responses, 13);
     assert_eq!(report.yara_rules_found, 2);
     let mut types: Vec<_> = report.error_types.into_iter().collect();
     types.sort();
@@ -474,7 +485,7 @@ async fn batch_answers_that_are_not_whole_count_as_errors() {
         ("content_filter", 1),
         ("empty", 21),
         ("incomplete", 5),
-        ("invalid_tool_calls", 12),
+        ("invalid_tool_calls", 13),
         ("length", 1),
         ("max_output_tokens", 1),
         ("refusal", 2),

@@ -152,7 +152,8 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   `is_incomplete` of `FunctionResponseResult` and `ResponseResult` tells whether one
   was, also at the end of a function stream.
 - `submit_function_results` and `submit_function_results_to` refuse results that don't answer
-  every call of the reply, each once, before they send anything.
+  every call of the reply, each once, before they send anything. They settle only the reply
+  that they answer, even if another one has calls with the same IDs.
 - Clones of `FunctionsApi` agree on the calls that wait for results: once one of them has sent
   the results, the others no longer list the calls. `clear_state` clears them for all.
 - `WebhookVerifier::unwrap` accepts deliveries without `object`.

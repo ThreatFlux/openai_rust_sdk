@@ -926,6 +926,99 @@ async fn every_call_of_a_reply_is_answered_once_and_together() {
     }
 }
 
+/// Replies whose calls have the same IDs are told apart, also while a request is on its way
+#[tokio::test]
+async fn results_settle_only_the_reply_they_answer() {
+    for (model, path) in [("gpt-6-luna", RESPONSES), ("gpt-4.1", CHAT)] {
+        let asking = |id: &str, city: &str| {
+            if path == RESPONSES {
+                return response(id, "completed", json!([function_item("call_1", city)]));
+            }
+            let mut reply = completion(json!({"role": "assistant", "content": null,
+                "tool_calls": [chat_call("call_1", city)]}));
+            reply["id"] = json!(id);
+            reply
+        };
+        let last = if path == RESPONSES {
+            response("resp_9", "completed", json!([text_item("Warm")]))
+        } else {
+            completion(json!({"role": "assistant", "content": "Warm"}))
+        };
+        let server = MockServer::start_async().await;
+        // The answer to the results takes longer than the next question.
+        server
+            .mock_async(|when, then| {
+                when.method(POST).path(path).body_includes("_output_text");
+                then.status(200)
+                    .delay(std::time::Duration::from_millis(400))
+                    .json_body(last);
+            })
+            .await;
+        for (question, id, city) in [("First?", "r1", "Oslo"), ("Second?", "r2", "Rome")] {
+            server
+                .mock_async(|when, then| {
+                    when.method(POST)
+                        .path(path)
+                        .body_includes(question)
+                        .body_excludes("_output_text");
+                    then.status(200).json_body(asking(id, city));
+                })
+                .await;
+        }
+        let first = ResponseRequest::new_text(model, "First?");
+        let second = ResponseRequest::new_text(model, "Second?");
+        let config = FunctionConfig::new().with_tools(vec![weather()]);
+        let results = || vec![FunctionCallOutput::new("call_1", "_output_text")];
+        let cities = |api: &FunctionsApi| -> Vec<_> {
+            let calls = api.get_pending_calls().into_iter();
+            calls.map(|call| call.arguments).collect()
+        };
+        let (oslo, rome) = ("{\"city\":\"Oslo\"}", "{\"city\":\"Rome\"}");
+
+        // A clone receives a second reply while the first one is answered.
+        let mut original = functions(&server);
+        let mut clone = original.clone();
+        let reply = original
+            .create_function_response(&first, &config)
+            .await
+            .unwrap();
+        let (answered, asked) = tokio::join!(
+            original.submit_function_results(results(), &first, &config),
+            async {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                clone.create_function_response(&second, &config).await
+            }
+        );
+        answered.unwrap();
+        asked.unwrap();
+        assert_eq!(cities(&original), [rome]);
+        assert_eq!(cities(&clone), [rome]);
+
+        // A reply of another client doesn't touch it.
+        clone
+            .submit_function_results_to(&reply, results(), &first, &config)
+            .await
+            .unwrap();
+        assert_eq!(cities(&original), [rome]);
+
+        // An older reply can be answered first.
+        let reply = clone
+            .create_function_response(&first, &config)
+            .await
+            .unwrap();
+        clone
+            .create_function_response(&second, &config)
+            .await
+            .unwrap();
+        assert_eq!(cities(&original), [rome, oslo, rome]);
+        original
+            .submit_function_results_to(&reply, results(), &first, &config)
+            .await
+            .unwrap();
+        assert_eq!(cities(&clone), [rome, rome]);
+    }
+}
+
 #[tokio::test]
 async fn clearing_a_client_leaves_no_call_for_its_clones() {
     let server = MockServer::start_async().await;

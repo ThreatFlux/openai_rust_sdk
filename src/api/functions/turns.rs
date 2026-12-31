@@ -4,11 +4,13 @@ use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use super::helpers::FunctionResponseResult;
+
 /// Most replies with unanswered calls to remember
 const MAX_OPEN_TURNS: usize = 256;
 
 /// What the API needs to see again next to the results of the calls in a reply
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Turn {
     /// A stored response of the Responses API
     Response {
@@ -77,8 +79,27 @@ pub fn chat_outputs(results: &[FunctionCallOutput]) -> impl Iterator<Item = Valu
     )
 }
 
-/// Turns with their calls, oldest first
-type OpenTurns = VecDeque<(Vec<FunctionCall>, Turn)>;
+/// A reply whose calls wait for results
+#[derive(Debug)]
+struct OpenTurn {
+    /// Tells the reply apart from others, which can have calls with the same IDs
+    key: u64,
+    /// ID that the API gave the reply
+    reply_id: Option<String>,
+    /// The calls
+    calls: Vec<FunctionCall>,
+    /// What to send with their results
+    turn: Turn,
+}
+
+/// The replies whose calls wait for results
+#[derive(Debug, Default)]
+struct OpenTurns {
+    /// Key of the next reply
+    next_key: u64,
+    /// The replies, oldest first
+    turns: VecDeque<OpenTurn>,
+}
 
 /// Whether each result answers one of the calls
 fn belong_to(results: &[FunctionCallOutput], calls: &[FunctionCall]) -> bool {
@@ -120,37 +141,45 @@ impl TurnMemory {
     }
 
     /// Remember a reply with calls
-    pub fn remember(&self, calls: Vec<FunctionCall>, turn: Turn) {
-        let mut turns = self.lock();
-        if turns.len() == MAX_OPEN_TURNS {
-            turns.pop_front();
+    pub fn remember(&self, result: &FunctionResponseResult, turn: Turn) {
+        let mut open = self.lock();
+        if open.turns.len() == MAX_OPEN_TURNS {
+            open.turns.pop_front();
         }
-        turns.push_back((calls, turn));
+        let key = open.next_key;
+        open.next_key += 1;
+        open.turns.push_back(OpenTurn {
+            key,
+            reply_id: reply_id(result),
+            calls: result.function_calls.clone(),
+            turn,
+        });
     }
 
     /// The calls of all remembered replies
     pub fn calls(&self) -> Vec<FunctionCall> {
-        let turns = self.lock();
-        turns.iter().flat_map(|(calls, _)| calls.clone()).collect()
+        let open = self.lock();
+        open.turns.iter().flat_map(|t| t.calls.clone()).collect()
     }
 
     /// Whether no call waits for a result
     pub fn is_empty(&self) -> bool {
-        self.lock().is_empty()
+        self.lock().turns.is_empty()
     }
 
     /// Forget every reply
     pub fn clear(&self) {
-        self.lock().clear();
+        self.lock().turns.clear();
     }
 
-    /// Find the newest reply whose calls these results answer. They have to answer all of them.
-    pub fn find(&self, results: &[FunctionCallOutput]) -> Result<Turn> {
-        let turns = self.lock();
+    /// Find the newest reply whose calls these results answer, with its key. They have to answer
+    /// all of them.
+    pub fn find(&self, results: &[FunctionCallOutput]) -> Result<(u64, Turn)> {
+        let open = self.lock();
         let newest = |matches: fn(&[FunctionCallOutput], &[FunctionCall]) -> bool| {
-            turns.iter().rfind(|(calls, _)| matches(results, calls))
+            open.turns.iter().rfind(|t| matches(results, &t.calls))
         };
-        let (calls, turn) = newest(answer_all)
+        let found = newest(answer_all)
             .or_else(|| newest(belong_to))
             .ok_or_else(|| {
                 OpenAIError::invalid_request(
@@ -158,18 +187,39 @@ impl TurnMemory {
                      pass the reply to submit_function_results_to",
                 )
             })?;
-        check_results(results, calls)?;
-        Ok(turn.clone())
+        check_results(results, &found.calls)?;
+        Ok((found.key, found.turn.clone()))
     }
 
-    /// Forget the newest reply that made the calls, once their results were accepted
-    pub fn forget(&self, results: &[FunctionCallOutput]) {
-        let mut turns = self.lock();
-        let position = turns
-            .iter()
-            .rposition(|(calls, _)| answer_all(results, calls));
-        if let Some(position) = position {
-            turns.remove(position);
-        }
+    /// The key of this very reply, if it is remembered. Another reply can have calls with the
+    /// same IDs.
+    pub fn key_of(&self, result: &FunctionResponseResult, turn: &Turn) -> Option<u64> {
+        let id = reply_id(result);
+        let open = self.lock();
+        let same = |t: &&OpenTurn| {
+            t.reply_id == id
+                && same_calls(&t.calls, &result.function_calls)
+                && (id.is_some() || t.turn == *turn)
+        };
+        open.turns.iter().rfind(same).map(|t| t.key)
     }
+
+    /// Forget a reply, once the results of its calls were accepted
+    pub fn forget(&self, key: u64) {
+        self.lock().turns.retain(|t| t.key != key);
+    }
+}
+
+/// The ID that the API gave a reply
+fn reply_id(result: &FunctionResponseResult) -> Option<String> {
+    let id = result.response["id"].as_str().filter(|id| !id.is_empty());
+    id.map(ToString::to_string)
+}
+
+/// Whether two replies made the same calls
+fn same_calls(a: &[FunctionCall], b: &[FunctionCall]) -> bool {
+    let same = |(a, b): (&FunctionCall, &FunctionCall)| {
+        a.call_id == b.call_id && a.name == b.name && a.arguments == b.arguments
+    };
+    a.len() == b.len() && a.iter().zip(b).all(same)
 }

@@ -36,7 +36,8 @@ impl FunctionsApi {
     /// of that reply, together. Anything else is an error, and nothing is sent. Model, tools and other options come from
     /// `original_request` and `config`; the input of `original_request` was sent before.
     ///
-    /// This client and its clones remember the last 256 replies whose calls are unanswered. Use
+    /// This client and its clones remember the last 256 replies whose calls are unanswered. If two
+    /// have calls with the same IDs, the results go to the newer one. Use
     /// [`submit_function_results_to`](Self::submit_function_results_to) for any other reply, such
     /// as one that ended early.
     /// Results for `/v1/responses` refer to the stored response, which needs an organization
@@ -48,14 +49,16 @@ impl FunctionsApi {
         config: &FunctionConfig,
     ) -> Result<FunctionResponseResult> {
         require_results(&results)?;
-        let turn = self.turns.find(&results)?;
-        self.answer(turn, results, original_request, config).await
+        let (key, turn) = self.turns.find(&results)?;
+        self.answer((Some(key), turn), results, original_request, config)
+            .await
     }
 
     /// Send the results of the calls in `reply`, which another client may have received.
     ///
     /// With a reply of Chat Completions, `original_request` must hold the whole conversation
-    /// before that reply. As above, `results` has to answer every call of the reply.
+    /// before that reply. As above, `results` has to answer every call of the reply. If this client
+    /// or a clone remembers that very reply, its calls are no longer pending afterwards.
     pub async fn submit_function_results_to(
         &mut self,
         reply: &FunctionResponseResult,
@@ -70,20 +73,25 @@ impl FunctionsApi {
         } else {
             Turn::from_response(&reply.response)?
         };
-        self.answer(turn, results, original_request, config).await
+        let key = self.turns.key_of(reply, &turn);
+        self.answer((key, turn), results, original_request, config)
+            .await
     }
 
-    /// Continue a turn with the results of its calls
+    /// Continue a turn with the results of its calls. A remembered one has a key, by which it is
+    /// forgotten then.
     async fn answer(
         &mut self,
-        turn: Turn,
+        (key, turn): (Option<u64>, Turn),
         results: Vec<FunctionCallOutput>,
         request: &ResponseRequest,
         config: &FunctionConfig,
     ) -> Result<FunctionResponseResult> {
         let (result, next) = self.ask(request, config, Some((&turn, &results))).await?;
 
-        self.turns.forget(&results);
+        if let Some(key) = key {
+            self.turns.forget(key);
+        }
         let timestamp = self.current_timestamp();
         let state = &mut self.conversation_state;
         for output in results {
@@ -105,7 +113,7 @@ impl FunctionsApi {
             return;
         }
         if !result.function_calls.is_empty() {
-            self.turns.remember(result.function_calls.clone(), turn);
+            self.turns.remember(result, turn);
         }
         self.update_conversation_state(result);
     }
