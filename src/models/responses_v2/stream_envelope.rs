@@ -51,7 +51,7 @@ impl ResponseStreamEnvelope {
     }
 
     /// Attach transport metadata to a decoded JSON event.
-    pub(crate) fn from_sse(event: eventsource_stream::Event) -> Result<Self> {
+    pub(crate) fn from_sse(event: eventsource_stream2::Event) -> Result<Self> {
         let mut envelope = Self::from_payload(serde_json::from_str(&event.data)?)?;
         envelope.sse_event = event.event;
         envelope.sse_id = event.id;
@@ -103,7 +103,7 @@ fn normalize_error(event_type: &str, payload: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eventsource_stream::Eventsource;
+    use eventsource_stream2::Eventsource;
     use futures::StreamExt;
     use serde_json::json;
 

@@ -53,8 +53,8 @@ pub fn to_streaming_json<T: Serialize>(request: &T) -> Result<serde_json::Value>
 /// Process individual stream events
 pub fn process_stream_event(
     event_result: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
+        eventsource_stream2::Event,
+        eventsource_stream2::EventStreamError<reqwest::Error>,
     >,
 ) -> Option<Result<StreamChunk>> {
     match event_result {

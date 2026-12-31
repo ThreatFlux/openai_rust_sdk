@@ -7,7 +7,7 @@ use crate::constants::endpoints;
 use crate::error::{ApiErrorResponse, OpenAIError, Result};
 use crate::models::functions::{Tool, ToolChoice};
 use crate::models::responses::{Message, ResponseRequest};
-use eventsource_stream::Eventsource;
+use eventsource_stream2::Eventsource;
 use futures::StreamExt as FuturesStreamExt;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;

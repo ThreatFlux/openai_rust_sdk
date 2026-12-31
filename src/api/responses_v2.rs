@@ -10,7 +10,7 @@ use crate::models::responses_v2::{
     ResponseStreamEnvelope, ResponseStreamEvent,
 };
 use crate::{De, Ser};
-use eventsource_stream::Eventsource;
+use eventsource_stream2::Eventsource;
 use futures::StreamExt as FuturesStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -281,8 +281,8 @@ impl ListQueryParams for ListResponsesParams {
 #[cfg(test)]
 fn parse_sse_event(
     event: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
+        eventsource_stream2::Event,
+        eventsource_stream2::EventStreamError<reqwest::Error>,
     >,
 ) -> Option<Result<ResponseStreamEvent>> {
     parse_sse_envelope(event).map(|result| result.map(|envelope| envelope.event))
@@ -291,8 +291,8 @@ fn parse_sse_event(
 /// Parse one framed event, retaining wire metadata and explicit errors.
 fn parse_sse_envelope(
     event: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
+        eventsource_stream2::Event,
+        eventsource_stream2::EventStreamError<reqwest::Error>,
     >,
 ) -> Option<Result<ResponseStreamEnvelope>> {
     match event {
@@ -306,7 +306,7 @@ fn parse_sse_envelope(
 mod tests {
     use super::*;
     use crate::models::responses_v2::CreateResponseRequest;
-    use eventsource_stream::{Event, EventStreamError};
+    use eventsource_stream2::Event;
     use futures::StreamExt;
     use httpmock::prelude::*;
     use serde_json::json;
@@ -386,10 +386,12 @@ mod tests {
         assert!(matches!(parsed, ResponseStreamEvent::ResponseFailed { .. }));
     }
 
-    #[test]
-    fn parse_event_error_surface() {
-        let utf8_error = String::from_utf8(vec![0xFF]).unwrap_err();
-        let error = EventStreamError::Utf8(utf8_error);
+    #[tokio::test]
+    async fn parse_event_error_surface() {
+        let chunks = [Ok::<_, reqwest::Error>(b"data: \xff\n\n")];
+        let mut events = futures::stream::iter(chunks).eventsource();
+        let error = events.next().await.unwrap().unwrap_err();
+        assert!(error.is_utf8());
         let result = parse_sse_event(Err(error)).expect("some");
         assert!(result.is_err());
     }
@@ -476,7 +478,7 @@ mod tests {
         })
         .to_string();
         let sse_body = format!(
-            "event: response.output_text.delta\ndata: {}\n\n\
+            "\u{feff}event: response.output_text.delta\ndata: {}\n\n\
 event: response.completed\ndata: {}\n\n",
             delta_event, completed_event
         );
