@@ -8,7 +8,7 @@ import subprocess  # nosec B404
 import tempfile
 
 
-def run(image, platform, arguments, mounts=()):
+def run(image, platform, arguments, mounts=(), exit_code=0):
     mount_args = []
     for mount in mounts:
         mount_args.extend(["-v", mount])
@@ -19,8 +19,12 @@ def run(image, platform, arguments, mounts=()):
         ["docker", "run", "--rm", "--platform", platform, "--read-only",
          "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
          "--tmpfs", tmpfs, *mount_args, "--", image, *arguments],
-        check=True, capture_output=True, text=True, timeout=180, shell=False,
+        check=False, capture_output=True, text=True, timeout=180, shell=False,
     )
+    if result.returncode != exit_code:
+        raise RuntimeError(
+            f"{arguments[0]} exited with {result.returncode}, not {exit_code}: "
+            f"{result.stdout}{result.stderr}")
     return result.stdout
 
 
@@ -32,8 +36,9 @@ def check_rules(image, platform, root):
     if "Valid: true" not in output or "Rule Name: Fixture" not in output:
         raise RuntimeError(f"YARA compiler failed its valid-rule control: {output}")
     rule.write_text("rule Invalid { condition: }\n")
+    # An invalid rule is reported on stdout and by the exit code.
     output = run(image, platform, ["validate-rule", "--file", "/fixture.yar"],
-                 [f"{rule}:/fixture.yar:ro"])
+                 [f"{rule}:/fixture.yar:ro"], exit_code=1)
     if "Valid: false" not in output:
         raise RuntimeError(f"YARA compiler failed its invalid-rule control: {output}")
 
