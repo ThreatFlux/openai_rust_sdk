@@ -1,5 +1,6 @@
 //! Core file operations: upload, list, retrieve, download
 
+use crate::common::page_note;
 use crate::files_demo::utilities::{DemoFiles, upload_file_with_logging};
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::models::files::{File, FilePurpose, ListFilesParams, SortOrder};
@@ -94,8 +95,9 @@ async fn list_all_files(files_api: &FilesApi) {
 
 fn print_all_files_summary(response: &openai_rust_sdk::models::files::ListFilesResponse) {
     println!(
-        "      ✅ Found {} total files ({})",
+        "      ✅ Found {} files{} ({})",
         response.data.len(),
+        page_note(response.has_more),
         response.total_size_human_readable()
     );
 }
@@ -146,7 +148,12 @@ fn print_purpose_files_summary(
     response: &openai_rust_sdk::models::files::ListFilesResponse,
     purpose: &FilePurpose,
 ) {
-    println!("      ✅ Found {} {} files", response.data.len(), purpose);
+    println!(
+        "      ✅ Found {} {} files{}",
+        response.data.len(),
+        purpose,
+        page_note(response.has_more)
+    );
 }
 
 fn print_purpose_files_list(files: &[openai_rust_sdk::models::files::File]) {

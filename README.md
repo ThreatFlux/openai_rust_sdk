@@ -109,6 +109,11 @@ async fn main() -> openai_rust_sdk::Result<()> {
     let response = client.create_response_v2(&request).await?;
 
     println!("{}", response.output_text());
+    if !response.is_completed() || response.first_text().is_none() {
+        return Err(OpenAIError::invalid_request(
+            "the answer was refused or isn't complete",
+        ));
+    }
     Ok(())
 }
 ```

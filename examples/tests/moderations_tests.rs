@@ -35,6 +35,8 @@ async fn test_safe_content_moderation(api: &ModerationsApi) -> Result<()> {
                 if !result.flagged {
                     println!("      Content is safe ✓");
                 }
+            } else {
+                println!("   ❌ Safe content moderation returned no result");
             }
         }
         Err(e) => {
@@ -61,6 +63,8 @@ async fn test_edge_case_moderation(api: &ModerationsApi) -> Result<()> {
                 } else {
                     println!("      Content passed moderation");
                 }
+            } else {
+                println!("   ❌ Edge case moderation returned no result");
             }
         }
         Err(e) => {

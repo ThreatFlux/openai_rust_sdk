@@ -11,18 +11,19 @@ use openai_rust_sdk::testing::{batch_generator::BatchJobGenerator, yara_validato
 use std::fs;
 
 #[cfg(feature = "yara")]
-fn main() {
+fn main() -> Result<(), &'static str> {
     print_header();
 
     let batch_file = generate_batch_job();
 
     if has_api_key() {
         run_production_flow(&batch_file);
-    } else {
-        run_demo_flow();
+    } else if !run_demo_flow() {
+        return Err("the sample rule isn't valid");
     }
 
     print_completion_message();
+    Ok(())
 }
 
 #[cfg(feature = "yara")]
@@ -67,13 +68,13 @@ fn run_production_flow(batch_file: &std::path::Path) {
 }
 
 #[cfg(feature = "yara")]
-/// Run demo flow without API key
-fn run_demo_flow() {
+/// Run demo flow without API key. Returns whether the rule is valid.
+fn run_demo_flow() -> bool {
     println!("\nStep 2: Simulating OpenAI batch response...");
     println!("⚠️  OPENAI_API_KEY not set. Using sample rule for validation...");
 
     let sample_rule = get_sample_yara_rule();
-    validate_sample_rule(sample_rule);
+    validate_sample_rule(sample_rule)
 }
 
 #[cfg(feature = "yara")]
@@ -99,8 +100,8 @@ rule DetectPE_UPX {
 }
 
 #[cfg(feature = "yara")]
-/// Validate sample YARA rule
-fn validate_sample_rule(sample_rule: &str) {
+/// Validate sample YARA rule. Returns whether it's valid.
+fn validate_sample_rule(sample_rule: &str) -> bool {
     println!("\nStep 3: Validating generated YARA rule with yara-x...");
     let validator = YaraValidator::new();
     let result = validator.validate_rule(sample_rule).unwrap();
@@ -108,6 +109,7 @@ fn validate_sample_rule(sample_rule: &str) {
     print_validation_results(&result);
     print_feature_analysis(&result);
     print_performance_metrics(&result);
+    result.is_valid
 }
 
 #[cfg(feature = "yara")]
@@ -115,10 +117,11 @@ fn validate_sample_rule(sample_rule: &str) {
 fn print_validation_results(result: &openai_rust_sdk::testing::yara_validator::ValidationResult) {
     println!("\nValidation Results:");
     println!("==================");
-    println!(
-        "✓ Validity: {}",
-        if result.is_valid { "VALID" } else { "INVALID" }
-    );
+    if result.is_valid {
+        println!("✓ Validity: VALID");
+    } else {
+        println!("✗ Validity: INVALID");
+    }
 
     if let Some(name) = &result.rule_name {
         println!("✓ Rule Name: {name}");

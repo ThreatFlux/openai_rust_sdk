@@ -11,12 +11,15 @@
 use futures::StreamExt;
 use openai_rust_sdk::{
     ChatBuilder, Message, OpenAIClient,
-    api::functions::FunctionConfig,
+    api::functions::{FunctionConfig, FunctionResponseResult},
     api::streaming::FunctionStreamEvent,
     builders::FunctionBuilder,
     models::functions::{CustomTool, FunctionCall, FunctionCallOutput, Tool, ToolChoice},
+    models::responses::ResponseResult,
 };
 use serde_json::json;
+
+mod common;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -62,9 +65,13 @@ fn run_function(call: &FunctionCall) -> FunctionCallOutput {
     FunctionCallOutput::new(&call.call_id, result.to_string())
 }
 
-/// The text of an answer, which has none while it waits for function results
-fn text(response: &openai_rust_sdk::api::functions::FunctionResponseResult) -> &str {
-    response.content.as_deref().unwrap_or("(no text)")
+/// Print the answer to the function results
+fn print_final(label: &str, response: &FunctionResponseResult) {
+    println!("{label}: {}", common::function_answer(response));
+    if !response.function_calls.is_empty() {
+        let calls = response.function_calls.len();
+        println!("⚠️ The model asked for {calls} more calls, which aren't run.");
+    }
 }
 
 /// Example 1: Basic function calling with get_weather
@@ -91,7 +98,7 @@ async fn basic_function_calling(client: &OpenAIClient) -> Result<(), Box<dyn std
         )
         .await?;
 
-    println!("Response content: {}", text(&response));
+    println!("Response content: {}", common::function_answer(&response));
     println!("Function calls made: {}", response.function_calls.len());
 
     if response.is_incomplete() {
@@ -178,7 +185,7 @@ async fn execute_parallel_function_flow(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let response = client.create_function_response(request, config).await?;
 
-    println!("Response: {}", text(&response));
+    println!("Response: {}", common::function_answer(&response));
     println!("Function calls: {}", response.function_calls.len());
 
     if response.is_incomplete() {
@@ -198,7 +205,7 @@ async fn execute_parallel_function_flow(
         let final_response = client
             .submit_function_results(results, request, config)
             .await?;
-        println!("Final response: {}", text(&final_response));
+        print_final("Final response", &final_response);
     }
 
     Ok(())
@@ -269,45 +276,58 @@ async fn streaming_function_calls(client: &OpenAIClient) -> Result<(), Box<dyn s
         .await?;
 
     println!("Streaming function calls...");
-    while let Some(event_result) = stream.next().await {
-        match event_result? {
-            FunctionStreamEvent::ContentDelta { content } => print!("{content}"),
-            FunctionStreamEvent::FunctionCallStarted {
-                call_id,
-                function_name,
-            } => {
-                println!("\n🔧 Function call started: {function_name} ({call_id})");
-            }
-            FunctionStreamEvent::FunctionCallArgumentsDelta {
-                call_id,
-                arguments_delta,
-            } => {
-                print!("Args[{call_id}]: {arguments_delta}");
-            }
-            FunctionStreamEvent::FunctionCallCompleted { call } => {
-                println!("\n✅ Function call completed: {}", call.name);
-                println!("   Final arguments: {}", call.arguments);
-                // Execute the function
-                let result = run_function(&call);
-                println!("   Result: {}", result.output);
-            }
-            FunctionStreamEvent::Completed { response } => {
-                if response.is_incomplete() {
-                    println!("\n⚠️ The answer was cut off, so its last call isn't run.");
-                } else {
-                    println!("\n🏁 Stream completed");
-                }
-                break;
-            }
-            FunctionStreamEvent::Error { message } => {
-                println!("\n❌ Error: {message}");
-                break;
-            }
+    while let Some(event) = stream.next().await {
+        if print_stream_event(event?) {
+            break;
         }
     }
 
     println!();
     Ok(())
+}
+
+/// Show an event of the stream and run a call that is complete. Returns whether the stream ended.
+fn print_stream_event(event: FunctionStreamEvent) -> bool {
+    match event {
+        FunctionStreamEvent::ContentDelta { content } => print!("{content}"),
+        FunctionStreamEvent::FunctionCallStarted {
+            call_id,
+            function_name,
+        } => println!("\n🔧 Function call started: {function_name} ({call_id})"),
+        FunctionStreamEvent::FunctionCallArgumentsDelta {
+            call_id,
+            arguments_delta,
+        } => print!("Args[{call_id}]: {arguments_delta}"),
+        FunctionStreamEvent::FunctionCallCompleted { call } => {
+            println!("\n✅ Function call completed: {}", call.name);
+            println!("   Final arguments: {}", call.arguments);
+            let result = run_function(&call);
+            println!("   Result: {}", result.output);
+        }
+        FunctionStreamEvent::Completed { response } => {
+            println!("\n{}", stream_ending(&response));
+            return true;
+        }
+        FunctionStreamEvent::Error { message } => {
+            println!("\n❌ Error: {message}");
+            return true;
+        }
+    }
+    false
+}
+
+/// How a stream ended: with the whole answer, or early
+fn stream_ending(response: &ResponseResult) -> String {
+    let reason = response
+        .choices
+        .first()
+        .and_then(|choice| choice.finish_reason.as_deref());
+    if response.is_incomplete() {
+        let reason = reason.unwrap_or("unknown reason");
+        format!("⚠️ The answer ended early ({reason}), so its last call isn't run.")
+    } else {
+        "🏁 Stream completed".to_string()
+    }
 }
 
 /// Example 5: Complete conversation flow with multiple rounds
@@ -352,8 +372,7 @@ async fn execute_conversation_flow(
     client: &OpenAIClient,
     tools: Vec<Tool>,
     initial_messages: Vec<Message>,
-) -> Result<Vec<openai_rust_sdk::api::functions::FunctionResponseResult>, Box<dyn std::error::Error>>
-{
+) -> Result<Vec<FunctionResponseResult>, Box<dyn std::error::Error>> {
     client
         .function_conversation(
             "gpt-6.2-sol",
@@ -365,14 +384,12 @@ async fn execute_conversation_flow(
         .map_err(|e| e.into())
 }
 
-fn display_conversation_results(
-    conversation_results: &[openai_rust_sdk::api::functions::FunctionResponseResult],
-) {
+fn display_conversation_results(conversation_results: &[FunctionResponseResult]) {
     for (i, result) in conversation_results.iter().enumerate() {
         println!("\n--- Round {} ---", i + 1);
 
-        if let Some(content) = &result.content {
-            println!("Assistant: {content}");
+        if result.content.is_some() || result.refusal.is_some() {
+            println!("Assistant: {}", common::function_answer(result));
         }
 
         if !result.function_calls.is_empty() {
@@ -384,6 +401,8 @@ fn display_conversation_results(
 
         if result.is_incomplete() {
             println!("The answer was cut off, so its calls weren't run.");
+        } else if i + 1 == conversation_results.len() && !result.function_calls.is_empty() {
+            println!("⚠️ The conversation ended before the final answer.");
         }
     }
 }
@@ -483,12 +502,12 @@ async fn execute_weather_assistant_flow(
 
 async fn handle_weather_response(
     client: &OpenAIClient,
-    response: openai_rust_sdk::api::functions::FunctionResponseResult,
+    response: FunctionResponseResult,
     request: &openai_rust_sdk::models::responses::ResponseRequest,
     config: &FunctionConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(content) = &response.content {
-        println!("Assistant: {content}");
+    if response.content.is_some() || response.refusal.is_some() {
+        println!("Assistant: {}", common::function_answer(&response));
     }
 
     if response.is_incomplete() {
@@ -526,9 +545,7 @@ async fn submit_weather_function_results(
         .await
     {
         Ok(final_response) => {
-            if let Some(final_content) = final_response.content {
-                println!("Assistant (final): {final_content}");
-            }
+            print_final("Assistant (final)", &final_response);
         }
         Err(e) => {
             println!("❌ Error getting final response: {e}");

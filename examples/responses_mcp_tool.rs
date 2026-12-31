@@ -18,6 +18,7 @@ use std::io::{self, Write};
 use anyhow::{Context, bail};
 use futures::StreamExt;
 use openai_rust_sdk::{
+    api::responses_v2::ResponsesEventStream,
     client::OpenAIClient,
     models::{
         responses::message_types::{Message, MessageContentInput, MessageRole},
@@ -96,10 +97,24 @@ async fn main() -> anyhow::Result<()> {
         .with_streaming(true);
 
     let client = OpenAIClient::new(api_key)?;
-    let mut stream = client.stream_response_v2(&request).await?;
+    let stream = client.stream_response_v2(&request).await?;
 
     println!("Streaming response with MCP tool events:\n");
 
+    let assistant_text = print_events(stream).await?;
+    if assistant_text.is_empty() {
+        println!("\nThe assistant gave no summary.");
+    } else {
+        println!("\nAssistant summary:\n{assistant_text}");
+    }
+
+    Ok(())
+}
+
+/// Print the events of a stream and return the text of the answer.
+///
+/// An answer that failed or was cut off is an error.
+async fn print_events(mut stream: ResponsesEventStream) -> anyhow::Result<String> {
     let mut assistant_text = String::new();
 
     while let Some(event) = stream.next().await {
@@ -109,8 +124,7 @@ async fn main() -> anyhow::Result<()> {
             }
             // The arguments and the output are complete only now.
             ResponseStreamEvent::OutputItemDone { item, .. } if item.item_type == "mcp_call" => {
-                let payload = to_string_pretty(&item)?;
-                println!("  MCP call payload:\n{payload}");
+                println!("  MCP call payload:\n{}", to_string_pretty(&item)?);
             }
             ResponseStreamEvent::OutputTextDelta { delta, .. } => {
                 print!("{delta}");
@@ -129,23 +143,28 @@ async fn main() -> anyhow::Result<()> {
                         usage.input_tokens, usage.output_tokens, usage.total_tokens
                     );
                 }
-                break;
+                return Ok(assistant_text);
+            }
+            ResponseStreamEvent::RefusalDone { refusal, .. } => {
+                bail!("the model refused: {refusal}");
+            }
+            ResponseStreamEvent::ResponseIncomplete { response, .. } => {
+                println!();
+                let reason = response.incomplete_reason();
+                let reason = reason
+                    .as_ref()
+                    .map_or("unknown reason", |reason| reason.as_str());
+                bail!("the answer was cut off: {reason}");
             }
             ResponseStreamEvent::ResponseFailed { response, .. } => {
-                eprintln!("\nResponse failed: {:?}", response.error);
-                break;
+                let message = response.error.and_then(|error| error.message);
+                bail!("the response failed: {}", message.unwrap_or_default());
             }
             ResponseStreamEvent::StreamError { error, .. } => {
-                eprintln!("\nStream error: {:?}", error.message);
-                break;
+                bail!("stream error: {}", error.message.unwrap_or_default());
             }
             _ => {}
         }
     }
-
-    if !assistant_text.is_empty() {
-        println!("\nAssistant summary:\n{assistant_text}");
-    }
-
-    Ok(())
+    bail!("the stream ended before the answer did")
 }

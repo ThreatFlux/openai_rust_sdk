@@ -202,7 +202,7 @@ impl ContainersApi {
         validate_resource_id(container_id)?;
         validate_resource_id(file_id)?;
         let path = endpoints::containers::file_by_id(container_id, file_id);
-        self.client.delete::<IgnoredAny>(&path).await.map(drop)
+        self.delete(&path, file_id).await
     }
 
     /// Execute Python code in a container
@@ -257,7 +257,19 @@ impl ContainersApi {
     pub async fn delete_container(&self, container_id: &str) -> Result<()> {
         validate_resource_id(container_id)?;
         let path = endpoints::containers::by_id(container_id);
-        self.client.delete::<IgnoredAny>(&path).await.map(drop)
+        self.delete(&path, container_id).await
+    }
+
+    /// Delete an item. An answer that says it wasn't deleted is an error.
+    async fn delete(&self, path: &str, id: &str) -> Result<()> {
+        let reply: serde_json::Value = self.client.delete(path).await?;
+        if reply.get("deleted") == Some(&serde_json::Value::Bool(false)) {
+            return Err(OpenAIError::ApiError {
+                status: 200,
+                message: format!("{id} wasn't deleted"),
+            });
+        }
+        Ok(())
     }
 
     /// Keep a container alive by updating its last activity

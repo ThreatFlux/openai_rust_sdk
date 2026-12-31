@@ -48,24 +48,44 @@ impl ModerationsApi {
             .ok_or_else(|| OpenAIError::ParseError("No moderation result returned".to_string()))
     }
 
-    /// Moderate multiple text inputs (batch processing)
+    /// Moderate multiple text inputs (batch processing). The results are in the same order.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, a reply without a result for each text is an error.
     pub async fn moderate_texts(&self, texts: Vec<String>) -> Result<Vec<ModerationResult>> {
+        let count = texts.len();
         let request = ModerationRequest::new_batch(texts);
-        let response = self.create_moderation(&request).await?;
-
-        Ok(response.results)
+        self.moderate_each(&request, count).await
     }
 
-    /// Moderate multiple text inputs with a specific model
+    /// Moderate multiple text inputs with a specific model, like
+    /// [`moderate_texts`](Self::moderate_texts)
     pub async fn moderate_texts_with_model(
         &self,
         texts: Vec<String>,
         model: &str,
     ) -> Result<Vec<ModerationResult>> {
+        let count = texts.len();
         let request = ModerationRequest::new_batch(texts).with_model(model);
-        let response = self.create_moderation(&request).await?;
+        self.moderate_each(&request, count).await
+    }
 
-        Ok(response.results)
+    /// Send several texts and make sure that each has a result
+    async fn moderate_each(
+        &self,
+        request: &ModerationRequest,
+        count: usize,
+    ) -> Result<Vec<ModerationResult>> {
+        let results = self.create_moderation(request).await?.results;
+        if results.len() == count {
+            Ok(results)
+        } else {
+            Err(OpenAIError::ParseError(format!(
+                "{} moderation results returned for {count} texts",
+                results.len()
+            )))
+        }
     }
 
     /// Check if text is safe according to `OpenAI`'s policies (convenience method)
@@ -74,13 +94,15 @@ impl ModerationsApi {
         Ok(!result.flagged)
     }
 
-    /// Check if text is safe with a custom confidence threshold
+    /// Check if text is safe with a custom confidence threshold.
+    ///
+    /// Only the scores count. A reply without any score falls back to its `flagged`.
     pub async fn is_safe_with_threshold(&self, text: &str, threshold: f64) -> Result<bool> {
         let result = self.moderate_text(text).await?;
 
         // Check if any score exceeds the threshold
         let max_score = result.category_scores.max_score();
-        Ok(max_score < threshold)
+        Ok(max_score < threshold && (max_score > 0.0 || !result.flagged))
     }
 
     /// Check if text is safe with a specific threshold constant

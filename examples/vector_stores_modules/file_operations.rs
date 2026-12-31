@@ -2,6 +2,7 @@
 //!
 //! This module contains demonstrations of file upload, batch operations, and monitoring.
 
+use crate::common::page_note;
 use openai_rust_sdk::api::{files::FilesApi, vector_stores::VectorStoresApi};
 use openai_rust_sdk::error::Result;
 use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
@@ -137,7 +138,11 @@ pub async fn demo_monitor_batch_processing(
         );
 
         if current_batch.file_counts.is_processing_complete() {
-            println!("✅ Batch processing completed!");
+            if current_batch.file_counts.completed == current_batch.file_counts.total {
+                println!("✅ Batch processing completed!");
+            } else {
+                println!("⚠️ Batch processing ended, but not every file was added.");
+            }
             println!(
                 "   Success rate: {:.1}%\n",
                 current_batch.file_counts.completion_percentage()
@@ -168,7 +173,11 @@ pub async fn demo_list_filter_files(
     let all_files = vector_stores_api
         .list_vector_store_files(store_id, None)
         .await?;
-    println!("✅ Total files in vector store: {}", all_files.data.len());
+    println!(
+        "✅ Files in vector store: {}{}",
+        all_files.data.len(),
+        page_note(all_files.has_more)
+    );
 
     let completed_params = ListVectorStoreFilesParams::new()
         .with_filter(VectorStoreFileStatus::Completed)
@@ -178,9 +187,10 @@ pub async fn demo_list_filter_files(
         .list_vector_store_files(store_id, Some(completed_params))
         .await?;
 
-    println!("   Completed files: {}", completed_files.data.len());
+    let note = page_note(completed_files.has_more);
+    println!("   Completed files: {}{note}", completed_files.data.len());
     println!(
-        "   Total usage: {} bytes",
+        "   Total usage: {} bytes{note}",
         completed_files.total_usage_bytes()
     );
 

@@ -48,8 +48,9 @@
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
 use crate::api::polling::poll;
-use crate::api::rest::path;
+use crate::api::rest::{next_cursor, path};
 use crate::error::{OpenAIError, Result};
+use crate::models::shared_traits::StatusEnum;
 use crate::models::vector_stores::{
     ListVectorStoreFilesParams, ListVectorStoreFilesResponse, ListVectorStoresParams,
     ListVectorStoresResponse, QueryParamBuilder, VectorStore, VectorStoreDeleteResponse,
@@ -788,8 +789,8 @@ impl VectorStoresApi {
         let limit = Duration::from_secs(max_wait_seconds.unwrap_or(300));
         poll(&format!("Vector store {id}"), interval, limit, || async {
             let vector_store = self.retrieve_vector_store(&id).await?;
-            // Any other status is final: `expired` for one never becomes ready
-            Ok((!vector_store.is_processing()).then_some(vector_store))
+            // `expired`, for one, is final as well: it never becomes ready
+            Ok(vector_store.status.is_terminal().then_some(vector_store))
         })
         .await
     }
@@ -837,8 +838,7 @@ impl VectorStoresApi {
             let batch = self
                 .retrieve_vector_store_file_batch(&store_id, &id)
                 .await?;
-            let running = matches!(batch.status, VectorStoreFileBatchStatus::InProgress);
-            Ok((!running).then_some(batch))
+            Ok(batch.status.is_terminal().then_some(batch))
         })
         .await
     }
@@ -849,16 +849,14 @@ impl VectorStoresApi {
         let mut stores = Vec::new();
         loop {
             let page = self.list_vector_stores(Some(params.clone())).await?;
-            let more = page.has_more && !page.data.is_empty();
+            let more = page.has_more;
             let last = page.data.last().map(|store| store.id.clone());
             stores.extend(page.data);
-            match page.last_id.or(last) {
-                // The same cursor again would read the same page for ever
-                Some(last_id) if more && params.after.as_ref() != Some(&last_id) => {
-                    params = params.with_after(last_id);
-                }
-                _ => return Ok(ListVectorStoresResponse::with_data(stores)),
+            if !more {
+                return Ok(ListVectorStoresResponse::with_data(stores));
             }
+            let next = next_cursor(page.last_id.or(last), params.after.as_ref())?;
+            params = params.with_after(next);
         }
     }
 

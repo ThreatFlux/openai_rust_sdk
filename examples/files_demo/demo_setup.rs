@@ -49,7 +49,7 @@ pub async fn create_sample_files(
 
 /// Print the summary of what was learned in the demo
 pub fn print_demo_summary() {
-    println!("\n✅ Files API demo completed successfully!");
+    println!("\n🏁 Files API demo finished. Any step that failed is marked with ❌ above.");
     println!("\n📚 What you learned:");
     println!("   • How to upload files with different purposes");
     println!("   • How to list and filter files by purpose");

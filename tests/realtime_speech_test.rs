@@ -175,6 +175,14 @@ async fn failures_are_errors() {
             vec![done(json!({"status": "completed"}))],
             "returned no audio",
         ),
+        (
+            vec![audio(&[1, 0]), done(json!({"status": "in_progress"}))],
+            "didn't say that it finished",
+        ),
+        (
+            vec![audio(&[1, 0]), done(json!({}))],
+            "didn't say that it finished",
+        ),
         (vec![audio(&[1, 0])], "no Realtime event within 300ms"),
     ];
     for (events, message) in cases {

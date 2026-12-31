@@ -3,8 +3,13 @@
 //! This module provides shared utilities used across multiple example applications
 //! to reduce code duplication and improve maintainability.
 
-use openai_rust_sdk::Timestamp;
+use futures::StreamExt;
+use openai_rust_sdk::api::functions::FunctionResponseResult;
+use openai_rust_sdk::api::streaming::ResponseStream;
+use openai_rust_sdk::models::responses::ResponseResult;
+use openai_rust_sdk::{OpenAIError, Timestamp};
 use std::env;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The key in the environment, unless it's blank
 fn api_key() -> Option<String> {
@@ -13,7 +18,7 @@ fn api_key() -> Option<String> {
         .filter(|key| !key.trim().is_empty())
 }
 
-/// Get the OpenAI API key from the environment variable
+/// Get the `OpenAI` API key from the environment variable
 ///
 /// # Returns
 ///
@@ -39,7 +44,7 @@ pub fn get_api_key() -> String {
     )
 }
 
-/// Get the OpenAI API key from the environment variable with a custom error message
+/// Get the `OpenAI` API key from the environment variable with a custom error message
 ///
 /// # Arguments
 ///
@@ -58,7 +63,7 @@ pub fn get_api_key_with_message(error_message: &str) -> String {
     api_key().expect(error_message)
 }
 
-/// Try to get the OpenAI API key from the environment variable
+/// Try to get the `OpenAI` API key from the environment variable
 ///
 /// # Returns
 ///
@@ -87,7 +92,7 @@ pub fn try_get_api_key() -> Result<String, String> {
     })
 }
 
-/// Get the OpenAI API key or return a default value for testing
+/// Get the `OpenAI` API key or return a default value for testing
 ///
 /// This function is useful for examples that might run in testing environments
 /// where a real API key is not available.
@@ -134,13 +139,204 @@ pub fn show_time(timestamp: Option<u64>) -> String {
         )
 }
 
+/// Calls that failed or gave no whole answer
+static PROBLEMS: AtomicUsize = AtomicUsize::new(0);
+
+/// How many calls failed or gave no whole answer, by the `print_` functions below
+#[allow(dead_code)]
+pub fn problems() -> usize {
+    PROBLEMS.load(Ordering::Relaxed)
+}
+
+/// Why an answer isn't whole. `None` if the model finished it.
+fn problem(response: &ResponseResult) -> Option<String> {
+    let Some(choice) = response.choices.first() else {
+        return Some("no answer".to_string());
+    };
+    let message = &choice.message;
+    if let Some(refusal) = &message.refusal {
+        return Some(format!("refused: {refusal}"));
+    }
+    if response.is_incomplete() {
+        return Some(format!("cut off: {}", show(choice.finish_reason.as_ref())));
+    }
+    let text = message.content.as_deref().unwrap_or_default();
+    let calls = message.function_calls.as_deref().unwrap_or_default();
+    (text.trim().is_empty() && calls.is_empty()).then(|| "no text".to_string())
+}
+
+/// Whether an answer is whole: there is one, and it was neither refused nor cut off
+#[allow(dead_code)]
+pub fn is_whole(response: &ResponseResult) -> bool {
+    problem(response).is_none()
+}
+
+/// The mark for the headline of an answer: ✅ only if it's whole
+#[allow(dead_code)]
+pub fn mark(response: &ResponseResult) -> &'static str {
+    if is_whole(response) { "✅" } else { "⚠️" }
+}
+
+/// The text of an answer. It says so if the answer was refused or cut off, or has no text.
+#[allow(dead_code)]
+pub fn answer(response: &ResponseResult) -> String {
+    answer_start(response, usize::MAX)
+}
+
+/// Like [`answer`], with only the first characters of a longer text
+#[allow(dead_code)]
+pub fn answer_start(response: &ResponseResult, limit: usize) -> String {
+    let mut text = response.output_text();
+    if let Some((end, _)) = text.char_indices().nth(limit) {
+        text.truncate(end);
+        text.push_str("...");
+    }
+    match problem(response) {
+        Some(problem) if text.trim().is_empty() => format!("({problem})"),
+        Some(problem) => format!("{text} ({problem})"),
+        None if text.trim().is_empty() => "(no text)".to_string(),
+        None => text,
+    }
+}
+
+/// Like [`answer`], for a reply of the function calling methods
+#[allow(dead_code)]
+pub fn function_answer(response: &FunctionResponseResult) -> String {
+    if let Some(refusal) = &response.refusal {
+        return format!("(refused: {refusal})");
+    }
+    let text = response.content.as_deref().unwrap_or("(no text)");
+    let note = if response.is_incomplete() {
+        " (cut off)"
+    } else {
+        ""
+    };
+    format!("{text}{note}")
+}
+
+/// Print an answer after a label
+#[allow(dead_code)]
+pub fn print_answer(label: &str, response: &ResponseResult) {
+    if !is_whole(response) {
+        PROBLEMS.fetch_add(1, Ordering::Relaxed);
+    }
+    println!("{label}: {}", answer(response));
+}
+
+/// Print the text of a method such as `generate_text`, which returns none for a refusal.
+///
+/// Such a method can't tell whether the answer was cut off. `create_response` can.
+#[allow(dead_code)]
+pub fn print_text(label: &str, text: &str) {
+    if text.trim().is_empty() {
+        PROBLEMS.fetch_add(1, Ordering::Relaxed);
+        println!("{label}: (no text: the model may have refused)");
+    } else {
+        println!("{label}: {text}");
+    }
+}
+
+/// Say whether a call gave a whole answer
+#[allow(dead_code)]
+pub fn print_outcome(name: &str, response: &ResponseResult) {
+    if let Some(problem) = problem(response) {
+        PROBLEMS.fetch_add(1, Ordering::Relaxed);
+        println!("⚠️ {name} gave no whole answer ({problem})");
+    } else {
+        println!("✅ {name} successful!");
+    }
+}
+
+/// Say that a call failed
+#[allow(dead_code)]
+pub fn print_failure(name: &str, error: &OpenAIError) {
+    PROBLEMS.fetch_add(1, Ordering::Relaxed);
+    println!("❌ {name} failed: {error}");
+}
+
+/// Print an error of an example that also runs without a key, where every call fails
+#[allow(dead_code)]
+pub fn print_demo_error(error: &OpenAIError) {
+    PROBLEMS.fetch_add(1, Ordering::Relaxed);
+    if api_key().is_none() {
+        println!("Error (expected in demo mode): {error}");
+    } else {
+        println!("❌ Error: {error}");
+    }
+}
+
+/// How a streamed answer ended
+#[allow(dead_code)]
+pub struct Streamed {
+    /// Text that arrived
+    pub text: String,
+    /// Number of chunks with text
+    pub chunks: usize,
+    /// Why the answer isn't whole. `None` if the model finished it.
+    pub problem: Option<String>,
+}
+
+/// Print a streamed answer while it arrives
+#[allow(dead_code)]
+pub async fn print_stream(mut stream: ResponseStream) -> Streamed {
+    let mut text = String::new();
+    let mut chunks = 0;
+    let mut refused = false;
+    let problem = 'answer: loop {
+        let chunk = match stream.next().await {
+            Some(Ok(chunk)) => chunk,
+            Some(Err(error)) => break Some(format!("streaming error: {error}")),
+            None => break Some("the stream ended too early".to_string()),
+        };
+        for choice in chunk.choices {
+            if let Some(content) = choice.delta.content {
+                print!("{content}");
+                text.push_str(&content);
+                chunks += 1;
+            }
+            if let Some(refusal) = choice.delta.refusal {
+                print!("{refusal}");
+                refused = true;
+            }
+            match choice.finish_reason.as_deref() {
+                None => {}
+                Some(_) if refused => break 'answer Some("refused".to_string()),
+                Some("stop") => break 'answer None,
+                Some(reason) => break 'answer Some(format!("cut off: {reason}")),
+            }
+        }
+    };
+    println!();
+    if problem.is_some() {
+        PROBLEMS.fetch_add(1, Ordering::Relaxed);
+    }
+    Streamed {
+        text,
+        chunks,
+        problem,
+    }
+}
+
+/// What to add to the number of items on a page of a list that goes on
+#[allow(dead_code)]
+pub const fn page_note(has_more: bool) -> &'static str {
+    if has_more {
+        " on this page (there are more)"
+    } else {
+        ""
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
     use std::env;
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+    /// Held by the tests that change `PROBLEMS`
+    static PROBLEMS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     #[test]
     fn missing_values_are_not_shown_as_zero() {
@@ -152,6 +348,120 @@ mod tests {
         assert_eq!(show_time(Some(0)), "1970-01-01 00:00:00 UTC");
         assert_eq!(show_time(Some(1_798_700_000)), "2026-12-31 06:53:20 UTC");
         assert_eq!(show_time(Some(u64::MAX)), format!("Unix time {}", u64::MAX));
+    }
+
+    /// An answer as the API sends it
+    fn reply(message: Value, finish_reason: &str) -> ResponseResult {
+        let choice = json!({"index": 0, "message": message, "finish_reason": finish_reason});
+        serde_json::from_value(json!({"choices": [choice]})).unwrap()
+    }
+
+    #[test]
+    fn a_whole_answer_is_shown_as_it_is() {
+        let whole = reply(json!({"content": "Größe"}), "stop");
+        assert!(is_whole(&whole));
+        assert_eq!(mark(&whole), "✅");
+        assert_eq!(answer(&whole), "Größe");
+        assert_eq!(answer_start(&whole, 3), "Grö...");
+        assert_eq!(answer_start(&whole, 5), "Größe");
+    }
+
+    #[test]
+    fn an_answer_with_only_calls_is_whole() {
+        let call = json!({"id": "1", "call_id": "1", "name": "f", "arguments": "{}"});
+        let calls = reply(json!({"function_calls": [call]}), "tool_calls");
+        assert!(is_whole(&calls));
+        assert_eq!(answer(&calls), "(no text)");
+    }
+
+    #[test]
+    fn other_answers_say_what_is_wrong() {
+        let cases = [
+            (json!({"content": "Rust is"}), "Rust is (cut off: length)"),
+            (json!({}), "(cut off: length)"),
+            (json!({"refusal": "I can't"}), "(refused: I can't)"),
+        ];
+        for (message, text) in cases {
+            let response = reply(message, "length");
+            assert!(!is_whole(&response));
+            assert_eq!(mark(&response), "⚠️");
+            assert_eq!(answer(&response), text);
+        }
+        let long = reply(json!({"content": "Rust is"}), "length");
+        assert_eq!(answer_start(&long, 4), "Rust... (cut off: length)");
+        assert_eq!(answer(&reply(json!({}), "stop")), "(no text)");
+        assert!(!is_whole(&reply(json!({}), "stop")));
+
+        let none: ResponseResult = serde_json::from_value(json!({})).unwrap();
+        assert!(!is_whole(&none));
+        assert_eq!(answer(&none), "(no answer)");
+    }
+
+    #[test]
+    fn function_answers_say_what_is_wrong() {
+        let shown = |content: Option<&str>, refusal: Option<&str>, response: Value| {
+            function_answer(&FunctionResponseResult {
+                content: content.map(str::to_string),
+                refusal: refusal.map(str::to_string),
+                function_calls: Vec::new(),
+                response,
+            })
+        };
+        assert_eq!(shown(Some("Hi"), None, json!({})), "Hi");
+        assert_eq!(shown(None, None, json!({})), "(no text)");
+        assert_eq!(shown(None, Some("no"), json!({})), "(refused: no)");
+        let cut_off = json!({"status": "incomplete"});
+        assert_eq!(shown(Some("Hi"), None, cut_off), "Hi (cut off)");
+    }
+
+    #[tokio::test]
+    async fn a_stream_is_whole_only_if_the_model_finished() {
+        let _lock = PROBLEMS_LOCK.lock().await;
+        let cases = [
+            (json!({"content": "Hi"}), Some("stop"), None),
+            (
+                json!({"content": "Hi"}),
+                Some("length"),
+                Some("cut off: length"),
+            ),
+            (json!({"refusal": "No"}), Some("stop"), Some("refused")),
+            (
+                json!({"content": "Hi"}),
+                None,
+                Some("the stream ended too early"),
+            ),
+        ];
+        for (delta, finish_reason, problem) in cases {
+            let choice = json!({"index": 0, "delta": delta, "finish_reason": finish_reason});
+            let chunk = json!({
+                "id": "1", "object": "chat.completion.chunk", "created": 0, "model": "m",
+                "choices": [choice]
+            });
+            let chunk = serde_json::from_value(chunk).unwrap();
+            let ended = print_stream(Box::pin(futures::stream::iter([Ok(chunk)]))).await;
+            assert_eq!(ended.problem.as_deref(), problem);
+        }
+    }
+
+    #[test]
+    fn problems_are_counted() {
+        let _lock = PROBLEMS_LOCK.blocking_lock();
+        let before = problems();
+        print_answer("Answer", &reply(json!({"content": "Rust is"}), "length"));
+        print_outcome("Test", &reply(json!({"refusal": "I can't"}), "stop"));
+        print_failure("Test", &OpenAIError::streaming("closed"));
+        assert_eq!(problems(), before + 3);
+        print_text("Answer", "");
+        assert_eq!(problems(), before + 4);
+        print_outcome("Test", &reply(json!({"content": "Hi"}), "stop"));
+        print_text("Answer", "Hi");
+        assert_eq!(problems(), before + 4);
+    }
+
+    #[test]
+    fn a_page_is_not_shown_as_the_whole_list() {
+        assert_eq!(page_note(false), "");
+        assert_eq!(page_note(true), " on this page (there are more)");
     }
 
     #[test]

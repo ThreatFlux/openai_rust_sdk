@@ -30,8 +30,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let live = LiveApi::new(api_key)?;
     let created = live.create_session(&session, &transport).await?;
     eprintln!("Created session {}", created.session.id);
-    if let LiveTransportAnswer::Webrtc { sdp } = created.transport {
-        println!("{sdp}");
-    }
+    let LiveTransportAnswer::Webrtc { sdp } = created.transport else {
+        return Err("the API sent no SDP answer".into());
+    };
+    println!("{sdp}");
     Ok(())
 }

@@ -81,7 +81,8 @@ async fn paging_ends_when_the_server_repeats_itself() {
         .mount(&server)
         .await;
     let api: VectorStoresApi = client(&server);
-    api.get_usage_statistics().await.unwrap();
+    let outcome = api.get_usage_statistics().await;
+    assert!(matches!(outcome, Err(OpenAIError::ParseError(_))));
 }
 
 #[tokio::test]

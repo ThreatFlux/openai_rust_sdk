@@ -10,7 +10,7 @@ use super::types::ResponseStream;
 
 /// Helper trait for streaming operations
 pub trait ResponseStreamExt {
-    /// Collect content from stream chunks
+    /// Collect content from stream chunks, like [`collect_stream_response`]
     fn collect_content(self) -> Pin<Box<dyn futures::Future<Output = Result<String>> + Send>>;
 }
 
@@ -20,7 +20,10 @@ impl ResponseStreamExt for ResponseStream {
     }
 }
 
-/// Collect all chunks from a stream into a single response
+/// Collect the text of a stream.
+///
+/// The text doesn't tell whether the model refused, or whether the answer was cut off, for
+/// example at the token limit. Read the chunks yourself to see `refusal` and `finish_reason`.
 ///
 /// # Errors
 ///

@@ -35,12 +35,26 @@ impl EmbeddingsApi {
             .ok_or_else(|| OpenAIError::ParseError("No embedding returned".to_string()))
     }
 
-    /// Create embeddings for multiple text inputs
+    /// Create embeddings for multiple text inputs, in the same order.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, a reply without an embedding for each text is an error.
     pub async fn embed_texts(&self, model: &str, texts: Vec<String>) -> Result<Vec<Vec<f32>>> {
+        let count = texts.len();
         let request = EmbeddingRequest::new_batch(model, texts);
-        let response = self.create_embeddings(&request).await?;
+        let mut response = self.create_embeddings(&request).await?;
 
-        Ok(response.get_embeddings())
+        response.data.sort_by_key(|embedding| embedding.index);
+        let embeddings = response.get_embeddings();
+        let each_once = (0..).zip(&response.data).all(|(i, data)| data.index == i);
+        if embeddings.len() == count && each_once {
+            Ok(embeddings)
+        } else {
+            Err(OpenAIError::ParseError(format!(
+                "The reply doesn't have one embedding for each of the {count} texts"
+            )))
+        }
     }
 
     /// Create embeddings with custom dimensions
@@ -90,7 +104,9 @@ impl EmbeddingsApi {
             .sqrt()
     }
 
-    /// Find the most similar text from a list based on cosine similarity
+    /// Find the most similar text from a list based on cosine similarity.
+    ///
+    /// Returns its position in the list and the similarity.
     pub async fn find_most_similar(
         &self,
         model: &str,

@@ -6,7 +6,7 @@
 use futures::StreamExt;
 use openai_rust_sdk::models::responses_v2::{
     CompactResponseRequest, ContextManagement, CreateResponseRequest, PromptCacheRetention,
-    ResponseCreateOptions, ResponseInput,
+    ResponseCreateOptions, ResponseInput, ResponseStreamEvent,
 };
 use openai_rust_sdk::{OpenAIError, Result, from_env};
 
@@ -30,10 +30,15 @@ async fn main() -> Result<()> {
     let mut stream = api
         .stream_response_envelopes_with_options(&request, &options)
         .await?;
+    let mut completed = false;
     while let Some(event) = stream.next().await {
-        let event = event?;
-        // Application handlers can inspect event.event and persist event.payload.
-        drop(event);
+        // Application handlers can also persist event.payload.
+        completed |= is_completed(event?.event)?;
+    }
+    if !completed {
+        return Err(OpenAIError::streaming(
+            "the stream ended before the answer did",
+        ));
     }
     let compacted = api
         .compact_context(&CompactResponseRequest::new(
@@ -49,4 +54,27 @@ async fn main() -> Result<()> {
     };
     println!("Responses operations completed.");
     Ok(())
+}
+
+/// Whether this event ends a complete answer. An answer that failed or was cut off is an error.
+fn is_completed(event: ResponseStreamEvent) -> Result<bool> {
+    let problem = match event {
+        ResponseStreamEvent::ResponseCompleted { .. } => return Ok(true),
+        ResponseStreamEvent::ResponseIncomplete { response, .. } => {
+            let reason = response.incomplete_reason();
+            let reason = reason
+                .as_ref()
+                .map_or("unknown reason", |reason| reason.as_str());
+            format!("the answer was cut off: {reason}")
+        }
+        ResponseStreamEvent::ResponseFailed { response, .. } => {
+            let message = response.error.and_then(|error| error.message);
+            format!("the response failed: {}", message.unwrap_or_default())
+        }
+        ResponseStreamEvent::StreamError { error, .. } => {
+            format!("stream error: {}", error.message.unwrap_or_default())
+        }
+        _ => return Ok(false),
+    };
+    Err(OpenAIError::streaming(problem))
 }

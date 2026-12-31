@@ -19,10 +19,13 @@ use openai_rust_sdk::{
     client::OpenAIClient,
     models::{
         responses::ResponseRequest,
+        responses_v2::CreateResponseRequest,
         tools::{McpApproval, ToolBuilder, WebSearchContextSize},
     },
 };
 use std::env;
+
+mod common;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -84,8 +87,8 @@ async fn demo_basic_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std::er
 
     println!("🔍 Searching the web for quantum computing updates...");
     let response = api.create_response(&web_search_request).await?;
-    println!("✅ Web Search Response:");
-    println!("{}", response.output_text());
+    println!("{} Web Search Response:", common::mark(&response));
+    println!("{}", common::answer(&response));
 
     Ok(())
 }
@@ -108,8 +111,8 @@ async fn demo_advanced_web_search(api: &OpenAIClient) -> Result<(), Box<dyn std:
 
     println!("🔬 Searching academic sources for transformer research...");
     let response = api.create_response(&filtered_search_request).await?;
-    println!("✅ Filtered Search Response:");
-    println!("{}", response.output_text());
+    println!("{} Filtered Search Response:", common::mark(&response));
+    println!("{}", common::answer(&response));
 
     Ok(())
 }
@@ -133,8 +136,8 @@ async fn demo_file_search(api: &OpenAIClient) -> Result<(), Box<dyn std::error::
     println!("📚 Searching uploaded files for batch processing information...");
     match api.create_response(&file_search_request).await {
         Ok(response) => {
-            println!("✅ File Search Response:");
-            println!("{}", response.output_text());
+            println!("{} File Search Response:", common::mark(&response));
+            println!("{}", common::answer(&response));
         }
         Err(e) => {
             println!("⚠️ File search requires valid vector store IDs: {e}");
@@ -162,8 +165,8 @@ async fn demo_mcp_server(api: &OpenAIClient) -> Result<(), Box<dyn std::error::E
     println!("🌐 Querying DeepWiki MCP server...");
     match api.create_response(&mcp_request).await {
         Ok(response) => {
-            println!("✅ MCP Server Response:");
-            println!("{}", response.output_text());
+            println!("{} MCP Server Response:", common::mark(&response));
+            println!("{}", common::answer(&response));
         }
         Err(e) => {
             println!("⚠️ MCP server query failed: {e}");
@@ -188,8 +191,8 @@ async fn demo_multiple_tools(api: &OpenAIClient) -> Result<(), Box<dyn std::erro
 
     println!("🔄 Using multiple tools simultaneously...");
     let response = api.create_response(&multi_tool_request).await?;
-    println!("✅ Multi-Tool Response:");
-    println!("{}", response.output_text());
+    println!("{} Multi-Tool Response:", common::mark(&response));
+    println!("{}", common::answer(&response));
 
     Ok(())
 }
@@ -223,8 +226,15 @@ async fn demo_function_calling(api: &OpenAIClient) -> Result<(), Box<dyn std::er
 
     println!("☁️ Checking weather and searching for patterns...");
     let response = api.create_response(&function_request).await?;
-    println!("✅ Function + Web Search Response:");
-    println!("{}", response.output_text());
+    println!(
+        "{} Function + Web Search Response:",
+        common::mark(&response)
+    );
+    println!("{}", common::answer(&response));
+    if response.is_incomplete() {
+        println!("⚠️ Any function call may be cut off too, so none is listed.");
+        return Ok(());
+    }
     let message = response.choices.first().map(|choice| &choice.message);
     for call in message
         .iter()
@@ -246,18 +256,29 @@ async fn demo_image_generation(api: &OpenAIClient) -> Result<(), Box<dyn std::er
         .quality("high")
         .build();
 
-    let image_request = ResponseRequest::new_text(
+    // Only the reply of the modern API holds the image.
+    let image_request = CreateResponseRequest::new_text(
         "gpt-6-luna",
         "Generate an image of a futuristic cybersecurity operations center",
     )
-    .with_enhanced_tool(image_tool)
-    .with_max_tokens(100);
+    .with_enhanced_tools(vec![image_tool])
+    .with_max_tokens(1000);
 
     println!("🖼️ Generating image...");
-    match api.create_response(&image_request).await {
+    match api.create_response_v2(&image_request).await {
         Ok(response) => {
-            println!("✅ Image Generation Response:");
+            let images = response.output.iter().filter(|item| {
+                let image = item.extra.get("result").and_then(|result| result.as_str());
+                item.item_type == "image_generation_call" && image.is_some_and(|i| !i.is_empty())
+            });
+            match images.count() {
+                0 => println!("⚠️ No image was generated"),
+                count => println!("✅ Image Generation Response: {count} image(s)"),
+            }
             println!("{}", response.output_text());
+            if !response.is_completed() {
+                println!("(The answer isn't complete: {:?})", response.status);
+            }
         }
         Err(e) => {
             println!("⚠️ Image generation not available in this context: {e}");
@@ -283,8 +304,8 @@ async fn demo_code_interpreter(api: &OpenAIClient) -> Result<(), Box<dyn std::er
     println!("🧮 Running code interpreter...");
     match api.create_response(&code_request).await {
         Ok(response) => {
-            println!("✅ Code Interpreter Response:");
-            println!("{}", response.output_text());
+            println!("{} Code Interpreter Response:", common::mark(&response));
+            println!("{}", common::answer(&response));
         }
         Err(e) => {
             println!("⚠️ Code interpreter not available: {e}");
@@ -310,8 +331,8 @@ async fn demo_tool_choice_control(api: &OpenAIClient) -> Result<(), Box<dyn std:
 
     println!("🎯 Forcing tool usage...");
     let response = api.create_response(&controlled_request).await?;
-    println!("✅ Controlled Tool Response:");
-    println!("{}", response.output_text());
+    println!("{} Controlled Tool Response:", common::mark(&response));
+    println!("{}", common::answer(&response));
 
     Ok(())
 }

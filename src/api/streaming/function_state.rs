@@ -2,6 +2,7 @@
 
 use crate::error::{OpenAIError, Result};
 use crate::models::functions::FunctionCall;
+use crate::models::responses::response_types::ended_early;
 use crate::models::responses::{
     ResponseChoice, ResponseOutput, ResponseResult, StreamChoice, StreamChunk,
 };
@@ -85,7 +86,7 @@ impl FunctionStreamState {
             .collect::<Option<Vec<FunctionCall>>>()
             .ok_or_else(|| OpenAIError::streaming("a streamed tool call has no ID or name"))?;
         // The last call of an answer that was stopped may be cut off. The response holds it.
-        if !matches!(reason, "length" | "content_filter") {
+        if !ended_early(reason) {
             events.extend(
                 calls
                     .iter()

@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 mod batch;
 mod files;
 mod helpers;
+mod incomplete;
 mod models;
 mod moderations;
 mod vector_stores;

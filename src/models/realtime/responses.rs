@@ -180,8 +180,8 @@ object! {
 }
 
 impl RealtimeResponse {
-    /// Why the response didn't complete, as one line of text. `None` if it did, or is still
-    /// running.
+    /// Why the response didn't complete, as one line of text. `None` if it did, is still
+    /// running, or has no status.
     #[must_use]
     pub fn failure(&self) -> Option<String> {
         let status = self.status.as_ref()?;

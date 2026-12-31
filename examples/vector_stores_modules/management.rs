@@ -2,6 +2,7 @@
 //!
 //! This module contains demonstrations of vector store management, listing, statistics, and error handling.
 
+use crate::common::page_note;
 use crate::vector_stores_modules::utilities::format_bytes;
 use openai_rust_sdk::api::vector_stores::VectorStoresApi;
 use openai_rust_sdk::error::{OpenAIError, Result};
@@ -44,9 +45,10 @@ pub async fn demo_list_vector_stores(vector_stores_api: &VectorStoresApi) -> Res
     let stores_list = vector_stores_api
         .list_vector_stores(Some(list_params))
         .await?;
-    println!("✅ Found {} vector stores", stores_list.data.len());
+    let note = page_note(stores_list.has_more);
+    println!("✅ Found {} vector stores{note}", stores_list.data.len());
     println!(
-        "   Total usage: {}",
+        "   Total usage: {}{note}",
         format_bytes(stores_list.total_usage_bytes())
     );
 

@@ -25,7 +25,12 @@
 //!         RealtimeServerEvent::ResponseOutputAudioDelta(delta) => {
 //!             let _pcm = delta.audio()?;
 //!         }
-//!         RealtimeServerEvent::ResponseDone(_) => break,
+//!         RealtimeServerEvent::ResponseDone(event) => {
+//!             if let Some(failure) = event.response.failure() {
+//!                 println!("The answer isn't complete: {failure}");
+//!             }
+//!             break;
+//!         }
 //!         RealtimeServerEvent::Error(event) => return Err(event.error.into()),
 //!         _ => {}
 //!     }

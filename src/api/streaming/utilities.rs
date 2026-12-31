@@ -71,7 +71,10 @@ pub fn process_stream_event(event_result: Result<SseEvent>) -> Option<Result<Str
     }
 }
 
-/// Convert stream chunks to events
+/// Convert stream chunks to events.
+///
+/// The response of a `Completed` event holds the finish reason and, if this chunk has one, a
+/// piece of a refusal, but no text: that comes in the `Delta` events before it.
 #[must_use]
 pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
     let mut events = Vec::new();
@@ -82,8 +85,6 @@ pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
         }
 
         if choice.finish_reason.is_some() {
-            // This is a simplified completion event
-            // In a real implementation, you'd construct the full ResponseResult
             events.push(StreamEventType::Completed {
                 response: ResponseResult {
                     id: Some(chunk.id.clone()),
@@ -93,8 +94,8 @@ pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
                     choices: vec![ResponseChoice {
                         index: choice.index,
                         message: ResponseOutput {
-                            content: Some(String::new()), // Would need to accumulate
-                            refusal: None,
+                            content: None,
+                            refusal: choice.delta.refusal,
                             tool_calls: None,
                             function_calls: None,
                             structured_data: None,

@@ -22,8 +22,10 @@
 //!     .with_input("What is a vault?");
 //! let mut events = agents.create_session_stream(&request).await?;
 //! while let Some(event) = events.next().await {
-//!     if let AgentSessionEvent::TurnOutputTextDelta(delta) = event?.event {
-//!         print!("{}", delta.delta);
+//!     match event?.event {
+//!         AgentSessionEvent::TurnOutputTextDelta(delta) => print!("{}", delta.delta),
+//!         AgentSessionEvent::TurnFailed(_) => println!("\nThe turn failed."),
+//!         _ => {}
 //!     }
 //! }
 //! # Ok(())

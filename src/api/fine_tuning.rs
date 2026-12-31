@@ -71,6 +71,7 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
+use crate::api::rest::next_cursor;
 use crate::constants::endpoints;
 use crate::error::Result;
 use crate::models::fine_tuning::{
@@ -78,6 +79,7 @@ use crate::models::fine_tuning::{
     ListFineTuningJobCheckpointsResponse, ListFineTuningJobEventsParams,
     ListFineTuningJobEventsResponse, ListFineTuningJobsParams, ListFineTuningJobsResponse,
 };
+use std::collections::HashSet;
 use std::time::Duration;
 use tokio::time;
 
@@ -412,38 +414,56 @@ impl FineTuningApi {
     ) -> Result<FineTuningJob> {
         let fine_tuning_job_id = fine_tuning_job_id.into();
         let poll_interval = poll_interval.unwrap_or(Duration::from_secs(30));
-        let mut last_event_id: Option<String> = None;
+        let mut seen = HashSet::new();
 
         loop {
             // Check job status
             let job = self.retrieve_fine_tuning_job(&fine_tuning_job_id).await?;
+
+            // Get new events if callback is provided, also the last ones of a finished job
+            if let Some(callback) = &event_callback {
+                for event in self.new_events(&fine_tuning_job_id, &mut seen).await? {
+                    callback(&event);
+                }
+            }
 
             // If job is in terminal state, return it
             if job.status.is_terminal() {
                 return Ok(job);
             }
 
-            // Get new events if callback is provided
-            if let Some(callback) = &event_callback {
-                let mut params = ListFineTuningJobEventsParams::new().limit(100);
-                if let Some(after) = &last_event_id {
-                    params = params.after(after.clone());
-                }
-
-                let events = self
-                    .list_fine_tuning_events(&fine_tuning_job_id, Some(params))
-                    .await?;
-
-                // Process events in chronological order
-                for event in &events.data {
-                    callback(event);
-                    last_event_id = Some(event.id.clone());
-                }
-            }
-
             // Wait before next poll
             time::sleep(poll_interval).await;
         }
+    }
+
+    /// The events of a job that aren't in `seen` yet, oldest first
+    async fn new_events(
+        &self,
+        fine_tuning_job_id: &str,
+        seen: &mut HashSet<String>,
+    ) -> Result<Vec<FineTuningJobEvent>> {
+        let mut params = ListFineTuningJobEventsParams::new().limit(100);
+        let mut events = Vec::new();
+        loop {
+            let page = self
+                .list_fine_tuning_events(fine_tuning_job_id, Some(params.clone()))
+                .await?;
+            let last = page.data.last().map(|event| event.id.clone());
+            // The API lists the newest events first.
+            let count = page.data.len();
+            let new = page.data.into_iter();
+            let before = events.len();
+            events.extend(new.filter(|event| seen.insert(event.id.clone())));
+            if !page.has_more || events.len() - before < count {
+                break;
+            }
+            let next = next_cursor(last, params.after.as_ref())?;
+            params = params.after(next);
+        }
+        events.reverse();
+        events.sort_by_key(|event| event.created_at);
+        Ok(events)
     }
 
     /// Wait for a fine-tuning job to complete

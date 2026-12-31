@@ -13,6 +13,8 @@ use openai_rust_sdk::{
 };
 use std::env;
 
+mod common;
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let api_key = setup_environment()?;
@@ -65,16 +67,12 @@ async fn test_minimal_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
         .await
     {
         Ok(response) => {
-            println!("✅ Minimal response successful!");
-            if let Some(choice) = response.choices.first()
-                && let Some(content) = &choice.message.content
-            {
-                println!("   Response: {content}");
-            }
+            common::print_outcome("Minimal response", &response);
+            println!("   Response: {}", common::answer(&response));
             println!("   Model: {}", response.model);
         }
         Err(e) => {
-            println!("❌ Minimal response failed: {e}");
+            common::print_failure("Minimal response", &e);
             check_error(&e);
         }
     }
@@ -89,13 +87,13 @@ async fn test_fast_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
         .await
     {
         Ok(response) => {
-            println!("✅ Fast response successful!");
+            common::print_outcome("Fast response", &response);
             if let Some(usage) = &response.usage {
                 println!("   Tokens used: {}", usage.total_tokens);
             }
         }
         Err(e) => {
-            println!("❌ Fast response failed: {e}");
+            common::print_failure("Fast response", &e);
         }
     }
 }
@@ -114,11 +112,11 @@ async fn test_reasoned_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
         .await
     {
         Ok(response) => {
-            println!("✅ Reasoned response successful!");
+            common::print_outcome("Reasoned response", &response);
             println!("   Model: {}", response.model);
         }
         Err(e) => {
-            println!("❌ Reasoned response failed: {e}");
+            common::print_failure("Reasoned response", &e);
         }
     }
 }
@@ -137,15 +135,13 @@ async fn test_complex_response(gpt5_api: &GPT5Api) {
         .await
     {
         Ok(response) => {
-            println!("✅ Complex response successful!");
-            if let Some(choice) = response.choices.first()
-                && choice.message.content.is_some()
-            {
+            common::print_outcome("Complex response", &response);
+            if common::is_whole(&response) {
                 println!("   Response received (verbose mode)");
             }
         }
         Err(e) => {
-            println!("❌ Complex response failed: {e}");
+            common::print_failure("Complex response", &e);
         }
     }
 }
@@ -162,7 +158,7 @@ async fn test_coding_response(gpt5_api: &GPT5Api) {
         .await
     {
         Ok(response) => {
-            println!("✅ Coding response successful!");
+            common::print_outcome("Coding response", &response);
             if let Some(choice) = response.choices.first()
                 && let Some(content) = &choice.message.content
                 && (content.contains("def") || content.contains("python"))
@@ -171,7 +167,7 @@ async fn test_coding_response(gpt5_api: &GPT5Api) {
             }
         }
         Err(e) => {
-            println!("❌ Coding response failed: {e}");
+            common::print_failure("Coding response", &e);
         }
     }
 }
@@ -198,14 +194,14 @@ async fn test_multi_turn_conversation(gpt5_api: &GPT5Api) {
         .await
     {
         Ok(response) => {
-            println!("✅ Multi-turn conversation successful!");
+            common::print_outcome("Multi-turn conversation", &response);
             if let Some(id) = &response.id {
                 println!("   Response ID: {id}");
                 println!("   Can use for continued conversation");
             }
         }
         Err(e) => {
-            println!("❌ Multi-turn conversation failed: {e}");
+            common::print_failure("Multi-turn conversation", &e);
         }
     }
 }
@@ -213,7 +209,10 @@ async fn test_multi_turn_conversation(gpt5_api: &GPT5Api) {
 fn print_summary() {
     println!("\n");
     println!("{}", "=".repeat(60));
-    println!("🎉 GPT-5 API Testing Complete!");
+    match common::problems() {
+        0 => println!("🎉 GPT-5 API Testing Complete!"),
+        problems => println!("⚠️ {problems} calls failed or gave no whole answer."),
+    }
     println!("{}", "=".repeat(60));
 
     println!("\n📈 Summary:");

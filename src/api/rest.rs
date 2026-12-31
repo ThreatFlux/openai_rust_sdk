@@ -16,6 +16,22 @@ use std::path::Path;
 /// Query parameters
 pub type Query = Vec<(String, String)>;
 
+/// The cursor of the next page, for a list that says it has more.
+///
+/// # Errors
+///
+/// Returns an error if the page names no cursor or repeats the current one, because the rest of
+/// the list would be missing without a word.
+pub fn next_cursor(last_id: Option<String>, current: Option<&String>) -> Result<String> {
+    last_id
+        .filter(|last_id| Some(last_id) != current)
+        .ok_or_else(|| {
+            OpenAIError::ParseError(
+                "The list has more pages, but doesn't say where the next one starts".to_string(),
+            )
+        })
+}
+
 /// Join path segments below `/v1`, escaping each one.
 ///
 /// Empty and dot segments are refused, since they would address another endpoint.

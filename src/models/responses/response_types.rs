@@ -64,6 +64,21 @@ pub struct ResponseResult {
     pub usage: Option<Usage>,
 }
 
+/// Whether an answer with this finish reason is partial.
+///
+/// The last four come from responses with the status `incomplete`.
+pub(crate) fn ended_early(finish_reason: &str) -> bool {
+    matches!(
+        finish_reason,
+        "length"
+            | "content_filter"
+            | "max_messages"
+            | "steered"
+            | "reasoning_deadline_exceeded"
+            | "incomplete"
+    )
+}
+
 impl ResponseResult {
     /// Get the text output from the first choice
     #[must_use]
@@ -74,19 +89,21 @@ impl ResponseResult {
             .unwrap_or_default()
     }
 
-    /// Whether the first choice was cut off by a token limit or a content filter.
+    /// Whether the first choice ended early, for example at a token limit or a content filter.
     ///
-    /// Its text and function calls may be partial then.
+    /// Its text and function calls may be partial then. `finish_reason` holds the reason.
     #[must_use]
     pub fn is_incomplete(&self) -> bool {
-        let reason = self
-            .choices
+        self.choices
             .first()
-            .and_then(|choice| choice.finish_reason.as_deref());
-        matches!(reason, Some("length" | "content_filter" | "incomplete"))
+            .and_then(|choice| choice.finish_reason.as_deref())
+            .is_some_and(ended_early)
     }
 
-    /// Get structured data from the first choice
+    /// Get structured data from the first choice.
+    ///
+    /// It is there even if it doesn't fit the schema of the request: see
+    /// [`has_valid_structured_data`](Self::has_valid_structured_data).
     #[must_use]
     pub fn structured_data(&self) -> Option<&serde_json::Value> {
         self.choices
@@ -94,7 +111,10 @@ impl ResponseResult {
             .and_then(|choice| choice.message.structured_data.as_ref())
     }
 
-    /// Get parsed structured data as a specific type
+    /// Get parsed structured data as a specific type.
+    ///
+    /// Only the type is checked. Whether the data fits the schema of the request, for example
+    /// a minimum, is told by [`has_valid_structured_data`](Self::has_valid_structured_data).
     pub fn parse_structured_data<T>(&self) -> Result<T, serde_json::Error>
     where
         T: serde::de::DeserializeOwned,

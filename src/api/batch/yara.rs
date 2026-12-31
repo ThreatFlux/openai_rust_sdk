@@ -42,7 +42,8 @@ impl YaraProcessor {
         let start = content.find("```yara")? + 7;
         let rule_start = Self::skip_to_next_line(content, start);
         let end = content[rule_start..].find("```")? + rule_start;
-        Some(content[rule_start..end].trim().to_string())
+        let rule = content[rule_start..end].trim();
+        Self::is_valid_yara_structure(rule).then(|| rule.to_string())
     }
 
     /// Extract rule from generic ``` code block

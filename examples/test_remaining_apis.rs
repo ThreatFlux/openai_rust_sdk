@@ -6,11 +6,17 @@ use openai_rust_sdk::api::{
 };
 use std::env;
 
+mod common;
+
 async fn test_files_api(api_key: &str) {
     println!("\n📁 Testing Files API...");
     match FilesApi::new(api_key) {
         Ok(api) => match api.list_files(None).await {
-            Ok(files) => println!("✅ Files API works! Found {} files", files.data.len()),
+            Ok(files) => println!(
+                "✅ Files API works! Found {} files{}",
+                files.data.len(),
+                common::page_note(files.has_more)
+            ),
             Err(e) => println!("❌ Files API error: {e}"),
         },
         Err(e) => println!("❌ Failed to create Files API: {e}"),
@@ -22,8 +28,9 @@ async fn test_storage_apis(api_key: &str) {
     match VectorStoresApi::new(api_key) {
         Ok(api) => match api.list_vector_stores(None).await {
             Ok(stores) => println!(
-                "✅ Vector Stores API works! Found {} stores",
-                stores.data.len()
+                "✅ Vector Stores API works! Found {} stores{}",
+                stores.data.len(),
+                common::page_note(stores.has_more)
             ),
             Err(e) => println!("❌ Vector Stores API error: {e}"),
         },

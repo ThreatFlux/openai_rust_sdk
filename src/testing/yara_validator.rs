@@ -259,6 +259,8 @@ impl YaraValidator {
             .add_source(rule_source)
             .context("Failed to add rule source")?;
         let rules = compiler.build();
+        // An empty text or one with only comments compiles too.
+        anyhow::ensure!(rules.iter().len() > 0, "The source has no rule");
         Ok(rules)
     }
 

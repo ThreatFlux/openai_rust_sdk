@@ -13,6 +13,7 @@
 //! On a server, a WebSocket is usually simpler: see `RealtimeApi::connect`, and the
 //! `realtime_speech` example for text to speech.
 
+use openai_rust_sdk::OpenAIError;
 use openai_rust_sdk::api::realtime_audio::{
     RealtimeAudioApi, RealtimeAudioConfig, RealtimeSession, RealtimeWebRtcCodec,
     VoiceActivityDetector,
@@ -53,7 +54,7 @@ fn demo_local_audio() {
     }
 }
 
-/// Send a message, and print what comes back until the response is done
+/// Send a message, and print what comes back until the response is done and its audio ended
 async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result<()> {
     let mut events = session.event_stream().expect("taken once");
     session.send_audio(tone()).await?;
@@ -64,7 +65,10 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
     session
         .send_event(&RealtimeClientEvent::create_response())
         .await?;
-    while let Some(event) = events.recv().await {
+    let (mut done, mut audio_ended) = (false, false);
+    while !(done && audio_ended)
+        && let Some(event) = events.recv().await
+    {
         match event? {
             RealtimeServerEvent::SessionCreated(event) => {
                 println!("Session {}", common::show(event.session.id));
@@ -73,24 +77,30 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
                 println!("Model: {}", common::show(event.transcript));
             }
             RealtimeServerEvent::ResponseDone(event) => {
-                let tokens = event
-                    .response
-                    .usage
-                    .as_ref()
-                    .and_then(|usage| usage.total_tokens);
+                let usage = event.response.usage.as_ref();
+                let tokens = usage.and_then(|usage| usage.total_tokens);
                 println!("Tokens: {}", common::show(tokens));
                 // Without audio, none stops playing either.
                 if let Some(failure) = event.response.failure() {
                     println!("The response is not complete: {failure}");
-                    break;
+                    return Ok(());
                 }
+                done = true;
             }
             // The audio plays on after the response is complete.
             RealtimeServerEvent::OutputAudioBufferStopped(_)
-            | RealtimeServerEvent::OutputAudioBufferCleared(_) => break,
+            | RealtimeServerEvent::OutputAudioBufferCleared(_) => audio_ended = true,
             RealtimeServerEvent::Error(event) => return Err(event.error.into()),
             _ => {}
         }
+    }
+    if !done {
+        return Err(OpenAIError::streaming(
+            "the connection closed before the response was done",
+        ));
+    }
+    if !audio_ended {
+        println!("The connection closed before the audio ended.");
     }
     Ok(())
 }

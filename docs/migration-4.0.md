@@ -60,6 +60,11 @@ transcript of what was said.
 | `BatchApi::wait_for_completion` returned `RequestError` at its deadline | It returns `Timeout`, as the other polling helpers do |
 | `wait_for_vector_store_ready` waited on for a store that was cancelled or had expired | It returns the store. Check `is_ready()`. |
 | `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page |
+| Batch reports counted refused and cut-off answers as successes | They count as errors, with `refusal` or the finish reason as the type. `process_yara_results` takes no rule from them. |
+| `embed_texts` and `moderate_texts` returned what the reply had | A reply without a result for each text is an error |
+| `delete_container` and `delete_file` of a container ignored `deleted: false` | It is an error |
+| `chunk_to_events` ended with an empty text in `Completed` | `content` is `None`. The text comes in the `Delta` events. |
+| `YaraValidator` accepted a source without rules | It isn't valid |
 
 `api::streaming::process_stream_event` takes the crate's own `SseEvent` instead of a
 type of the `eventsource-stream` crate.
@@ -154,7 +159,8 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
 
 - `ImageResponse`, `ImageData` and `AudioTranscriptionResponse` have new fields.
 - `recommend_settings` returns current quality levels and sizes.
-- `generate_and_save_images` returns an error when an image isn't inline.
+- `generate_and_save_images` returns an error when an image isn't inline, or when there is
+  none.
 - Cost helpers are deprecated, because the crate can't keep prices current.
   They return NaN for models without a known price.
 

@@ -35,6 +35,7 @@
 //! 5. Demonstrate file management operations
 //! 6. Clean up by deleting demo files
 
+mod common;
 mod files_demo {
     pub mod advanced_operations;
     pub mod core_operations;

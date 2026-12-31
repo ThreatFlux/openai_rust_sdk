@@ -6,7 +6,7 @@
 use openai_rust_sdk::api::vector_stores::VectorStoresApi;
 use openai_rust_sdk::error::Result;
 use openai_rust_sdk::models::vector_stores::{
-    ChunkingStrategy, ExpirationPolicy, VectorStoreRequest,
+    ChunkingStrategy, ExpirationPolicy, VectorStore, VectorStoreRequest,
 };
 use std::collections::HashMap;
 
@@ -14,7 +14,7 @@ use std::collections::HashMap;
 pub async fn demo_advanced_features(
     vector_stores_api: &VectorStoresApi,
     file_ids: &[String],
-) -> Result<openai_rust_sdk::models::vector_stores::VectorStore> {
+) -> Result<VectorStore> {
     println!("🔬 Demo 12: Advanced Features");
     println!("-----------------------------");
 
@@ -47,14 +47,7 @@ pub async fn demo_advanced_features(
         .wait_for_vector_store_ready(&advanced_store.id, Some(60), Some(5))
         .await
     {
-        Ok(ready_store) => {
-            println!("✅ Vector store is ready!");
-            println!("   Status: {:?}", ready_store.status);
-            println!(
-                "   Files processed: {}/{}",
-                ready_store.file_counts.completed, ready_store.file_counts.total
-            );
-        }
+        Ok(store) => print_processed_store(&store),
         Err(e) => {
             println!("⚠️ Timeout or error waiting for vector store: {e}");
         }
@@ -62,4 +55,19 @@ pub async fn demo_advanced_features(
     println!();
 
     Ok(advanced_store)
+}
+
+/// Print how a vector store ended up once its files are processed
+fn print_processed_store(store: &VectorStore) {
+    if store.is_ready() {
+        println!("✅ Vector store is ready!");
+    } else {
+        println!("⚠️ Vector store is not ready");
+    }
+    let counts = &store.file_counts;
+    println!("   Status: {:?}", store.status);
+    println!("   Files processed: {}/{}", counts.completed, counts.total);
+    if counts.failed > 0 {
+        println!("   ⚠️ Files failed: {}", counts.failed);
+    }
 }

@@ -6,6 +6,7 @@ use super::{
 };
 use crate::models::functions::FunctionCall;
 use crate::models::models::classification::base_model;
+use crate::models::responses::response_types::ended_early;
 
 /// Convert a legacy `ResponseRequest` (chat completions style) into a modern request
 pub fn from_legacy_request(
@@ -108,7 +109,7 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
     let choice = LegacyResponseChoice {
         index: 0,
         message: legacy_output,
-        finish_reason,
+        finish_reason: Some(finish_reason),
     };
 
     LegacyResponseResult {
@@ -125,8 +126,9 @@ pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses
 ///
 /// A reason without a counterpart there, such as `steered`, is passed on as it is. An
 /// incomplete response keeps its reason even when it holds tool calls, since the last one may
-/// be cut off.
-fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> Option<String> {
+/// be cut off. A response that isn't finished yet, such as one that runs in the background,
+/// counts as incomplete too.
+fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> String {
     let reason = match response.status {
         ResponseStatus::Incomplete => match response
             .extra
@@ -135,14 +137,15 @@ fn legacy_finish_reason(response: &ResponseObject, has_calls: bool) -> Option<St
             .and_then(Value::as_str)
         {
             Some("max_output_tokens") => "length",
-            Some(other) => other,
-            None => "incomplete",
+            Some(known) if ended_early(known) => known,
+            // A reason that this crate doesn't know must not look like a complete answer.
+            _ => "incomplete",
         },
-        _ if has_calls => "tool_calls",
+        ResponseStatus::Completed if has_calls => "tool_calls",
         ResponseStatus::Completed => "stop",
-        _ => return None,
+        _ => "incomplete",
     };
-    Some(reason.to_string())
+    reason.to_string()
 }
 
 /// Detects whether the request targets any GPT-5 family model.

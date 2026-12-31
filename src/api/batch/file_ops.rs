@@ -49,7 +49,9 @@ impl<'a> FileOperations<'a> {
             .await
     }
 
-    /// Retrieves the results of a completed batch
+    /// Retrieves the results of a batch, one JSON line for each request that ran.
+    ///
+    /// Batches that expired or were cancelled have results too, though not for every request.
     pub async fn get_batch_results(&self, batch_id: &str) -> Result<String> {
         let batch = self.get_batch_status(batch_id).await?;
 
@@ -61,16 +63,29 @@ impl<'a> FileOperations<'a> {
         self.download_file(output_file_id).await
     }
 
-    /// Retrieves error information for a batch (if any errors occurred)
+    /// Retrieves error information for a batch (if any errors occurred), as JSON lines.
+    ///
+    /// These are the requests that failed. For a batch that failed as a whole, for example
+    /// because its input file is invalid, they are the errors in the batch itself.
     pub async fn get_batch_errors(&self, batch_id: &str) -> Result<Option<String>> {
         let batch = self.get_batch_status(batch_id).await?;
 
-        if let Some(error_file_id) = batch.error_file_id {
-            let error_content = self.download_file(&error_file_id).await?;
-            Ok(Some(error_content))
-        } else {
-            Ok(None)
+        self.errors_of(&batch).await
+    }
+
+    /// The errors of a batch's requests, or else of the batch itself
+    async fn errors_of(&self, batch: &Batch) -> Result<Option<String>> {
+        if let Some(file_id) = &batch.error_file_id {
+            return self.download_file(file_id).await.map(Some);
         }
+        let errors = batch.errors.as_ref().and_then(|errors| errors.get("data"));
+        let lines: Vec<_> = errors
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(ToString::to_string)
+            .collect();
+        Ok((!lines.is_empty()).then(|| lines.join("\n") + "\n"))
     }
 
     /// Downloads and saves batch results to a local file

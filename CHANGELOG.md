@@ -143,10 +143,29 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
 - `find_suitable_models` accepts every kind of model when the requirements name no
   completion type, and leaves out models without a known limit when they set
   `min_max_tokens`.
-- `function_conversation` doesn't run the calls of an answer that was cut off.
+- `function_conversation` doesn't run the calls of an answer that was cut off, and
+  `FunctionsApi` doesn't count them as pending.
   `is_incomplete` of `FunctionResponseResult` and `ResponseResult` tells whether one
   was, also at the end of a function stream.
 - `WebhookVerifier::unwrap` accepts deliveries without `object`.
+- Partial and failed results no longer pass for good ones:
+  - A response that isn't finished has the finish reason `incomplete`, not `tool_calls`.
+  - Batch reports count answers that were refused or cut off, and lines that can't be
+    read, as errors. No YARA rule is taken from such answers, nor from a code block
+    without a rule.
+  - `get_batch_errors` returns the errors of a batch that failed as a whole.
+  - `embed_texts` keeps the order of the texts. It and `moderate_texts` return an error
+    unless each text has a result.
+  - `is_safe_with_threshold` goes by `flagged` when the reply has no scores.
+  - Deleting a container or its file is an error when the API says that it wasn't deleted.
+  - Helpers that read a whole list return an error when the list breaks off.
+  - Waiting for a vector store or file batch goes on at a status that the crate doesn't
+    know, and a new batch without counted files isn't complete.
+  - `RealtimeSpeech` needs the response to say that it completed.
+  - `generate_and_save_images` returns an error for a reply without images.
+  - Parsing input that doesn't match a regex grammar is an error.
+  - `monitor_fine_tuning_job` reports every event once, oldest first, also the last ones.
+  - `YaraValidator` doesn't accept a source without rules.
 - `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
   debug output, and no longer panics for a time beyond the range of the system clock.
 

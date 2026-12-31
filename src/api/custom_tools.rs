@@ -145,7 +145,13 @@ impl CustomToolsApi {
         Self::create_validator(grammar)?.validate(input)
     }
 
-    /// Parse input for a tool with grammar
+    /// Parse input for a tool with grammar.
+    ///
+    /// Lark and context-free grammars aren't checked: their result has `"parsed": false`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the input doesn't match the tool's regex grammar.
     pub fn parse_input(&self, tool_name: &str, input: &str) -> Result<Value> {
         self.validators.get(tool_name).map_or_else(
             || Ok(Value::String(input.to_string())),
@@ -299,7 +305,11 @@ impl GrammarValidator for RegexValidator {
     }
 
     fn parse(&self, input: &str) -> Result<Value> {
-        // Simplified parsing - in real implementation would use regex capture groups
+        if !self.compiled.is_match(input) {
+            return Err(OpenAIError::validation(
+                "Input doesn't match the regex grammar",
+            ));
+        }
         Ok(serde_json::json!({
             "input": input,
             "pattern": self.pattern,
@@ -349,12 +359,12 @@ impl GrammarValidator for CfgValidator {
     }
 
     fn parse(&self, input: &str) -> Result<Value> {
-        // Simplified CFG parsing
         Ok(serde_json::json!({
             "input": input,
             "start_symbol": self.start_symbol,
             "grammar_type": GRAMMAR_TYPE_CFG,
-            "rules_count": self.rules.len()
+            "rules_count": self.rules.len(),
+            "parsed": false
         }))
     }
 
@@ -496,6 +506,7 @@ mod tests {
         }
         let validator = RegexValidator::new(r"\d+".to_string(), None).unwrap();
         assert_eq!(validator.parse("123").unwrap()["grammar_type"], "regex");
+        assert!(validator.parse("12x").is_err());
     }
 
     #[test]
@@ -516,6 +527,7 @@ mod tests {
         let validator = CfgValidator::new(rules, "S".to_string()).unwrap();
         assert_eq!(validator.grammar_type(), "cfg");
         assert!(validator.validate("a b").is_err());
+        assert_eq!(validator.parse("a b").unwrap()["parsed"], false);
     }
 
     #[test]

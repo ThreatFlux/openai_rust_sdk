@@ -53,7 +53,7 @@
 
 use crate::api::base::{HttpClient, validate_request};
 use crate::api::common::ApiClientConstructors;
-use crate::api::rest::path;
+use crate::api::rest::{next_cursor, path};
 use crate::api::shared_utilities::FormBuilder;
 use crate::error::{OpenAIError, Result};
 use crate::models::files::{
@@ -362,16 +362,14 @@ impl FilesApi {
         let mut files = Vec::new();
         while files.len() < most {
             let page = self.list_files(Some(params.clone())).await?;
-            let more = page.has_more && !page.data.is_empty();
+            let more = page.has_more;
             let last = page.data.last().map(|file| file.id.clone());
             files.extend(page.data);
-            match page.last_id.or(last) {
-                // The same cursor again would read the same page for ever
-                Some(last_id) if more && params.after.as_ref() != Some(&last_id) => {
-                    params = params.with_after(last_id);
-                }
-                _ => break,
+            if !more || files.len() >= most {
+                break;
             }
+            let next = next_cursor(page.last_id.or(last), params.after.as_ref())?;
+            params = params.with_after(next);
         }
         files.truncate(most);
         Ok(files)

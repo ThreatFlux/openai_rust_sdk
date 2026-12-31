@@ -5,6 +5,7 @@
 
 use crate::api::base::HttpClient;
 use crate::error::{OpenAIError, Result};
+use crate::models::responses::response_types::ended_early;
 use serde_json::Value;
 use std::path::{Component, Path};
 use tokio::fs;
@@ -25,7 +26,10 @@ impl<'a> BatchHelpers<'a> {
         Self { http_client }
     }
 
-    /// Processes batch results and extracts YARA rules from responses
+    /// Processes batch results and extracts YARA rules from responses.
+    ///
+    /// Replies that failed, were refused or were cut off give no rule. The report of
+    /// [`generate_batch_report`](Self::generate_batch_report) counts them.
     pub async fn process_yara_results(
         &self,
         results_file: &Path,
@@ -46,6 +50,9 @@ impl<'a> BatchHelpers<'a> {
     }
 
     /// Generates a comprehensive report from batch results.
+    ///
+    /// A reply that was refused or cut off counts as an error, with `refusal` or its finish
+    /// reason as the type. A line that can't be read counts as `unreadable`.
     ///
     /// # Errors
     ///
@@ -91,7 +98,7 @@ impl<'a> BatchHelpers<'a> {
         }
 
         // The text of a failed request may be cut off or wrong.
-        if request_failed(&parsed) {
+        if request_failed(&parsed) || unusable_answer(&parsed).is_some() {
             return Ok(None);
         }
 
@@ -140,12 +147,14 @@ impl<'a> BatchHelpers<'a> {
 
     /// Processes a single result line and updates the report
     fn process_result_line(&self, report: &mut BatchReport, line: &str) {
-        let Ok(parsed) = serde_json::from_str::<Value>(line) else {
+        let Some(parsed) = parse_line(report, line) else {
             return;
         };
 
         if request_failed(&parsed) {
             report.add_error_response(error_code(&parsed));
+        } else if let Some(reason) = unusable_answer(&parsed) {
+            report.add_error_response(Some(reason));
         } else if parsed.get("response").is_some_and(Value::is_object) {
             // Not every reply has text, such as embeddings or a chat reply with only tool calls
             let text = reply_text(&parsed).unwrap_or_default();
@@ -175,7 +184,7 @@ impl<'a> BatchHelpers<'a> {
 
     /// Processes a single error line and updates the report
     fn process_error_line(&self, report: &mut BatchReport, line: &str) {
-        let Ok(parsed) = serde_json::from_str::<Value>(line) else {
+        let Some(parsed) = parse_line(report, line) else {
             return;
         };
 
@@ -183,6 +192,51 @@ impl<'a> BatchHelpers<'a> {
             report.add_error_response(error_code(&parsed));
         }
     }
+}
+
+/// Read a line of a batch file. The report counts one that can't be read as an error.
+fn parse_line(report: &mut BatchReport, line: &str) -> Option<Value> {
+    if line.trim().is_empty() {
+        return None;
+    }
+    let parsed = serde_json::from_str(line).ok();
+    if parsed.is_none() {
+        report.add_error_response(Some("unreadable".to_string()));
+    }
+    parsed
+}
+
+/// Why the answer in a batch output line can't be used, although the request ran: `refusal`,
+/// or the reason why it was cut off
+fn unusable_answer(line: &Value) -> Option<String> {
+    let body = line.pointer("/response/body")?;
+    let choice = body.pointer("/choices/0");
+    let parts = body
+        .get("output")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get("content")?.as_array())
+        .flatten();
+    let refused = choice
+        .and_then(|choice| choice.pointer("/message/refusal"))
+        .is_some_and(Value::is_string)
+        || parts
+            .filter_map(|part| part.get("type"))
+            .any(|kind| kind == "refusal");
+    if refused {
+        return Some("refusal".to_string());
+    }
+    if let Some(choice) = choice {
+        let reason = choice.get("finish_reason")?.as_str()?;
+        return ended_early(reason).then(|| reason.to_string());
+    }
+    // Replies of other endpoints, such as embeddings, have no status.
+    let status = body.get("status")?.as_str()?;
+    let reason = body
+        .pointer("/incomplete_details/reason")
+        .and_then(Value::as_str);
+    (status != "completed").then(|| reason.unwrap_or(status).to_string())
 }
 
 /// Whether the request of a batch output line failed. A successful line has an `error`

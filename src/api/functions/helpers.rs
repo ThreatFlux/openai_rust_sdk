@@ -1,4 +1,5 @@
 use crate::models::functions::FunctionCall;
+use crate::models::responses::response_types::ended_early;
 use serde_json::Value;
 
 use super::client::{FunctionCallEvent, FunctionsApi};
@@ -21,15 +22,16 @@ pub struct FunctionResponseResult {
 }
 
 impl FunctionResponseResult {
-    /// Whether the answer was cut off by a token limit or a content filter.
+    /// Whether the answer ended early, for example at a token limit or a content filter.
     ///
-    /// Its calls may be partial then, so they shouldn't be run.
+    /// Its calls may be partial then, so they shouldn't be run. The client doesn't count them
+    /// as pending.
     #[must_use]
     pub fn is_incomplete(&self) -> bool {
-        let stopped = &self.response["choices"][0]["finish_reason"];
         self.response["status"] == "incomplete"
-            || stopped == "length"
-            || stopped == "content_filter"
+            || self.response["choices"][0]["finish_reason"]
+                .as_str()
+                .is_some_and(ended_early)
     }
 }
 

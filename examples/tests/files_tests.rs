@@ -1,5 +1,6 @@
 //! Files API test module
 
+use crate::common::page_note;
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, files::FilesApi},
     error::Result,
@@ -73,7 +74,8 @@ async fn test_file_listing(api: &FilesApi) -> Result<()> {
     println!("   📋 Listing files...");
     match api.list_files(None).await {
         Ok(files) => {
-            println!("   ✅ Found {} files", files.data.len());
+            let note = page_note(files.has_more);
+            println!("   ✅ Found {} files{note}", files.data.len());
         }
         Err(e) => println!("   ❌ List files failed: {e}"),
     }
@@ -98,9 +100,8 @@ async fn test_file_retrieval(api: &FilesApi, file_id: &str) -> Result<()> {
 async fn test_file_deletion(api: &FilesApi, file_id: &str) -> Result<()> {
     println!("   🗑️ Deleting file...");
     match api.delete_file(file_id).await {
-        Ok(_) => {
-            println!("   ✅ File deleted successfully");
-        }
+        Ok(reply) if reply.deleted => println!("   ✅ File deleted successfully"),
+        Ok(_) => println!("   ❌ The API didn't delete the file"),
         Err(e) => println!("   ❌ Delete file failed: {e}"),
     }
     Ok(())

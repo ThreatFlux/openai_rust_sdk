@@ -23,7 +23,7 @@ pub async fn demo_json_object_mode(
     // For demo purposes, we'll show the request structure
     println!("Request format: {:?}", request.response_format);
 
-    // Simulated response processing
+    // A sample, as nothing was sent
     let example_response = json!({
         "title": "The Rust Programming Language",
         "author": "Steve Klabnik",
@@ -32,7 +32,7 @@ pub async fn demo_json_object_mode(
     });
 
     println!(
-        "✅ Received JSON object: {}",
+        "Sample of a JSON object the model could send: {}",
         serde_json::to_string_pretty(&example_response)?
     );
 
@@ -70,7 +70,8 @@ pub async fn demo_simple_schema_validation(
     });
 
     let validation = spec.validate(&example_data);
-    println!("✅ Validation result: {validation:?}");
+    let mark = if validation.is_valid { "✅" } else { "❌" };
+    println!("{mark} Validation result: {validation:?}");
 
     Ok(())
 }

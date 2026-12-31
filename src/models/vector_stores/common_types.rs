@@ -76,13 +76,14 @@ impl FileCounts {
         Self::default()
     }
 
-    /// Check if all files have been processed (completed or failed)
+    /// Check if all files have been processed (completed or failed). True when there are none.
     #[must_use]
     pub fn is_processing_complete(&self) -> bool {
         self.in_progress == 0
     }
 
-    /// Get the percentage of files that have been successfully completed
+    /// Get the percentage of files that have been successfully completed. 100 when there are
+    /// none.
     #[must_use]
     pub fn completion_percentage(&self) -> f64 {
         if self.total == 0 {

@@ -37,7 +37,8 @@ impl FunctionsApi {
     /// `original_request` and `config`; the input of `original_request` was sent before.
     ///
     /// This client and its clones remember the last 256 replies whose calls are unanswered. Use
-    /// [`submit_function_results_to`](Self::submit_function_results_to) for any other reply.
+    /// [`submit_function_results_to`](Self::submit_function_results_to) for any other reply, such
+    /// as one that ended early.
     /// Results for `/v1/responses` refer to the stored response, which needs an organization
     /// that lets OpenAI store responses.
     pub async fn submit_function_results(
@@ -97,8 +98,12 @@ impl FunctionsApi {
         Ok(result)
     }
 
-    /// Keep the calls of a reply until their results come
+    /// Keep the calls of a reply until their results come. Those of an answer that ended early
+    /// may be partial, so nobody should run them.
     fn record(&mut self, result: &FunctionResponseResult, turn: Turn) {
+        if result.is_incomplete() {
+            return;
+        }
         if !result.function_calls.is_empty() {
             let ids = result.function_calls.iter();
             let ids = ids.map(|call| call.call_id.clone()).collect();

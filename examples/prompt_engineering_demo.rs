@@ -80,7 +80,7 @@ async fn demo_message_roles(api: &ResponsesApi) -> Result<(), Box<dyn std::error
 
     println!("🔹 With developer message (high priority):");
     let response = api.create_response(&developer_request).await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::answer(&response));
 
     // Trying to override with user message (won't work)
     let override_attempt = ResponseRequest::new_messages(
@@ -94,8 +94,8 @@ async fn demo_message_roles(api: &ResponsesApi) -> Result<(), Box<dyn std::error
 
     println!("🔹 User trying to override developer instructions:");
     let response = api.create_response(&override_attempt).await?;
-    println!("Response: {}", response.output_text());
-    println!("(Notice: Developer instructions take priority!)\n");
+    println!("Response: {}", common::answer(&response));
+    println!("(Developer instructions take priority over the user's.)\n");
 
     Ok(())
 }
@@ -121,7 +121,7 @@ async fn demo_prompt_templates(api: &ResponsesApi) -> Result<(), Box<dyn std::er
 
     println!("📧 Customer support response with template:");
     let response = api.create_response(&template_request).await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::answer(&response));
 
     Ok(())
 }
@@ -162,7 +162,7 @@ async fn demo_structured_prompts(api: &ResponsesApi) -> Result<(), Box<dyn std::
 
     println!("📚 API documentation with structured prompt:");
     let response = api.create_response(&structured_request).await?;
-    println!("{}\n", response.output_text());
+    println!("{}\n", common::answer(&response));
 
     Ok(())
 }
@@ -195,7 +195,7 @@ async fn demo_few_shot_learning(api: &ResponsesApi) -> Result<(), Box<dyn std::e
 
         let response = api.create_response(&request).await?;
         println!("Review: \"{review}\"");
-        println!("Classification: {}\n", response.output_text().trim());
+        println!("Classification: {}\n", common::answer(&response).trim());
     }
 
     Ok(())
@@ -252,7 +252,7 @@ async fn demo_xml_structured_content(api: &ResponsesApi) -> Result<(), Box<dyn s
     println!("📄 Question answering with XML-structured documents:");
     let response = api.create_response(&xml_request).await?;
     println!("Q: Can I return an opened product?");
-    println!("A: {}\n", response.output_text());
+    println!("A: {}\n", common::answer(&response));
 
     Ok(())
 }
@@ -304,12 +304,12 @@ async fn demo_classification_pattern(api: &ResponsesApi) -> Result<(), Box<dyn s
         "gpt-6-luna",
         vec![classification_prompt, Message::user(issue)],
     )
-    .with_max_tokens(20);
+    .with_max_tokens(500);
 
     println!("🏷️ Issue classification using pattern:");
     println!("Issue: \"{issue}\"");
     let response = api.create_response(&pattern_request).await?;
-    println!("Category: {}\n", response.output_text().trim());
+    println!("Category: {}\n", common::answer(&response).trim());
 
     Ok(())
 }
@@ -339,7 +339,7 @@ async fn demo_extraction_pattern(api: &ResponsesApi) -> Result<(), Box<dyn std::
     println!("📊 Data extraction using pattern:");
     println!("Input: \"{contact_text}\"");
     let response = api.create_response(&extraction_request).await?;
-    println!("Extracted data:\n{}\n", response.output_text());
+    println!("Extracted data:\n{}\n", common::answer(&response));
 
     Ok(())
 }
@@ -374,7 +374,7 @@ async fn demo_context_window_management(
     println!("Context: [Rust Memory Safety Knowledge Base]");
     println!("Q: How does Rust prevent memory leaks?");
     let response = api.create_response(&rag_request).await?;
-    println!("A: {}\n", response.output_text());
+    println!("A: {}\n", common::answer(&response));
 
     Ok(())
 }
@@ -422,7 +422,7 @@ async fn demo_code_generation(api: &ResponsesApi) -> Result<(), Box<dyn std::err
 
     println!("🦀 Generating Rust code with requirements:");
     let response = api.create_response(&code_request).await?;
-    println!("{}\n", response.output_text());
+    println!("{}\n", common::answer(&response));
 
     Ok(())
 }
@@ -458,7 +458,7 @@ async fn demo_complex_multi_section_prompt(
 
     println!("⚖️ Ethical analysis with complex structured prompt:");
     let response = api.create_response(&ethics_request).await?;
-    println!("{}\n", response.output_text());
+    println!("{}\n", common::answer(&response));
 
     Ok(())
 }

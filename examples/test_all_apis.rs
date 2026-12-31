@@ -5,6 +5,7 @@
 
 use openai_rust_sdk::error::Result;
 
+mod common;
 mod tests;
 
 #[tokio::main]

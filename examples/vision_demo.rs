@@ -9,6 +9,8 @@ use openai_rust_sdk::{
     ImageDetail, ImageFormat, ImageUtils, Message, OpenAIClient, ResponseRequest, from_env,
 };
 
+mod common;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = initialize_client()?;
@@ -69,7 +71,10 @@ async fn run_compatibility_examples(
 
 /// Print completion message
 fn print_completion_message() {
-    println!("\n=== All vision examples completed! ===");
+    match common::problems() {
+        0 => println!("\n=== All vision examples completed! ==="),
+        problems => println!("\n=== {problems} calls failed or gave no whole answer ==="),
+    }
 }
 
 /// Example 1: Simple image analysis with URL
@@ -91,21 +96,16 @@ async fn simple_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std:
     match client.create_response(&request).await {
         Ok(response) => {
             println!("Image URL: {image_url}");
-            if let Some(choice) = response.choices.first() {
+            common::print_answer("Analysis", &response);
+            if let Some(usage) = &response.usage {
                 println!(
-                    "Analysis: {}",
-                    choice.message.content.as_deref().unwrap_or("No content")
+                    "Tokens used: {} (prompt: {}, completion: {})",
+                    usage.total_tokens, usage.prompt_tokens, usage.completion_tokens
                 );
-                if let Some(usage) = &response.usage {
-                    println!(
-                        "Tokens used: {} (prompt: {}, completion: {})",
-                        usage.total_tokens, usage.prompt_tokens, usage.completion_tokens
-                    );
-                }
             }
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -144,15 +144,10 @@ async fn image_detail_levels(client: &OpenAIClient) -> Result<(), Box<dyn std::e
 
         match client.create_response(&request).await {
             Ok(response) => {
-                if let Some(choice) = response.choices.first() {
-                    println!(
-                        "Response: {}",
-                        choice.message.content.as_deref().unwrap_or("No content")
-                    );
-                }
+                common::print_answer("Response", &response);
             }
             Err(e) => {
-                println!("Error (expected in demo mode): {e}");
+                common::print_demo_error(&e);
             }
         }
         println!();
@@ -189,15 +184,10 @@ async fn multi_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std::
 
     match client.create_response(&request).await {
         Ok(response) => {
-            if let Some(choice) = response.choices.first() {
-                println!(
-                    "Comparison: {}",
-                    choice.message.content.as_deref().unwrap_or("No content")
-                );
-            }
+            common::print_answer("Comparison", &response);
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -363,15 +353,10 @@ async fn backward_compatibility(client: &OpenAIClient) -> Result<(), Box<dyn std
 
     match client.create_response(&request).await {
         Ok(response) => {
-            if let Some(choice) = response.choices.first() {
-                println!(
-                    "Response: {}",
-                    choice.message.content.as_deref().unwrap_or("No content")
-                );
-            }
+            common::print_answer("Response", &response);
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 

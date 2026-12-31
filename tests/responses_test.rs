@@ -219,7 +219,9 @@ fn test_error_response_handling() {
             "rule no_condition { strings: $s = \"test\" }",
             false,
         ),
-        ("empty_rule", "", true), // Empty rule is treated as valid by YARA
+        // YARA-X compiles these too, but there is no rule in them.
+        ("empty_rule", "", false),
+        ("only_a_comment", "// rule a { condition: true }", false),
         ("valid_rule", "rule valid { condition: true }", true),
     ];
 

@@ -5,8 +5,9 @@
 //! including simple text generation, streaming responses, multi-turn conversations,
 //! and prompt template usage.
 
-use futures::StreamExt;
 use openai_rust_sdk::{ChatBuilder, OpenAIClient, ResponseInput, ResponseRequest, from_env};
+
+mod common;
 
 /// Initialize OpenAI client with fallback to demo mode
 fn initialize_client() -> Result<OpenAIClient, Box<dyn std::error::Error>> {
@@ -53,7 +54,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     run_examples(&client).await?;
 
-    println!("\n=== All examples completed! ===");
+    match common::problems() {
+        0 => println!("\n=== All examples completed! ==="),
+        problems => println!("\n=== {problems} calls failed or gave no whole answer ==="),
+    }
     Ok(())
 }
 
@@ -67,10 +71,10 @@ async fn simple_text_generation(client: &OpenAIClient) -> Result<(), Box<dyn std
     match client.generate_text("gpt-6-luna", prompt).await {
         Ok(response) => {
             println!("Prompt: {prompt}");
-            println!("Response: {response}");
+            common::print_text("Response", &response);
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -88,29 +92,15 @@ async fn streaming_text_generation(
     let prompt = "Write a short poem about artificial intelligence.";
 
     match client.generate_text_stream("gpt-6-luna", prompt).await {
-        Ok(mut stream) => {
+        Ok(stream) => {
             println!("Prompt: {prompt}");
             print!("Streaming response: ");
-
-            while let Some(chunk_result) = stream.next().await {
-                match chunk_result {
-                    Ok(chunk) => {
-                        for choice in chunk.choices {
-                            if let Some(content) = choice.delta.content {
-                                print!("{content}");
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        println!("\nStreaming error: {e}");
-                        break;
-                    }
-                }
+            if let Some(problem) = common::print_stream(stream).await.problem {
+                println!("⚠️ The answer isn't whole: {problem}");
             }
-            println!();
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -131,10 +121,10 @@ async fn multi_turn_conversation(client: &OpenAIClient) -> Result<(), Box<dyn st
     match client.chat("gpt-6-luna", conversation).await {
         Ok(response) => {
             println!("Final user message: How does it work in Rust specifically?");
-            println!("Assistant response: {response}");
+            common::print_text("Assistant response", &response);
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -157,10 +147,10 @@ async fn conversation_with_instructions(
         Ok(response) => {
             println!("System: You are a helpful Rust programming tutor...");
             println!("User: What is the difference between String and &str in Rust?");
-            println!("Assistant: {response}");
+            common::print_text("Assistant", &response);
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -189,20 +179,15 @@ async fn custom_parameters(client: &OpenAIClient) -> Result<(), Box<dyn std::err
         Ok(response) => {
             println!("Custom parameters: max_tokens=1000");
             println!("Instructions: Write in a whimsical, child-friendly style");
-            if let Some(choice) = response.choices.first() {
-                println!(
-                    "Response: {}",
-                    choice.message.content.as_deref().unwrap_or("No content")
-                );
-                if let Some(usage) = &response.usage {
-                    println!("Usage: {} tokens", usage.total_tokens);
-                } else {
-                    println!("Usage: Not provided");
-                }
+            common::print_answer("Response", &response);
+            if let Some(usage) = &response.usage {
+                println!("Usage: {} tokens", usage.total_tokens);
+            } else {
+                println!("Usage: Not provided");
             }
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -225,15 +210,10 @@ async fn prompt_template_usage(client: &OpenAIClient) -> Result<(), Box<dyn std:
 
     match client.create_response(&request).await {
         Ok(response) => {
-            if let Some(choice) = response.choices.first() {
-                println!(
-                    "Response: {}",
-                    choice.message.content.as_deref().unwrap_or("No content")
-                );
-            }
+            common::print_answer("Response", &response);
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -256,39 +236,22 @@ async fn streaming_conversation(client: &OpenAIClient) -> Result<(), Box<dyn std
         .user("Explain how to make a simple web server in Rust using warp crate");
 
     match client.chat_stream("gpt-6-luna", conversation).await {
-        Ok(mut stream) => {
+        Ok(stream) => {
             println!("User: Explain how to make a simple web server in Rust using warp crate");
             print!("Assistant (streaming): ");
 
-            let mut full_response = String::new();
-            while let Some(chunk_result) = stream.next().await {
-                match chunk_result {
-                    Ok(chunk) => {
-                        for choice in chunk.choices {
-                            if let Some(content) = choice.delta.content {
-                                print!("{content}");
-                                full_response.push_str(&content);
-                            }
-
-                            if choice.finish_reason.is_some() {
-                                println!("\n");
-                                println!(
-                                    "Stream completed. Total response length: {} characters",
-                                    full_response.len()
-                                );
-                                return Ok(());
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        println!("\nStreaming error: {e}");
-                        break;
-                    }
-                }
+            let answer = common::print_stream(stream).await;
+            println!();
+            match answer.problem {
+                None => println!(
+                    "Stream completed. Total response length: {} characters",
+                    answer.text.chars().count()
+                ),
+                Some(problem) => println!("⚠️ The answer isn't whole: {problem}"),
             }
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -307,7 +270,7 @@ async fn error_handling_example(client: &OpenAIClient) -> Result<(), Box<dyn std
 
     match result {
         Ok(response) => {
-            println!("Success: {response}");
+            common::print_text("Success", &response);
         }
         Err(openai_rust_sdk::OpenAIError::Authentication(msg)) => {
             println!("Authentication error: {msg}");

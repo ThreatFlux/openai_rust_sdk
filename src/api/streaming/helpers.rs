@@ -9,7 +9,7 @@ pub use crate::api::streaming::utilities::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::streaming::to_streaming_json;
+    use crate::api::streaming::{StreamEventType, to_streaming_json};
     use serde::Serialize;
 
     #[derive(Serialize)]
@@ -25,6 +25,26 @@ mod tests {
         tools: Vec<String>,
         metadata: std::collections::HashMap<String, serde_json::Value>,
         existing_stream: Option<bool>,
+    }
+
+    #[test]
+    fn a_refusal_reaches_the_events() {
+        let chunk = serde_json::json!({"id": "c", "object": "chat.completion.chunk",
+            "created": 1, "model": "m", "choices": [{"index": 0,
+                "delta": {"content": "Hi", "refusal": "No"}, "finish_reason": "length"}]});
+        let events = chunk_to_events(serde_json::from_value(chunk).unwrap());
+        let [
+            StreamEventType::Delta { content },
+            StreamEventType::Completed { response },
+        ] = &events[..]
+        else {
+            panic!("{events:?}");
+        };
+        assert_eq!(content, "Hi");
+        assert!(response.is_incomplete());
+        let message = &response.choices[0].message;
+        assert_eq!(message.refusal.as_deref(), Some("No"));
+        assert_eq!(message.content, None);
     }
 
     #[test]

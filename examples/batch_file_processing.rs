@@ -13,13 +13,19 @@
 //! cargo run --example batch_file_processing <batch_id>
 //! ```
 
-use openai_rust_sdk::api::{batch::BatchApi, batch::BatchReport, common::ApiClientConstructors};
-use std::{env, path::Path};
+use openai_rust_sdk::api::{
+    batch::{BatchApi, BatchReport, BatchStatus},
+    common::ApiClientConstructors,
+};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 struct BatchProcessor {
     batch_api: BatchApi,
     batch_id: String,
-    output_dir: std::path::PathBuf,
+    output_dir: PathBuf,
 }
 
 impl BatchProcessor {
@@ -32,6 +38,12 @@ impl BatchProcessor {
         })
     }
 
+    /// Directory for the rules of this batch only
+    fn yara_dir(&self) -> PathBuf {
+        self.output_dir
+            .join(format!("{}_yara_rules", self.batch_id))
+    }
+
     async fn check_batch_status(&self) -> Result<(), Box<dyn std::error::Error>> {
         println!("\n📊 Step 1: Checking batch status...");
         let batch_status = self.batch_api.get_batch_status(&self.batch_id).await?;
@@ -40,15 +52,22 @@ impl BatchProcessor {
         println!("   Completed: {}", batch_status.request_counts.completed);
         println!("   Failed: {}", batch_status.request_counts.failed);
 
-        if batch_status.status.to_string() != "completed" {
-            println!(
-                "⚠️ Batch is not completed yet. Current status: {}",
-                batch_status.status
-            );
-            println!("   Please wait for the batch to complete before processing files.");
-            return Err("Batch not completed".into());
+        match batch_status.status {
+            BatchStatus::Completed => return Ok(()),
+            BatchStatus::Failed => println!("❌ The batch failed, so it has no results."),
+            BatchStatus::Expired | BatchStatus::Cancelled => {
+                println!("⚠️ The batch ended early, so its files hold only a part of the results.");
+                let files = [batch_status.output_file_id, batch_status.error_file_id];
+                for file_id in files.into_iter().flatten() {
+                    println!("   Partial file: {file_id}");
+                }
+            }
+            status => {
+                println!("⚠️ Batch is not completed yet. Current status: {status}");
+                println!("   Please wait for the batch to complete before processing files.");
+            }
         }
-        Ok(())
+        Err("Batch not completed".into())
     }
 
     async fn download_files(&self) -> Result<(usize, usize), Box<dyn std::error::Error>> {
@@ -71,7 +90,7 @@ impl BatchProcessor {
         let results_file = self
             .output_dir
             .join(format!("{}_results.jsonl", self.batch_id));
-        let yara_dir = self.output_dir.join("extracted_yara_rules");
+        let yara_dir = self.yara_dir();
 
         let yara_count = self
             .batch_api
@@ -237,7 +256,7 @@ impl BatchProcessor {
         println!("\n📝 Step 6: Sample YARA Rule Content");
         println!("──────────────────────────────────");
 
-        let yara_dir = self.output_dir.join("extracted_yara_rules");
+        let yara_dir = self.yara_dir();
         self.display_first_yara_rule(&yara_dir)?;
         Ok(())
     }

@@ -27,6 +27,7 @@
 //! cargo run --example vector_stores_demo
 //! ```
 
+mod common;
 mod vector_stores_modules;
 
 use openai_rust_sdk::error::{OpenAIError, Result};

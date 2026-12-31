@@ -55,6 +55,13 @@ async fn demo_batch_moderation(moderations: &ModerationsApi) -> Result<(), OpenA
         .moderate_texts(texts_to_moderate.clone())
         .await?;
 
+    if results.len() != texts_to_moderate.len() {
+        return Err(OpenAIError::parsing(format!(
+            "{} results for {} texts",
+            results.len(),
+            texts_to_moderate.len()
+        )));
+    }
     for (i, (text, result)) in texts_to_moderate.iter().zip(results.iter()).enumerate() {
         println!("{}. \"{}\"", i + 1, text);
         println!("   Flagged: {}", result.flagged);
@@ -201,6 +208,9 @@ async fn demo_moderation_builder(moderations: &ModerationsApi) -> Result<(), Ope
 
     println!("Built request for: {:?}", builder_request.input);
     println!("Results count: {}", builder_result.results.len());
+    if builder_result.results.is_empty() {
+        return Err(OpenAIError::parsing("no moderation result"));
+    }
 
     for result in builder_result.results {
         println!("  Flagged: {}", result.flagged);

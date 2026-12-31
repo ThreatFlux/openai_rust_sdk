@@ -134,11 +134,13 @@ async fn example_batch_structured_validation() -> Result<(), Box<dyn std::error:
         })
         .collect();
 
+    // A test also passes when it expects an invalid rule, so count the rules themselves.
+    let valid_rules = reports.iter().filter(|report| report.is_valid).count();
     let summary = BatchValidationSummary {
-        total_rules: results.total_tests,
-        valid_rules: results.passed_tests,
-        invalid_rules: results.failed_tests,
-        success_rate: results.success_rate,
+        total_rules: reports.len(),
+        valid_rules,
+        invalid_rules: reports.len() - valid_rules,
+        success_rate: valid_rules as f64 / reports.len().max(1) as f64 * 100.0,
         reports,
     };
 

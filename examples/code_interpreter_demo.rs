@@ -14,7 +14,7 @@ use openai_rust_sdk::{
     api::{common::ApiClientConstructors, containers::ContainersApi},
     client::OpenAIClient,
     models::{
-        containers::{ContainerConfig, ContainerMemoryLimit},
+        containers::{ContainerConfig, ContainerMemoryLimit, ContainerStatus},
         responses::ResponseRequest,
         tools::ToolBuilder,
     },
@@ -43,8 +43,8 @@ async fn demo_auto_mode(client: &OpenAIClient) -> Result<(), Box<dyn std::error:
     println!("📊 Running data analysis with auto-managed container...");
     match client.create_response(&auto_request).await {
         Ok(response) => {
-            println!("✅ Auto Mode Response:");
-            println!("{}", response.output_text());
+            println!("{} Auto Mode Response:", common::mark(&response));
+            println!("{}", common::answer(&response));
         }
         Err(e) => {
             println!("⚠️ Auto mode execution failed: {e}");
@@ -129,8 +129,8 @@ async fn analyze_with_container(
     println!("\n📈 Analyzing data in explicit container...");
     match client.create_response(&explicit_request).await {
         Ok(response) => {
-            println!("✅ Explicit Mode Response:");
-            println!("{}", response.output_text());
+            println!("{} Explicit Mode Response:", common::mark(&response));
+            println!("{}", common::answer(&response));
         }
         Err(e) => {
             println!("⚠️ Explicit mode execution failed: {e}");
@@ -148,7 +148,10 @@ async fn demo_file_management(
     println!("────────────────────────────");
 
     let files = containers_api.list_files(container_id).await?;
-    println!("📂 Files in container:");
+    println!(
+        "📂 Files in container{}:",
+        common::page_note(files.has_more)
+    );
     for file in &files.data {
         println!("  - {} ({} bytes) [{}]", file.path, file.bytes, file.id);
     }
@@ -168,6 +171,8 @@ async fn demo_file_management(
         let output_path = Path::new("downloaded_analysis_report.txt");
         fs::write(output_path, content_str).await?;
         println!("💾 Saved to: {}", output_path.display());
+    } else {
+        println!("\n⚠️ The analysis saved no analysis_report.txt, so there's nothing to download.");
     }
 
     Ok(())
@@ -222,8 +227,8 @@ async fn demo_multi_step_analysis(
     println!("🔍 Running comprehensive analysis...");
     match client.create_response(&complex_request).await {
         Ok(response) => {
-            println!("✅ Analysis Response:");
-            println!("{}", response.output_text());
+            println!("{} Analysis Response:", common::mark(&response));
+            println!("{}", common::answer(&response));
         }
         Err(e) => {
             println!("⚠️ Complex analysis failed: {e}");
@@ -241,7 +246,17 @@ async fn demo_cleanup(
     println!("──────────");
 
     let container_list = containers_api.list_containers(None).await?;
-    println!("📦 Active containers: {}", container_list.data.len());
+    let active = container_list.data.iter().filter(|container| {
+        matches!(
+            container.status,
+            ContainerStatus::Running | ContainerStatus::Active
+        )
+    });
+    println!(
+        "📦 Active containers: {}{}",
+        active.count(),
+        common::page_note(container_list.has_more)
+    );
     for c in &container_list.data {
         println!("  - {} ({:?})", c.id, c.status);
     }

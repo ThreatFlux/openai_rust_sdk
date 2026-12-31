@@ -43,16 +43,22 @@ impl VectorStoreFileBatch {
         crate::models::vector_stores::common_types::utils::format_timestamp(self.created_at)
     }
 
-    /// Get the progress percentage of the batch operation
+    /// Get the percentage of files that have been completed. 0 for a new batch whose files
+    /// aren't counted yet.
     #[must_use]
     pub fn progress_percentage(&self) -> f64 {
+        if self.file_counts.total == 0 && !self.is_completed() {
+            return 0.0;
+        }
         self.file_counts.completion_percentage()
     }
 
-    /// Check if all files in the batch have been processed
+    /// Check if all files in the batch have been processed, with or without success
     #[must_use]
     pub fn all_files_processed(&self) -> bool {
-        self.file_counts.is_processing_complete()
+        // A new batch reports no files at all for a moment.
+        let counted = self.file_counts.total > 0 || !self.is_processing();
+        counted && self.file_counts.is_processing_complete()
     }
 }
 

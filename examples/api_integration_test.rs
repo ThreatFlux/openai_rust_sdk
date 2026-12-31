@@ -9,7 +9,7 @@ fn main() {
 use openai_rust_sdk::{
     OpenAIClient,
     api::{
-        batch::BatchApi,
+        batch::{BatchApi, BatchStatus},
         common::ApiClientConstructors,
         functions::{FunctionConfig, FunctionsApi},
         gpt5::GPT5Api,
@@ -19,15 +19,16 @@ use openai_rust_sdk::{
     builders::function_builder::FunctionBuilder,
     models::{
         functions::ToolChoice,
-        responses::{Message, ResponseRequest},
+        responses::{Message, ResponseRequest, ResponseResult},
     },
     schema::builder::SchemaBuilder,
     testing::{BatchJobGenerator, yara_validator::YaraValidator},
 };
 #[cfg(feature = "yara")]
-use std::env;
-#[cfg(feature = "yara")]
-use tokio_stream::StreamExt;
+use std::{
+    env,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 #[cfg(feature = "yara")]
 mod common;
@@ -83,8 +84,19 @@ async fn run_validation_tests() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Errors that were printed but didn't end the run
+#[cfg(feature = "yara")]
+static ERRORS: AtomicUsize = AtomicUsize::new(0);
+
 #[cfg(feature = "yara")]
 fn print_summary() {
+    let errors = ERRORS.load(Ordering::Relaxed);
+    if errors > 0 {
+        println!(
+            "\n⚠️ The API integration tests ended with {errors} errors, marked with ❌ above."
+        );
+        return;
+    }
     println!("\n🎉 All API Integration Tests Completed Successfully!");
     println!("═══════════════════════════════════════════════════");
     println!("✅ Client Creation: Working");
@@ -105,12 +117,19 @@ fn print_success(message: &str) {
 
 #[cfg(feature = "yara")]
 fn print_error(message: &str) {
+    ERRORS.fetch_add(1, Ordering::Relaxed);
     println!("❌ {message}");
 }
 
+/// Print an answer, which counts as an error unless it's whole
 #[cfg(feature = "yara")]
-fn print_warning(message: &str) {
-    println!("⚠️ {message}");
+fn print_answer(name: &str, response: &ResponseResult) {
+    if common::is_whole(response) {
+        print_success(&format!("{name} successful:"));
+    } else {
+        print_error(&format!("{name} gave no whole answer:"));
+    }
+    println!("   Response: {}", common::answer(response));
 }
 
 #[cfg(feature = "yara")]
@@ -128,8 +147,13 @@ async fn test_basic_completion(api_key: &str) -> Result<(), Box<dyn std::error::
         .generate_text("gpt-6-luna", "Say hello in a creative way!")
         .await?;
 
-    print_success("Simple completion successful:");
-    println!("   Response: {response}");
+    // `generate_text` returns no text for a refusal.
+    if response.trim().is_empty() {
+        print_error("Simple completion gave no text");
+    } else {
+        print_success("Simple completion successful:");
+        println!("   Response: {response}");
+    }
 
     Ok(())
 }
@@ -211,12 +235,23 @@ async fn check_batch_status(batch_api: &BatchApi, batch_id: &str) {
             println!("      Completed: {}", status.request_counts.completed);
             println!("      Failed: {}", status.request_counts.failed);
 
+            print_batch_progress(&status.status);
+        }
+        Err(e) => print_error(&format!("Status check failed: {e}")),
+    }
+}
+
+#[cfg(feature = "yara")]
+fn print_batch_progress(status: &BatchStatus) {
+    match status {
+        BatchStatus::Validating | BatchStatus::InProgress | BatchStatus::Finalizing => {
             println!("   💡 Batch is now processing. In production:");
             println!("      - Poll status every 30-60 seconds using get_batch_status()");
             println!("      - Or use wait_for_completion() to automatically wait");
             println!("      - Retrieve results with get_batch_results() when completed");
         }
-        Err(e) => print_warning(&format!("Status check error: {e}")),
+        BatchStatus::Completed => println!("   💡 Batch has already completed"),
+        other => print_error(&format!("Batch isn't processing: {other}")),
     }
 }
 
@@ -226,12 +261,16 @@ async fn list_batches(batch_api: &BatchApi) {
 
     match batch_api.list_batches(Some(5), None).await {
         Ok(batch_list) => {
-            println!("   ✅ Found {} batches", batch_list.data.len());
+            println!(
+                "   ✅ Found {} batches{}",
+                batch_list.data.len(),
+                common::page_note(batch_list.has_more)
+            );
             for (i, batch_item) in batch_list.data.iter().take(3).enumerate() {
                 println!("      {}. {} ({})", i + 1, batch_item.id, batch_item.status);
             }
         }
-        Err(e) => print_warning(&format!("Batch listing error: {e}")),
+        Err(e) => print_error(&format!("Batch listing failed: {e}")),
     }
 }
 
@@ -249,8 +288,7 @@ async fn test_responses_api(api_key: &str) -> Result<(), Box<dyn std::error::Err
     let request = ResponseRequest::new_messages("gpt-6-luna", messages).with_max_tokens(1000);
 
     let response = responses_api.create_response(&request).await?;
-    print_success("Conversation response successful:");
-    println!("   Response: {}", response.output_text());
+    print_answer("Conversation response", &response);
 
     Ok(())
 }
@@ -265,8 +303,7 @@ async fn test_gpt5_api(api_key: &str) -> Result<(), Box<dyn std::error::Error>> 
         .create_minimal_response("gpt-6-luna", "Explain quantum computing in one sentence.")
         .await?;
 
-    print_success("GPT-5 style response successful:");
-    println!("   Response: {}", response.output_text());
+    print_answer("GPT-5 style response", &response);
 
     Ok(())
 }
@@ -294,11 +331,13 @@ async fn test_function_calling(api_key: &str) -> Result<(), Box<dyn std::error::
         )
         .await?;
 
-    print_success("Function calling successful:");
-    println!(
-        "   Content: {}",
-        response.content.as_deref().unwrap_or("No content")
-    );
+    let answered = response.content.is_some() || !response.function_calls.is_empty();
+    if answered && response.refusal.is_none() && !response.is_incomplete() {
+        print_success("Function calling successful:");
+    } else {
+        print_error("Function calling gave no whole answer:");
+    }
+    println!("   Content: {}", common::function_answer(&response));
 
     if !response.function_calls.is_empty() {
         println!("   Functions called: {}", response.function_calls.len());
@@ -316,37 +355,21 @@ async fn test_streaming_api(api_key: &str) -> Result<(), Box<dyn std::error::Err
 
     let streaming_api = StreamingApi::new(api_key.to_string())?;
 
-    let mut stream = streaming_api
+    let stream = streaming_api
         .create_chat_stream(
             "gpt-6-luna",
             vec![Message::user("Count from 1 to 5, one number per line")],
         )
         .await?;
 
-    print_success("Streaming response:");
+    println!("Streaming response:");
     print!("   ");
-
-    let mut chunk_count = 0;
-    while let Some(chunk_result) = stream.next().await {
-        match chunk_result {
-            Ok(chunk) => {
-                if let Some(content) = chunk
-                    .choices
-                    .first()
-                    .and_then(|choice| choice.delta.content.as_ref())
-                {
-                    print!("{content}");
-                    chunk_count += 1;
-                }
-            }
-            Err(e) => {
-                eprintln!("\n❌ Streaming error: {e}");
-                break;
-            }
-        }
+    let answer = common::print_stream(stream).await;
+    println!("   Received {} chunks", answer.chunks);
+    match answer.problem {
+        None => print_success("Streaming response successful"),
+        Some(problem) => print_error(&format!("Streaming gave no whole answer: {problem}")),
     }
-
-    println!("\n   Received {chunk_count} chunks");
 
     Ok(())
 }
@@ -372,7 +395,11 @@ rule test_api_integration {
 
     let validation_result = validator.validate_rule(test_rule)?;
 
-    print_success("YARA validation successful:");
+    if validation_result.is_valid {
+        print_success("YARA validation successful:");
+    } else {
+        print_error("YARA validation found errors:");
+    }
     println!("   Valid: {}", validation_result.is_valid);
     println!(
         "   Rule name: {}",

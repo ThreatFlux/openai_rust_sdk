@@ -3,17 +3,19 @@
 
 #![allow(clippy::pedantic, clippy::nursery)]
 
+use futures::StreamExt;
 use httpmock::Mock;
 use httpmock::prelude::*;
 use openai_rust_sdk::api::functions::{FunctionConfig, FunctionsApi};
 use openai_rust_sdk::api::gpt5::GPT5Api;
+use openai_rust_sdk::api::streaming::{FunctionStreamEvent, StreamingApi};
 use openai_rust_sdk::client::OpenAIClient;
 use openai_rust_sdk::error::OpenAIError;
 use openai_rust_sdk::models::functions::{
     CustomTool, FunctionCall, FunctionCallOutput, FunctionTool, Tool, ToolChoice,
 };
 use openai_rust_sdk::models::gpt5::{ReasoningConfig, ReasoningEffort};
-use openai_rust_sdk::models::responses::{Message, ResponseRequest};
+use openai_rust_sdk::models::responses::{Message, ResponseRequest, ResponseResult};
 use serde_json::{Value, json};
 
 const RESPONSES: &str = "/v1/responses";
@@ -60,6 +62,31 @@ async fn expect<'a>(server: &'a MockServer, path: &str, body: Value, reply: Valu
             then.status(200).json_body(reply);
         })
         .await
+}
+
+/// The last event of a function stream that ends with this response
+async fn stream_ending(reply: &Value) -> ResponseResult {
+    let status = reply["status"].as_str().unwrap();
+    let event = json!({"type": format!("response.{status}"), "sequence_number": 1,
+        "response": reply});
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(POST).path(RESPONSES);
+            then.status(200)
+                .header("Content-Type", "text/event-stream")
+                .body(format!("event: response.{status}\ndata: {event}\n\n"));
+        })
+        .await;
+    let mut events = StreamingApi::with_base_url("test-key", &server.base_url())
+        .unwrap()
+        .call_function_stream("gpt-6-luna", "Hi", vec![weather()], None)
+        .await
+        .unwrap();
+    match events.next().await.unwrap().unwrap() {
+        FunctionStreamEvent::Completed { response } => response,
+        other => panic!("{other:?}"),
+    }
 }
 
 async fn gpt5_reply(reply: Value) -> Result<Value, OpenAIError> {
@@ -131,9 +158,15 @@ async fn finish_reasons_follow_the_response_status() {
         ("max_output_tokens", "length"),
         ("content_filter", "content_filter"),
         ("steered", "steered"),
+        ("max_messages", "max_messages"),
+        ("reasoning_deadline_exceeded", "reasoning_deadline_exceeded"),
+        ("something_new", "incomplete"),
     ] {
         let mut reply = response("resp_1", "incomplete", json!([text_item("Half an ans")]));
         reply["incomplete_details"] = json!({"reason": reason});
+        let ended = stream_ending(&reply).await;
+        assert!(ended.is_incomplete(), "{reason}");
+        assert_eq!(ended.choices[0].finish_reason.as_deref(), Some(expected));
         let choice = gpt5_reply(reply).await.unwrap();
         assert_eq!(choice["finish_reason"], expected);
         assert_eq!(choice["message"]["content"], "Half an ans");
@@ -149,10 +182,19 @@ async fn finish_reasons_follow_the_response_status() {
     let choice = gpt5_reply(reply).await.unwrap();
     assert_eq!(choice["finish_reason"], "length");
 
+    // Neither must one of a response that isn't finished.
+    for status in ["in_progress", "queued", "something_new"] {
+        let output = json!([function_item("call_1", "Par")]);
+        let choice = gpt5_reply(response("resp_1", status, output)).await;
+        assert_eq!(choice.unwrap()["finish_reason"], "incomplete", "{status}");
+    }
+
     let choice = gpt5_reply(response("resp_1", "completed", json!([text_item("Done")])))
         .await
         .unwrap();
     assert_eq!(choice["finish_reason"], "stop");
+    let whole = response("resp_1", "completed", json!([text_item("Done")]));
+    assert!(!stream_ending(&whole).await.is_incomplete());
 }
 
 #[tokio::test]
@@ -714,6 +756,55 @@ async fn a_function_conversation_does_not_run_the_calls_of_a_cut_off_answer() {
         assert_eq!(results.len(), 1, "{path}");
         assert!(results[0].is_incomplete(), "{path}");
         assert_eq!(results[0].function_calls[0].call_id, "call_1", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn cut_off_calls_are_not_pending() {
+    let whole_response = response(
+        "resp_0",
+        "completed",
+        json!([function_item("call_0", "Oslo")]),
+    );
+    let mut cut_response = response(
+        "resp_1",
+        "incomplete",
+        json!([function_item("call_1", "Ro")]),
+    );
+    cut_response["incomplete_details"] = json!({"reason": "max_output_tokens"});
+    let calls = |id: &str| json!({"role": "assistant", "content": null, "tool_calls": [chat_call(id, "Oslo")]});
+    let mut cut_completion = completion(calls("call_1"));
+    cut_completion["choices"][0]["finish_reason"] = json!("length");
+    for (model, path, whole, cut) in [
+        ("gpt-6-luna", RESPONSES, whole_response, cut_response),
+        ("gpt-4.1", CHAT, completion(calls("call_0")), cut_completion),
+    ] {
+        let server = MockServer::start_async().await;
+        for (question, reply) in [("Whole?", whole), ("Cut?", cut)] {
+            server
+                .mock_async(|when, then| {
+                    when.method(POST).path(path).body_includes(question);
+                    then.status(200).json_body(reply);
+                })
+                .await;
+        }
+        let config = FunctionConfig::new().with_tools(vec![weather()]);
+        let mut api = functions(&server);
+        let cut = ResponseRequest::new_text(model, "Cut?");
+        let result = api.create_function_response(&cut, &config).await.unwrap();
+        // The call can be looked at, but nobody should run it.
+        assert!(result.is_incomplete());
+        assert_eq!(result.function_calls[0].call_id, "call_1");
+        assert!(!api.has_pending_calls());
+        assert!(api.get_call_history().is_empty());
+
+        // An earlier, whole reply keeps its call.
+        let whole = ResponseRequest::new_text(model, "Whole?");
+        api.create_function_response(&whole, &config).await.unwrap();
+        api.create_function_response(&cut, &config).await.unwrap();
+        let pending = api.get_pending_calls();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].call_id, "call_0");
     }
 }
 

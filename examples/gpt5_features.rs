@@ -14,6 +14,8 @@ use openai_rust_sdk::{
 };
 use std::env;
 
+mod common;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("GPT-5 Advanced Features Demo");
@@ -74,7 +76,7 @@ async fn demo_minimal_reasoning(api: &GPT5Api) -> Result<(), Box<dyn std::error:
     let response = api
         .create_minimal_response(models::GPT_6_2_SOL, "Write a haiku about code.")
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::answer(&response));
     Ok(())
 }
 
@@ -84,7 +86,7 @@ async fn demo_fast_response(api: &GPT5Api) -> Result<(), Box<dyn std::error::Err
     let response = api
         .create_fast_response(models::GPT_6_2_SOL, "What is 42?", Verbosity::Low)
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::answer(&response));
     Ok(())
 }
 
@@ -97,7 +99,7 @@ async fn demo_complex_reasoning(api: &GPT5Api) -> Result<(), Box<dyn std::error:
             Some("Think step by step and show your calculations.".to_string()),
         )
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::answer(&response));
     Ok(())
 }
 
@@ -110,7 +112,7 @@ async fn demo_coding_task(api: &GPT5Api) -> Result<(), Box<dyn std::error::Error
             Verbosity::Medium,
         )
         .await?;
-    println!("Response:\n{}\n", response.output_text());
+    println!("Response:\n{}\n", common::answer(&response));
     Ok(())
 }
 
@@ -120,7 +122,7 @@ async fn demo_cost_optimized(api: &GPT5Api) -> Result<(), Box<dyn std::error::Er
     let response = api
         .create_cost_optimized_response("Explain photosynthesis in simple terms.")
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::answer(&response));
     Ok(())
 }
 
@@ -130,7 +132,7 @@ async fn demo_high_throughput(api: &GPT5Api) -> Result<(), Box<dyn std::error::E
     let response = api
         .create_high_throughput_response("Classify this sentiment: 'I love this product!'")
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::answer(&response));
     Ok(())
 }
 
@@ -145,7 +147,7 @@ async fn demo_multi_turn_conversation(api: &GPT5Api) -> Result<(), Box<dyn std::
             Verbosity::Medium,
         )
         .await?;
-    println!("First response: {}", first_response.output_text());
+    println!("First response: {}", common::answer(&first_response));
 
     // Continue conversation using previous response ID
     if let Some(response_id) = first_response.id {
@@ -157,7 +159,7 @@ async fn demo_multi_turn_conversation(api: &GPT5Api) -> Result<(), Box<dyn std::
                 ReasoningEffort::Low, // Less reasoning needed due to context
             )
             .await?;
-        println!("Follow-up: {}\n", followup.output_text());
+        println!("Follow-up: {}\n", common::answer(&followup));
     }
     Ok(())
 }

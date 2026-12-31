@@ -15,7 +15,7 @@ pub fn print_test_header() {
 pub fn print_test_footer() {
     println!("\n");
     println!("{}", "=".repeat(70));
-    println!("✅ All API Tests Complete!");
+    println!("🏁 All API tests have run. Any that failed is marked with ❌ above.");
     println!("{}", "=".repeat(70));
 }
 

@@ -17,7 +17,7 @@
 
 use openai_rust_sdk::{
     api::{
-        batch::{BatchApi, BatchStatus},
+        batch::{BatchApi, BatchRequestCounts, BatchStatus},
         common::ApiClientConstructors,
     },
     testing::BatchJobGenerator,
@@ -90,8 +90,16 @@ async fn create_batch_job(
 async fn process_completed_batch(
     batch_api: &BatchApi,
     batch_id: &str,
+    counts: &BatchRequestCounts,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("🎉 Batch completed successfully!");
+    if counts.failed == 0 {
+        println!("🎉 Batch completed successfully!");
+    } else {
+        println!(
+            "⚠️ Batch completed, but {} of {} requests failed.",
+            counts.failed, counts.total
+        );
+    }
     println!("\n📥 Step 5: Downloading and saving batch results...");
 
     let output_dir = std::env::current_dir()?.join("batch_output");
@@ -119,7 +127,7 @@ async fn extract_yara_rules_and_generate_report(
 
     let results_file = output_dir.join(format!("{batch_id}_results.jsonl"));
     let errors_file = output_dir.join(format!("{batch_id}_errors.jsonl"));
-    let yara_dir = output_dir.join("yara_rules");
+    let yara_dir = output_dir.join(format!("{batch_id}_yara_rules"));
     let report_file = output_dir.join("batch_report.md");
 
     // Extract YARA rules
@@ -191,6 +199,18 @@ fn display_yara_files(
     Ok(())
 }
 
+/// Say what is left of a batch that ended early
+fn print_partial_results(batch: &openai_rust_sdk::api::batch::Batch) {
+    let counts = &batch.request_counts;
+    println!(
+        "   {} of {} requests completed.",
+        counts.completed, counts.total
+    );
+    if let Some(file_id) = &batch.output_file_id {
+        println!("   Their partial results are in file {file_id}");
+    }
+}
+
 /// Handle different batch status outcomes
 async fn handle_batch_status(
     status: &openai_rust_sdk::api::batch::Batch,
@@ -199,7 +219,7 @@ async fn handle_batch_status(
 ) -> Result<bool, Box<dyn std::error::Error>> {
     match status.status {
         BatchStatus::Completed => {
-            process_completed_batch(batch_api, batch_id).await?;
+            process_completed_batch(batch_api, batch_id, &status.request_counts).await?;
             Ok(true) // Signal completion
         }
         BatchStatus::Failed => {
@@ -211,21 +231,23 @@ async fn handle_batch_status(
         }
         BatchStatus::Expired => {
             println!("⏰ Batch expired!");
+            print_partial_results(status);
             Ok(true) // Signal completion
         }
         BatchStatus::Cancelled => {
             println!("🚫 Batch was cancelled!");
+            print_partial_results(status);
             Ok(true) // Signal completion
         }
         _ => Ok(false), // Continue polling
     }
 }
 
-/// Monitor batch progress with polling
+/// Monitor batch progress with polling. Returns whether the batch completed.
 async fn monitor_batch_progress(
     batch_api: &BatchApi,
     batch_id: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<bool, Box<dyn std::error::Error>> {
     println!("\n⏳ Step 4: Monitoring batch progress...");
     println!("   Polling every 10 seconds...");
 
@@ -245,7 +267,7 @@ async fn monitor_batch_progress(
         );
 
         if handle_batch_status(&status, batch_api, batch_id).await? {
-            break; // Processing completed or terminated
+            return Ok(status.status == BatchStatus::Completed);
         }
 
         // Check polling timeout
@@ -256,19 +278,21 @@ async fn monitor_batch_progress(
                 status.status
             );
             println!("   You can continue monitoring with: get_batch_status(\"{batch_id}\")");
-            break;
+            return Ok(false);
         }
 
         // Wait before next poll
         sleep(Duration::from_secs(10)).await;
     }
-
-    Ok(())
 }
 
 /// Display final completion message and key takeaways
-fn display_completion_summary() {
-    println!("\n✨ Batch processing demo completed!");
+fn display_completion_summary(completed: bool) {
+    if completed {
+        println!("\n✨ Batch processing demo completed!");
+    } else {
+        println!("\n⚠️ The demo ended without a completed batch.");
+    }
     println!("💡 Key takeaways:");
     println!("   • Batch API offers 50% cost savings vs real-time API");
     println!("   • Higher rate limits for bulk processing");
@@ -290,11 +314,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         generate_and_upload_batch_file(&batch_generator, &batch_file, &batch_api).await?;
     let batch = create_batch_job(&batch_api, &file_upload.id).await?;
 
-    monitor_batch_progress(&batch_api, &batch.id).await?;
+    let completed = monitor_batch_progress(&batch_api, &batch.id).await?;
 
     // Clean up
     let _ = std::fs::remove_file(&batch_file);
 
-    display_completion_summary();
+    display_completion_summary(completed);
     Ok(())
 }

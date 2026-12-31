@@ -1,5 +1,6 @@
 //! Vector Stores API test module
 
+use crate::common::page_note;
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, vector_stores::VectorStoresApi},
     error::Result,
@@ -51,7 +52,8 @@ async fn test_list_vector_stores(api: &VectorStoresApi) {
     println!("   📋 Listing vector stores...");
     match api.list_vector_stores(None).await {
         Ok(list) => {
-            println!("   ✅ Found {} vector stores", list.data.len());
+            let note = page_note(list.has_more);
+            println!("   ✅ Found {} vector stores{note}", list.data.len());
         }
         Err(e) => println!("   ❌ List vector stores failed: {e}"),
     }
@@ -71,9 +73,8 @@ async fn test_retrieve_vector_store(api: &VectorStoresApi, store_id: &str) {
 async fn test_delete_vector_store(api: &VectorStoresApi, store_id: &str) {
     println!("   🗑️ Deleting vector store...");
     match api.delete_vector_store(store_id).await {
-        Ok(_) => {
-            println!("   ✅ Vector store deleted successfully");
-        }
+        Ok(reply) if reply.deleted => println!("   ✅ Vector store deleted successfully"),
+        Ok(_) => println!("   ❌ The API didn't delete the vector store"),
         Err(e) => println!("   ❌ Delete vector store failed: {e}"),
     }
 }

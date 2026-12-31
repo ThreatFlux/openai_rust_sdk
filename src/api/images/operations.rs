@@ -139,12 +139,13 @@ impl ImagesApi {
 
     /// Generate images and save to files.
     ///
-    /// Uses GPT Image 2.6 Flare when `model` is `None`.
+    /// Uses GPT Image 2.6 Flare when `model` is `None`. Returns the path of each image in the
+    /// reply, which can hold fewer than `count`.
     ///
     /// # Errors
     ///
-    /// Besides failed requests and file errors, a reply with an image that isn't inline, as
-    /// base64, is an error. No file is written then.
+    /// Besides failed requests and file errors, a reply without images, or with one that isn't
+    /// inline, as base64, is an error. No file is written then.
     pub async fn generate_and_save_images(
         &self,
         prompt: impl Into<String>,
@@ -177,6 +178,11 @@ impl ImagesApi {
             .map(|image| general_purpose::STANDARD.decode(image))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| OpenAIError::ParseError(format!("Failed to decode base64: {e}")))?;
+        if images.is_empty() {
+            return Err(OpenAIError::ParseError(
+                "The reply has no images".to_string(),
+            ));
+        }
         let output_dir = output_dir.as_ref();
 
         // Create output directory if it doesn't exist
