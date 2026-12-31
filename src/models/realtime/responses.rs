@@ -35,7 +35,7 @@ settings! {
         @nullable {
             /// Your own key-value pairs, which tell parallel responses apart
             metadata: HashMap<String, String> => with_metadata, without_metadata,
-            /// Stored prompt template
+            /// Stored prompt template. OpenAI shut these down on 2026-11-30: send `instructions`.
             prompt: RealtimePrompt => with_prompt, without_prompt,
         }
     }

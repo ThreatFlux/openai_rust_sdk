@@ -354,7 +354,8 @@ async fn test_poorly_structured_prompts(
         "What are best practices for database design?",
     );
     test_structured_request(api, &poor_structured2, "Second request").await?;
-    println!("  ⚠️  Note: Poor structure prevents effective caching!");
+    println!("\n💡 Tip: only the start that two prompts share can come from the cache, so put");
+    println!("   the text that changes, such as a timestamp, at the end.");
 
     Ok(())
 }

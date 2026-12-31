@@ -172,7 +172,7 @@ settings! {
         @nullable {
             /// Tracing, off by default
             tracing: RealtimeTracing => with_tracing, without_tracing,
-            /// Stored prompt template
+            /// Stored prompt template. OpenAI shut these down on 2026-11-30: send `instructions`.
             prompt: RealtimePrompt => with_prompt, without_prompt,
         }
     }

@@ -50,7 +50,8 @@ transcript of what was said.
 | `OpenAIClient::create_response` returned a failed response as an empty answer | It returns an error, and refuses `stream: true` |
 | `FunctionsApi` always used Chat Completions | GPT-5.4 and later, GPT-6, and models that have only the Responses API, such as `o3-pro` and `gpt-5.3-codex`, go through `/v1/responses`. The result type is the same, but its raw `response` is a response object. Those follow-ups need stored responses. |
 | `ResponsesApi` and `StreamingApi` ignored tools, reasoning, verbosity, and instructions next to messages | They send them, and `ResponseChoice` holds the calls |
-| `ResponsesApi` and `StreamingApi` ignored `previous_response_id`, `enhanced_tools`, `enhanced_tool_choice`, `prompt` and `text.format` | These settings are errors, because Chat Completions has none of them. Use `OpenAIClient::create_response`. |
+| `ResponsesApi` and `StreamingApi` ignored `previous_response_id`, `enhanced_tools`, `enhanced_tool_choice` and `text.format` | These settings are errors, because Chat Completions has none of them. Use `OpenAIClient::create_response`. |
+| `ResponsesApi` and `StreamingApi` ignored `prompt` | It is an error. No other client helps, because the API rejects stored prompts. [Send the text of the prompt](#stored-prompts) instead. |
 | Function streams never sent the tools, and ended without a word on an error | The tools are sent. The stream ends with `Completed` or an `Err` item. |
 | `stream: true` in `create_response` failed to parse the reply | Every `create_response` refuses it before sending |
 | `collect_stream_response` and `collect_content` returned what they had when a stream was cut off | They return an error |
@@ -144,7 +145,6 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
   fields.
 - `ResponseOutput` and `StreamDelta` have a `refusal`, and `ToolCallDelta` has a `custom`.
 - `ResponseObject::output_text` holds only the assistant's messages, not reasoning.
-- Stored prompt templates ended on November 30, 2026. Keep prompts in your code.
 - `FunctionResponseResult` has a `refusal`.
 - Chat Completions requests with `reasoning.mode`, `summary`, `context` or
   `experimental` are errors, because only `/v1/responses` has these settings.
@@ -153,6 +153,29 @@ applications, `RealtimeApi` over a WebSocket is simpler than WebRTC.
   pass. For a Lark grammar it returns an error, because the crate can't check one.
 - `CustomToolsApi::validate_input` returns an error for a tool that isn't registered, and
   `RegexValidator::new` for a malformed pattern.
+
+### Stored prompts
+
+Stored prompts ended on November 30, 2026, and the API rejects their IDs. So `prompt`, its
+setters such as `with_prompt_id`, and `PromptTemplateBuilder` are deprecated, whichever client
+sends the request. Keep the text of the prompt in your code, fill in its variables there, and send
+it as `instructions` or as the input:
+
+```rust,no_run
+use openai_rust_sdk::{OpenAIClient, models::responses::ResponseRequest};
+
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+let client = OpenAIClient::new("your-api-key")?;
+let product = "Acme Router";
+// Before: .with_prompt_variables("pmpt_123", variables)
+let request = ResponseRequest::new_text("gpt-6-luna", "It restarts every hour.")
+    .with_instructions(format!("You answer support questions about the {product}."));
+println!("{}", client.create_response(&request).await?.output_text());
+# Ok(())
+# }
+```
+
+In a Realtime session, set `instructions` instead of `prompt` too.
 
 ## Conversations, containers and skills
 

@@ -262,8 +262,9 @@ Brings the crate in line with OpenAI's API description 2.3.0. Read the
   `RunsApi`, `VideosApi`, `EvalsApi`, `FineTuningApi`, and image variations.
 - Text to speech through `/v1/audio/speech`, which ends on January 6, 2027, and
   audio translation, which ends on February 26, 2027.
-- Stored prompts, which ended on November 30, 2026, and `list_responses`, which the
-  API doesn't have.
+- Stored prompts, which ended on November 30, 2026. Send their text as `instructions` or
+  input.
+- `list_responses`, which the API doesn't have.
 - Container helpers for code execution, keep-alive and updates, which call
   endpoints that don't exist.
 - Most admin methods that return plain JSON, in favor of typed ones, and the cost

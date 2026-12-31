@@ -40,3 +40,19 @@ fn test_message_builders() {
     assert_eq!(developer_msg.role, MessageRole::Developer);
     assert_eq!(developer_msg.text_content(), "System prompt");
 }
+
+#[test]
+#[allow(deprecated)] // Stored prompts are refused until the field is removed.
+fn the_error_for_a_stored_prompt_names_no_other_client() {
+    let api = ResponsesApi::new("test-key").unwrap();
+    let error = |request| api.to_openai_format(&request).unwrap_err().to_string();
+    let request = ResponseRequest::new_text("gpt-6-luna", "Hi");
+    let prompt = error(request.clone().with_prompt_id("pmpt_123"));
+    assert!(prompt.contains("instructions or input"), "{prompt}");
+    assert!(!prompt.contains("OpenAIClient"), "{prompt}");
+    let mut linked = request;
+    linked.previous_response_id = Some("resp_1".to_string());
+    let linked = error(linked);
+    assert!(linked.contains("previous_response_id"), "{linked}");
+    assert!(linked.contains("OpenAIClient::create_response"), "{linked}");
+}

@@ -73,7 +73,8 @@ impl ResponsesApi {
     /// # Errors
     ///
     /// Settings that only the Responses API has, such as `previous_response_id` and
-    /// `enhanced_tools`, are errors, since the answer would silently ignore them.
+    /// `enhanced_tools`, are errors, since the answer would silently ignore them. So is a stored
+    /// `prompt`, which no API takes any more.
     pub fn to_openai_format(&self, request: &ResponseRequest) -> Result<serde_json::Value> {
         use serde_json::json;
 
@@ -471,6 +472,11 @@ impl ResponsesApi {
 /// Refuse settings that Chat Completions doesn't have
 #[allow(deprecated)] // Stored prompts are refused until the field is removed.
 fn reject_responses_settings(request: &ResponseRequest) -> Result<()> {
+    if request.prompt.is_some() {
+        return Err(OpenAIError::invalid_request(
+            "The API rejects stored prompts; send the text of the prompt as instructions or input",
+        ));
+    }
     let tools = request.enhanced_tools.as_ref();
     let format = request.text.as_ref().and_then(|text| text.format.as_ref());
     let reasoning = request.reasoning.as_ref();
@@ -487,7 +493,6 @@ fn reject_responses_settings(request: &ResponseRequest) -> Result<()> {
             request.enhanced_tool_choice.is_some(),
             "enhanced_tool_choice",
         ),
-        (request.prompt.is_some(), "prompt"),
         (format.is_some(), "text.format"),
         (
             reasoning.is_some_and(|config| config.mode.is_some()),
