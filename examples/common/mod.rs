@@ -13,7 +13,7 @@ use openai_rust_sdk::models::responses_v2::{
 };
 use openai_rust_sdk::{OpenAIError, Timestamp};
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -260,17 +260,23 @@ impl ResultFile {
     /// Create the file. The error has the name in it.
     pub fn new(name: &str) -> std::io::Result<Self> {
         let path = PathBuf::from(name);
-        let file = Self::create_next_to(&path).map_err(|error| {
-            let problem = format!("can't create the file {}: {error}", path.display());
+        // `file_name` ignores a separator or `/.` at the end, which only a directory can have.
+        let file_name = path.file_name().and_then(OsStr::to_str);
+        let file = if file_name.is_some_and(|file_name| name.ends_with(file_name)) {
+            Self::create_next_to(&path)
+        } else {
+            let problem = "this isn't the name of a file";
+            Err(std::io::Error::new(ErrorKind::InvalidFilename, problem))
+        };
+        let file = file.map_err(|error| {
+            let problem = format!("can't create the file {name}: {error}");
             std::io::Error::new(error.kind(), problem)
         })?;
         Ok(Self { file, path })
     }
 
     fn create_next_to(path: &Path) -> std::io::Result<NamedTempFile> {
-        let stem = path.file_stem().ok_or(ErrorKind::InvalidFilename)?;
-        let directory = path.parent().filter(|p| !p.as_os_str().is_empty());
-        let mut prefix = stem.to_os_string();
+        let mut prefix = path.file_stem().unwrap_or_default().to_os_string();
         prefix.push(".");
         let mut suffix = OsString::new();
         if let Some(extension) = path.extension() {
@@ -282,7 +288,7 @@ impl ResultFile {
         // Like any new file, and not only for you to read
         #[cfg(unix)]
         builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
-        builder.tempfile_in(directory.unwrap_or_else(|| Path::new(".")))
+        builder.tempfile_in(path.parent().unwrap_or(path))
     }
 
     /// Write the result, and give the file its name. If that is taken, the file gets a number, such
@@ -302,7 +308,13 @@ impl ResultFile {
         });
         // Some file systems can't rename it like that. The result isn't lost then.
         match (saved, pending.map(TempPath::keep)) {
-            (Err(_), Some(Ok(path))) if path.exists() => Ok(path),
+            (Err(error), Some(Ok(kept))) if kept.exists() => {
+                println!(
+                    "⚠️ The result can't be renamed to {}: {error}",
+                    path.display()
+                );
+                Ok(kept)
+            }
             (saved, _) => saved,
         }
     }

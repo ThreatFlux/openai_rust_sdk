@@ -147,6 +147,14 @@ impl BatchApi {
     ///
     /// Replies that failed, were refused or were cut off give no rule. The report of
     /// [`generate_batch_report`](Self::generate_batch_report) counts them.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FileError`](crate::OpenAIError::FileError), and writes no rule at all, if the
+    /// custom ID of a rule is also that of an earlier line, even of a failed one, or can't name a
+    /// file. The report counts such a second line as a `duplicate`. Also returns an error if the
+    /// results can't be read, or the directory or a rule can't be written. Rules written before
+    /// that stay there.
     pub async fn process_yara_results(
         &self,
         results_file: &Path,

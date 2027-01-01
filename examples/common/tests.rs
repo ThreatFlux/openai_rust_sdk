@@ -345,7 +345,17 @@ fn a_result_file_that_cannot_be_created_is_named() {
     assert_eq!(error.kind(), ErrorKind::NotFound);
     let name = missing.display().to_string();
     assert!(error.to_string().contains(&name), "{error}");
-    assert!(ResultFile::new("").is_err());
+
+    // Only a directory can have such a name.
+    for end in ["", ".", ".."] {
+        for name in [end.to_string(), missing.join(end).display().to_string()] {
+            let error = ResultFile::new(&name).err().unwrap();
+            assert_eq!(error.kind(), ErrorKind::InvalidFilename, "{name:?}");
+        }
+    }
+    let name = directory.path().join("file").join("");
+    assert!(ResultFile::new(name.to_str().unwrap()).is_err());
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
 }
 
 #[test]
