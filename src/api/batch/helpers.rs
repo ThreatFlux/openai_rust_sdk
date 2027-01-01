@@ -5,10 +5,10 @@
 
 use crate::api::base::HttpClient;
 use crate::api::functions::extraction::{check_calls, parse_tool_calls};
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, read_value};
 use crate::models::functions::FunctionCall;
 use crate::models::responses::response_types::ended_early;
-use crate::models::responses_v2::{assistant_messages, is_cut_off};
+use crate::models::responses_v2::{ResponseItem, assistant_messages, is_unfinished};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::path::{Component, Path};
@@ -79,9 +79,9 @@ impl<'a> BatchHelpers<'a> {
     ///
     /// A reply that was refused or cut off counts as an error, with `refusal` or its finish
     /// reason as the type. One without any answer counts as `empty`, and one with tool calls that
-    /// can't be answered as `invalid_tool_calls`. A line that can't be read, or
-    /// a reply without a custom ID, counts as `unreadable`, and a second line with the same custom
-    /// ID as `duplicate`.
+    /// can't be answered as `invalid_tool_calls`. A line or a message that
+    /// can't be read, or a reply without a custom ID, counts as `unreadable`, and a second line
+    /// with the same custom ID as `duplicate`.
     ///
     /// # Errors
     ///
@@ -318,20 +318,24 @@ fn is_filled(value: &Value) -> bool {
 fn read_output(body: &Value) -> (bool, Option<String>, bool) {
     let output = body["output"].as_array().map_or(&[][..], Vec::as_slice);
     let messages: Vec<_> = assistant_messages(output).collect();
-    let mut parts = messages.iter().flat_map(|message| &message.content);
-    let refused = parts.any(|part| part.part_type == "refusal");
+    let mut parts = messages.iter().filter_map(|m| m["content"].as_array());
+    let refused = parts.any(|parts| parts.iter().any(|part| part["type"] == "refusal"));
     let has_other = output.iter().any(|item| is_answer(item, output));
     // Every response has a status.
     let status = body["status"].as_str().map(|_| unfinished(body));
     let reason = status.unwrap_or_else(|| Some("incomplete".to_string()));
     let reason = reason.or_else(|| response_calls(output).is_none().then(invalid_calls));
     // The status of the response doesn't cover its items.
-    let is_partial = messages.iter().any(is_cut_off)
+    let is_partial = messages.iter().any(|message| is_unfinished(message))
         || output.iter().any(|item| {
             let is_image = item["type"] == "image_generation_call";
             (is_image || is_answer(item, output)) && is_unfinished(item)
         });
     let reason = reason.or_else(|| is_partial.then(|| "incomplete".to_string()));
+    // A client that isn't for batches can't read such a reply either.
+    let mut items = messages.iter().map(|m| read_value::<ResponseItem>(m));
+    let is_unreadable = items.any(|item| item.is_err());
+    let reason = reason.or_else(|| is_unreadable.then(|| "unreadable".to_string()));
     (refused, reason, has_other)
 }
 
@@ -374,11 +378,6 @@ fn is_answer(item: &Value, output: &[Value]) -> bool {
         Some("mcp_approval_request") => is_filled(&item["id"]),
         _ => is_open_call(item, output),
     }
-}
-
-/// Whether an item has a status that isn't `completed`. Not every item has one.
-fn is_unfinished(item: &Value) -> bool {
-    !item["status"].is_null() && item["status"] != "completed"
 }
 
 /// Whether an item is a call that the client has to answer. One that the API ran itself comes with
@@ -462,6 +461,7 @@ fn reply_text(line: &Value) -> Option<String> {
     }
     let output = body.get("output")?.as_array()?;
     let parts: Vec<_> = assistant_messages(output)
+        .filter_map(|message| read_value::<ResponseItem>(message).ok())
         .flat_map(|message| message.text_fragments())
         .collect();
     (!parts.is_empty()).then(|| parts.concat())

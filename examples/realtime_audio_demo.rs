@@ -77,10 +77,21 @@ async fn send_greeting(session: &RealtimeSession) -> openai_rust_sdk::Result<()>
         .await
 }
 
+/// Whether a response is done whose audio ended. Without an ID, an event counts for any response.
+fn is_over(done: &[Option<String>], audio_ended: &[Option<String>]) -> bool {
+    let is_same = |id: &Option<String>, other: &Option<String>| {
+        id.is_none() || other.is_none() || id == other
+    };
+    done.iter()
+        .any(|id| audio_ended.iter().any(|other| is_same(id, other)))
+}
+
 /// Print what comes back until the response is done and its audio ended
 async fn follow(events: &mut Events, missing: &mut &str) -> openai_rust_sdk::Result<()> {
-    let (mut done, mut audio_ended) = (false, false);
-    while !(done && audio_ended)
+    // IDs of responses, if the events have them
+    let mut done: Vec<Option<String>> = Vec::new();
+    let mut audio_ended: Vec<Option<String>> = Vec::new();
+    while !is_over(&done, &audio_ended)
         && let Some(event) = events.recv().await
     {
         match event? {
@@ -103,17 +114,19 @@ async fn follow(events: &mut Events, missing: &mut &str) -> openai_rust_sdk::Res
                     ));
                     return Ok(());
                 }
-                done = true;
+                done.push(event.response.id);
                 *missing = AUDIO_END;
             }
             // The audio plays on after the response is complete.
-            RealtimeServerEvent::OutputAudioBufferStopped(_)
-            | RealtimeServerEvent::OutputAudioBufferCleared(_) => audio_ended = true,
+            RealtimeServerEvent::OutputAudioBufferStopped(event)
+            | RealtimeServerEvent::OutputAudioBufferCleared(event) => {
+                audio_ended.push(event.response_id);
+            }
             RealtimeServerEvent::Error(event) => return Err(event.error.into()),
             _ => {}
         }
     }
-    if !done || !audio_ended {
+    if !is_over(&done, &audio_ended) {
         return Err(OpenAIError::streaming(format!(
             "the connection closed without {missing}"
         )));
@@ -213,14 +226,32 @@ mod tests {
     async fn a_missing_event_ends_the_conversation() {
         let done = json!({"type": "response.done", "event_id": "e1", "response":
             {"id": "resp_1", "object": "realtime.response", "status": "completed", "output": []}});
-        let stopped = json!({"type": "output_audio_buffer.stopped", "event_id": "e2",
-            "response_id": "resp_1"});
-        assert_eq!(outcome(&[done.clone(), stopped.clone()]).await, Ok(()));
-        let error = outcome(&[done]).await.unwrap_err();
-        assert!(error.contains(AUDIO_END), "{error}");
-        for events in [&[stopped][..], &[]] {
-            let error = outcome(events).await.unwrap_err();
-            assert!(error.contains(RESPONSE_END), "{error}");
+        let ended = |kind: &str, id: Value| {
+            let kind = format!("output_audio_buffer.{kind}");
+            json!({"type": kind, "event_id": "e2", "response_id": id})
+        };
+        let stopped = || ended("stopped", json!("resp_1"));
+        let other = || ended("stopped", json!("resp_2"));
+        let done = || done.clone();
+        for events in [
+            vec![done(), stopped()],
+            vec![stopped(), done()],
+            vec![done(), other(), stopped()],
+            vec![other(), stopped(), done()],
+            vec![done(), other(), ended("cleared", json!("resp_1"))],
+            vec![done(), ended("stopped", Value::Null)],
+        ] {
+            assert_eq!(outcome(&events).await, Ok(()), "{events:?}");
+        }
+        for (events, missing) in [
+            (vec![], RESPONSE_END),
+            (vec![stopped()], RESPONSE_END),
+            (vec![done()], AUDIO_END),
+            (vec![done(), other()], AUDIO_END),
+            (vec![other(), done()], AUDIO_END),
+        ] {
+            let error = outcome(&events).await.unwrap_err();
+            assert!(error.contains(missing), "{error}");
         }
     }
 }

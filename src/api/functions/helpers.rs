@@ -1,6 +1,6 @@
 use crate::models::functions::FunctionCall;
 use crate::models::responses::response_types::ended_early;
-use crate::models::responses_v2::{assistant_messages, is_cut_off};
+use crate::models::responses_v2::{assistant_messages, is_unfinished};
 use serde_json::Value;
 
 use super::client::{FunctionCallEvent, FunctionsApi};
@@ -35,7 +35,7 @@ impl FunctionResponseResult {
         if self.response["output"].is_array() || self.response["status"].is_string() {
             let output = self.response["output"].as_array();
             return self.response["status"] != "completed"
-                || assistant_messages(output.map_or(&[], Vec::as_slice)).any(|m| is_cut_off(&m));
+                || assistant_messages(output.map_or(&[], Vec::as_slice)).any(is_unfinished);
         }
         ended_early(self.response["choices"][0]["finish_reason"].as_str())
     }

@@ -159,8 +159,8 @@ impl BatchApi {
     /// Generates a comprehensive report from batch results.
     ///
     /// A reply that was refused or cut off counts as an error, with `refusal` or its finish
-    /// reason as the type. One without any answer counts as `empty`, and a line that can't be read
-    /// as `unreadable`.
+    /// reason as the type. One without any answer counts as `empty`, and a line or a message
+    /// that can't be read as `unreadable`.
     ///
     /// # Errors
     ///

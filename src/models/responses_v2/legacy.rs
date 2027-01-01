@@ -182,10 +182,18 @@ pub fn function_call_of(item: &ResponseItem) -> Option<FunctionCall> {
     Some(FunctionCall::new(call.id?, call.name, arguments))
 }
 
-/// The messages in the raw output of a response that hold its answer
-pub fn assistant_messages(output: &[Value]) -> impl Iterator<Item = ResponseItem> {
-    let items = output.iter().filter_map(|item| read_value(item).ok());
-    items.filter(ResponseItem::is_assistant_message)
+/// The messages in the raw output of a response that hold its answer. They are as they came, also
+/// those that don't fit [`ResponseItem`]. Like there, a message without a role is the assistant's.
+pub fn assistant_messages(output: &[Value]) -> impl Iterator<Item = &Value> {
+    output.iter().filter(|item| {
+        let is_assistant = item["role"].is_null() || item["role"] == "assistant";
+        item["type"] == "message" && is_assistant
+    })
+}
+
+/// The same as [`is_cut_off`] for an item of raw output
+pub fn is_unfinished(item: &Value) -> bool {
+    !item["status"].is_null() && item["status"] != "completed"
 }
 
 /// Whether the model was stopped while it wrote this item. Not every item has a status.

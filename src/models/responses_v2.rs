@@ -34,7 +34,7 @@ pub use endpoint_requests::{
     RetrieveResponseOptions,
 };
 pub(crate) use legacy::{
-    assistant_messages, finished_call_of, function_call_of, is_cut_off, read_calls,
+    assistant_messages, finished_call_of, function_call_of, is_cut_off, is_unfinished, read_calls,
 };
 pub use legacy::{from_legacy_request, to_legacy_response};
 pub use multi_agent::{

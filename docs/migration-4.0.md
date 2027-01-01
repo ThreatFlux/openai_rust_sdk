@@ -63,7 +63,7 @@ transcript of what was said.
 | `BatchApi::wait_for_completion` returned `RequestError` at its deadline | It returns `Timeout`, as the other polling helpers do |
 | `wait_for_vector_store_ready` waited on for a store that was cancelled or had expired | It returns the store. Check `is_ready()`. |
 | `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics` read one page | They read every page, and return an error if the list breaks off or starts over |
-| Batch reports counted refused, cut-off and empty answers as successes | They count as errors, also when only one message or image of a completed response was cut off, with `refusal`, the finish reason or `empty` as the type. `process_yara_results` takes no rule from them, and only complete rules with a `condition` section from others. |
+| Batch reports counted refused, cut-off and empty answers as successes | They count as errors, also when only one message or image of a completed response was cut off, with `refusal`, the finish reason, `empty` or `unreadable` as the type. `process_yara_results` takes no rule from them, and only complete rules with a `condition` section from others. |
 | `get_batch_errors` had nothing for a batch that failed as a whole, and `download_all_batch_files` was an error | `get_batch_errors` returns the errors in the batch as JSON lines. `download_all_batch_files` writes them to the errors file, next to an empty results file, and returns the two counts, such as `(0, 1)`. |
 | A response that isn't finished, or has a message that was cut off, had no finish reason, `stop` or `tool_calls` | It has the reason: `length` at the token limit, others as the API names them, such as `content_filter`, and `incomplete` if there is none. Check `is_incomplete()`, which covers them all, instead of comparing the finish reason. |
 | `FunctionsApi` counted the calls of an answer that was cut off as pending | It doesn't, so `submit_function_results` refuses results for them. An answer without a known finish reason counts as cut off, and so does a completed response with a message that was cut off or isn't finished. `ResponseObject::has_partial_message` tells that for replies of `ResponsesApiV2`. |
@@ -250,8 +250,8 @@ In a Realtime session, set `instructions` instead of `prompt` too.
   lengths instead of a panic.
 - `BatchApi::generate_batch_report` returns an error when it can't read one of its files,
   instead of a report without them. It counts the second line with a custom ID as `duplicate`, and
-  a reply without an ID as `unreadable`. A reply with tool calls that can't be answered, for
-  example two with the same ID, counts as `invalid_tool_calls`.
+  a reply without an ID, or with a message that can't be read, as `unreadable`. A reply with tool
+  calls that can't be answered, for example two with the same ID, counts as `invalid_tool_calls`.
 - `BatchApi::process_yara_results` returns an error, and writes nothing, when any earlier line has the
   custom ID of a rule. That line can hold another rule, a failed request or an answer without a
   rule. A line after the rule that has its ID but no rule makes no difference, so the file is

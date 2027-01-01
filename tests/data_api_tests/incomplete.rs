@@ -536,6 +536,7 @@ async fn a_batch_answer_with_a_partial_message_counts_as_an_error() {
         |status: &str| json!({"type": "computer_call", "call_id": "c", "status": status});
     let done = || json!({"type": "computer_call_output", "call_id": "c"});
     let image = |status: Value, result: Value| json!({"type": "image_generation_call", "id": "ig", "status": status, "result": result});
+    let untyped = |status: &str| json!({"type": "message", "role": "assistant", "status": status, "content": [{}]});
     let drawn = |status: &str| image(json!(status), json!("aW1n"));
     for (output, problem) in [
         (vec![whole()], None),
@@ -544,6 +545,11 @@ async fn a_batch_answer_with_a_partial_message_counts_as_an_error() {
         (vec![partial("in_progress")], Some("incomplete")),
         (vec![whole(), partial("incomplete")], Some("incomplete")),
         (vec![partial("in_progress"), whole()], Some("incomplete")),
+        // A part without a type can't be read, but the status still counts.
+        (vec![untyped("incomplete"), whole()], Some("incomplete")),
+        (vec![whole(), untyped("incomplete")], Some("incomplete")),
+        (vec![untyped("completed"), whole()], Some("unreadable")),
+        (vec![whole(), untyped("completed")], Some("unreadable")),
         // Only the messages of the assistant are its answer.
         (
             vec![message(json!("user"), json!("incomplete")), whole()],
