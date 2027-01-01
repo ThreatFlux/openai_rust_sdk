@@ -35,6 +35,7 @@ Use the smallest check that covers your change while iterating:
 ```bash
 cargo check --all-targets --all-features
 cargo test --all-features
+cargo test --all-features --examples
 cargo fmt --all
 cargo clippy --all-targets --all-features -- -D warnings
 ```

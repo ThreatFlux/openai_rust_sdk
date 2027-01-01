@@ -131,6 +131,7 @@ lint-fix: ## Run clippy and apply fixes
 test: ## Run all tests
 	@echo "$(CYAN)Running tests...$(NC)"
 	@$(CARGO) test --locked --all-features
+	@$(CARGO) test --locked --all-features --examples
 	@echo "$(GREEN)Tests passed!$(NC)"
 
 .PHONY: test-verbose

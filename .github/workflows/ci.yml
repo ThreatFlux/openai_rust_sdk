@@ -172,6 +172,11 @@ jobs:
         env:
           RUST_TEST_THREADS: 2
       
+      # `cargo test` builds the examples but runs none of their tests.
+      - name: Run example tests
+        if: matrix.rust == 'stable'
+        run: cargo test --locked --examples
+
       - name: Run doc tests (split for disk space)
         run: |
           # Run doc tests in smaller batches to reduce disk usage
