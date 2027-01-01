@@ -21,9 +21,8 @@ async fn main() -> anyhow::Result<()> {
     let Ok(offer_file) = std::env::var("SDP_OFFER_FILE") else {
         bail!("set SDP_OFFER_FILE");
     };
-    let offer = std::fs::read_to_string(&offer_file).with_context(|| {
-        format!("can't read the file that SDP_OFFER_FILE names, {offer_file:?}")
-    })?;
+    let offer = std::fs::read_to_string(&offer_file)
+        .with_context(|| format!("can't read the file that SDP_OFFER_FILE names, {offer_file}"))?;
 
     // The Live model talks. Work that needs tools goes to a Responses model.
     let backend = LiveResponsesSettings::new("gpt-6.3-astra").with_tools(vec![LiveTool::WebSearch]);

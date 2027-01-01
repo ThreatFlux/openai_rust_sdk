@@ -294,34 +294,63 @@ fn test_try_get_api_key_with_key() {
 fn a_saved_result_overwrites_no_file() {
     let directory = tempfile::tempdir().unwrap();
     let name = directory.path().join("my.report.txt");
-    let reserve = || ReservedFile::new(name.to_str().unwrap()).unwrap();
-    let save = |content: &str| reserve().save(content.as_bytes()).unwrap();
-    assert_eq!(save("yours"), name);
-    let second = save("new");
-    assert_eq!(second, directory.path().join("my.report-2.txt"));
-    assert_eq!(save("newer"), directory.path().join("my.report-3.txt"));
-    assert_eq!(std::fs::read_to_string(&name).unwrap(), "yours");
-    assert_eq!(std::fs::read_to_string(second).unwrap(), "new");
-
-    // Without a result, only the reserved file is removed.
+    let new = || ResultFile::new(name.to_str().unwrap()).unwrap();
+    let save = |content: &str| new().save(content.as_bytes()).unwrap();
     let count = || std::fs::read_dir(directory.path()).unwrap().count();
-    let reserved = reserve();
-    assert_eq!(count(), 4);
-    drop(reserved);
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+    assert_eq!(save("first"), name);
+    let second = save("second");
+    assert_eq!(second, directory.path().join("my.report-2.txt"));
+    assert_eq!(save("third"), directory.path().join("my.report-3.txt"));
+    assert_eq!(
+        (read(&name), read(&second)),
+        ("first".into(), "second".into())
+    );
     assert_eq!(count(), 3);
-    assert_eq!(std::fs::read_to_string(&name).unwrap(), "yours");
-    let missing = directory.path().join("no/file");
-    let missing = missing.to_str().unwrap();
-    let error = ReservedFile::new(missing).err().unwrap();
-    assert_eq!(error.kind(), ErrorKind::NotFound);
-    assert!(error.to_string().contains(missing), "{error}");
+
+    // A file that takes the name while the result is still to come stays as it is.
+    std::fs::remove_file(&name).unwrap();
+    let pending = new();
+    std::fs::write(&name, "yours").unwrap();
+    let saved = pending.save(b"fourth").unwrap();
+    assert_eq!(saved, directory.path().join("my.report-4.txt"));
+    assert_eq!(
+        (read(&name), read(&saved)),
+        ("yours".into(), "fourth".into())
+    );
+    std::fs::remove_file(&name).unwrap();
+    let pending = new();
+    std::fs::write(&name, "yours").unwrap();
+    assert_eq!(count(), 5);
+    drop(pending);
+    assert_eq!((read(&name), count()), ("yours".into(), 4));
+
+    // A result that can't get its name is kept under the random one.
+    let mut pending = new();
+    pending.path = directory.path().join("no").join("file");
+    let saved = pending.save(b"fifth").unwrap();
+    assert_eq!((read(&saved), count()), ("fifth".into(), 5));
 
     let plain = directory.path().join("report");
-    let plain = plain.to_str().unwrap();
-    assert_eq!(new_file(plain).unwrap(), Path::new(plain));
-    assert_eq!(new_file(plain).unwrap(), directory.path().join("report-2"));
-    assert!(new_file(directory.path().join("no/file")).is_err());
+    let save = || ResultFile::new(plain.to_str().unwrap()).unwrap().save(b"");
+    assert_eq!(save().unwrap(), plain);
+    assert_eq!(save().unwrap(), directory.path().join("report-2"));
+}
 
+#[test]
+fn a_result_file_that_cannot_be_created_is_named() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("no").join("file");
+    let error = ResultFile::new(missing.to_str().unwrap()).err().unwrap();
+    assert_eq!(error.kind(), ErrorKind::NotFound);
+    let name = missing.display().to_string();
+    assert!(error.to_string().contains(&name), "{error}");
+    assert!(ResultFile::new("").is_err());
+}
+
+#[test]
+fn a_new_directory_is_empty() {
+    let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("output");
     assert_eq!(new_dir(&output).unwrap(), output);
     std::fs::write(output.join("yours"), "yours").unwrap();

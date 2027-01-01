@@ -13,10 +13,11 @@ use openai_rust_sdk::models::responses_v2::{
 };
 use openai_rust_sdk::{OpenAIError, Timestamp};
 use std::env;
-use std::fs::File;
+use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use tempfile::{NamedTempFile, TempPath};
 
 /// The key in the environment, unless it's blank
 fn api_key() -> Option<String> {
@@ -214,15 +215,8 @@ pub fn batch_outcome(report: &BatchReport, counts: &BatchRequestCounts) -> Strin
     }
 }
 
-/// Create an empty file for a result that stays on the disk. If the name is taken, the new file has
-/// a number in its name, such as `speech-2.wav`, so no file of yours is overwritten.
-#[allow(dead_code)]
-pub fn new_file(name: impl AsRef<Path>) -> std::io::Result<PathBuf> {
-    new_path(name.as_ref(), |path| File::create_new(path).map(drop))
-}
-
-/// Create a directory for results that stay on the disk, with a number like that of a [`new_file`]
-/// if the name is taken. So it holds only what this run puts there.
+/// Create a directory for results that stay on the disk. If the name is taken, the new one has a
+/// number in its name, such as `output-2`. So it holds only what this run puts there.
 #[allow(dead_code)]
 pub fn new_dir(name: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     new_path(name.as_ref(), |path| std::fs::create_dir(path))
@@ -231,7 +225,7 @@ pub fn new_dir(name: impl AsRef<Path>) -> std::io::Result<PathBuf> {
 /// Create something under the first free name
 fn new_path(
     name: &Path,
-    create: impl Fn(&Path) -> std::io::Result<()>,
+    mut create: impl FnMut(&Path) -> std::io::Result<()>,
 ) -> std::io::Result<PathBuf> {
     let stem = name.file_stem().unwrap_or_default().to_string_lossy();
     let extension = name.extension().unwrap_or_default();
@@ -250,39 +244,66 @@ fn new_path(
     }
 }
 
-/// A [`new_file`] that waits for a result. Reserve it before the request that costs money, so that
-/// a wrong name is found in time. Without a result, the file is removed again.
-pub struct ReservedFile {
+/// A file for a result that is still to come. Create it before the request that costs money, so
+/// that a wrong name is found in time.
+///
+/// Until [`save`](Self::save), the file has a random name next to the final one. So no file of
+/// yours is ever overwritten or removed, also none that appears in the meantime.
+pub struct ResultFile {
+    /// Removed if it is dropped
+    file: NamedTempFile,
     path: PathBuf,
-    is_saved: bool,
 }
 
 #[allow(dead_code)]
-impl ReservedFile {
-    /// Create the file. The error names it.
+impl ResultFile {
+    /// Create the file. The error has the name in it.
     pub fn new(name: &str) -> std::io::Result<Self> {
-        let path = new_file(name).map_err(|error| {
-            let problem = format!("can't create the file {name:?}: {error}");
+        let path = PathBuf::from(name);
+        let file = Self::create_next_to(&path).map_err(|error| {
+            let problem = format!("can't create the file {}: {error}", path.display());
             std::io::Error::new(error.kind(), problem)
         })?;
-        Ok(Self {
-            path,
-            is_saved: false,
-        })
+        Ok(Self { file, path })
     }
 
-    /// Write the result, and return the path of the file
-    pub fn save(mut self, content: &[u8]) -> std::io::Result<PathBuf> {
-        std::fs::write(&self.path, content)?;
-        self.is_saved = true;
-        Ok(self.path.clone())
+    fn create_next_to(path: &Path) -> std::io::Result<NamedTempFile> {
+        let stem = path.file_stem().ok_or(ErrorKind::InvalidFilename)?;
+        let directory = path.parent().filter(|p| !p.as_os_str().is_empty());
+        let mut prefix = stem.to_os_string();
+        prefix.push(".");
+        let mut suffix = OsString::new();
+        if let Some(extension) = path.extension() {
+            suffix.push(".");
+            suffix.push(extension);
+        }
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(&prefix).suffix(&suffix);
+        // Like any new file, and not only for you to read
+        #[cfg(unix)]
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+        builder.tempfile_in(directory.unwrap_or_else(|| Path::new(".")))
     }
-}
 
-impl Drop for ReservedFile {
-    fn drop(&mut self) {
-        if !self.is_saved {
-            let _ = std::fs::remove_file(&self.path);
+    /// Write the result, and give the file its name. If that is taken, the file gets a number, such
+    /// as `speech-2.wav`. Returns its path, which is the random one if it can't be renamed.
+    pub fn save(self, content: &[u8]) -> std::io::Result<PathBuf> {
+        let Self { mut file, path } = self;
+        file.write_all(content)?;
+        let mut pending = Some(file.into_temp_path());
+        let saved = new_path(&path, |path| {
+            let Some(file) = pending.take() else {
+                return Err(ErrorKind::NotFound.into());
+            };
+            file.persist_noclobber(path).map_err(|failed| {
+                pending = Some(failed.path);
+                failed.error
+            })
+        });
+        // Some file systems can't rename it like that. The result isn't lost then.
+        match (saved, pending.map(TempPath::keep)) {
+            (Err(_), Some(Ok(path))) if path.exists() => Ok(path),
+            (saved, _) => saved,
         }
     }
 }

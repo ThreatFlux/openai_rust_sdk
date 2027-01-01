@@ -31,7 +31,7 @@ async fn main() -> anyhow::Result<()> {
     let api_key = common::try_get_api_key().map_err(anyhow::Error::msg)?;
     let speech = RealtimeSpeech::new(api_key)?;
     // Before the request, so that no audio is lost if the file can't be created
-    let file = common::ReservedFile::new(&name).context("SPEECH_FILE can't be used")?;
+    let file = common::ResultFile::new(&name).context("SPEECH_FILE can't be used")?;
 
     // `synthesize` returns the finished audio in one call. The stream lets you play it while
     // the model is still speaking.

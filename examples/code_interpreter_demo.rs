@@ -199,7 +199,7 @@ async fn demo_file_management(
         println!("📄 File contents:\n{content_str}");
 
         // This copy stays when the container is deleted.
-        let output_path = common::ReservedFile::new("downloaded_analysis_report.txt")?
+        let output_path = common::ResultFile::new("downloaded_analysis_report.txt")?
             .save(content_str.as_bytes())?;
         println!("💾 Saved to: {}", output_path.display());
     } else {

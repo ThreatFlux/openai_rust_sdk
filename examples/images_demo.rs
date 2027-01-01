@@ -21,7 +21,7 @@ use openai_rust_sdk::{
 };
 
 mod common;
-use common::ReservedFile;
+use common::ResultFile;
 
 const GENERATED: &str = "demo_image.png";
 const EDITED: &str = "demo_image_edited.png";
@@ -36,7 +36,7 @@ async fn main() -> Result<()> {
     request.size = Some(ImageSize::Size1024x1024);
     request.quality = Some(ImageQuality::Standard);
     // Each file is created before the request that it is for, so that no image is lost.
-    let file = ReservedFile::new(GENERATED).map_err(file_error)?;
+    let file = ResultFile::new(GENERATED).map_err(file_error)?;
     let generated = save(&api.create_image(&request).await?, file)?;
 
     let name = generated.to_string_lossy().into_owned();
@@ -46,7 +46,7 @@ async fn main() -> Result<()> {
     )
     .size(ImageSize::Size1024x1024)
     .build();
-    let file = ReservedFile::new(EDITED).map_err(file_error)?;
+    let file = ResultFile::new(EDITED).map_err(file_error)?;
     let edited = api
         .edit_image_from_files(&generated, None::<&str>, &edit)
         .await?;
@@ -55,7 +55,7 @@ async fn main() -> Result<()> {
 }
 
 /// GPT image models return base64 data rather than a URL.
-fn save(response: &ImageResponse, file: ReservedFile) -> Result<PathBuf> {
+fn save(response: &ImageResponse, file: ResultFile) -> Result<PathBuf> {
     let image = response
         .first_image()
         .ok_or_else(|| OpenAIError::ParseError("the reply holds no image".to_owned()))?;
