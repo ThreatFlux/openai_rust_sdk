@@ -2,8 +2,17 @@
 
 ## [Unreleased]
 
+## [4.0.0] - 2027-01-01
+
 Brings the crate in line with OpenAI's API description 2.3.0. Read the
-[4.0 migration guide](docs/migration-4.0.md) before you upgrade.
+[4.0 migration guide](https://github.com/ThreatFlux/openai_rust_sdk/blob/v4.0.0/docs/migration-4.0.md)
+before you upgrade, because this release breaks code written for 3.x.
+
+OpenAI stops every `/v1/audio/speech` model on January 6, 2027. If you use text to
+speech, move to `RealtimeSpeech` before then.
+
+The tests run against local stand-ins for the API. This release was not tested against
+OpenAI's live service.
 
 ### Breaking
 
