@@ -64,7 +64,10 @@ cargo add openai_rust_sdk
 cargo add tokio --features macros,rt-multi-thread
 ```
 
-The default branch can be ahead of the crates.io release. To test unreleased `main` explicitly:
+The example below needs version **4.0.0** or newer. If `cargo add` selects 3.0.5, follow the
+[quick start of 3.0.5](https://github.com/ThreatFlux/openai_rust_sdk/blob/v3.0.5/README.md#quick-start)
+instead, or use the unreleased `main`, which this README describes and which can be ahead of the
+crates.io release:
 
 ```bash
 cargo add openai_rust_sdk --git https://github.com/ThreatFlux/openai_rust_sdk.git
