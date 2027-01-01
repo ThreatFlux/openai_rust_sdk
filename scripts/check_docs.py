@@ -24,7 +24,6 @@ QUICKSTART_END = "<!-- END QUICKSTART -->"
 ROOT_MARKDOWN_FILES = (
     "README.md",
     "CONTRIBUTING.md",
-    "FEATURES.md",
     "SECURITY.md",
     "CHANGELOG.md",
 )

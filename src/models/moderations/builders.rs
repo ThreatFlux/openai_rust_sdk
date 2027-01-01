@@ -30,17 +30,17 @@ impl ModerationBuilder {
         self
     }
 
-    /// Use the stable model
+    /// Use the dated snapshot of the current model
     #[must_use]
     pub fn stable_model(mut self) -> Self {
-        self.request.model = Some(ModerationModels::STABLE.to_string());
+        self.request.model = Some(ModerationModels::OMNI_2024_09_26.to_string());
         self
     }
 
-    /// Use the latest model
+    /// Use the current model
     #[must_use]
     pub fn latest_model(mut self) -> Self {
-        self.request.model = Some(ModerationModels::LATEST.to_string());
+        self.request.model = Some(ModerationModels::OMNI_LATEST.to_string());
         self
     }
 

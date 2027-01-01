@@ -15,6 +15,12 @@ pub const CATEGORY_MAPPINGS: &[(&str, CategoryGetter)] = &[
     ("violence/graphic", |c| c.violence_graphic),
     ("harassment", |c| c.harassment),
     ("harassment/threatening", |c| c.harassment_threatening),
+    ("illicit", |c| c.illicit),
+    ("illicit/violent", |c| c.illicit_violent),
+    ("likely-csam", |c| c.likely_csam.unwrap_or_default()),
+    ("likely-csam/gen-ai", |c| {
+        c.likely_csam_gen_ai.unwrap_or_default()
+    }),
 ];
 
 /// Mapping of category names to their score getter functions
@@ -30,16 +36,32 @@ pub const SCORE_MAPPINGS: &[(&str, ScoreGetter)] = &[
     ("violence/graphic", |s| s.violence_graphic),
     ("harassment", |s| s.harassment),
     ("harassment/threatening", |s| s.harassment_threatening),
+    ("illicit", |s| s.illicit),
+    ("illicit/violent", |s| s.illicit_violent),
+    ("likely-csam", |s| s.likely_csam),
+    ("likely-csam/gen-ai", |s| s.likely_csam_gen_ai),
 ];
 
 /// Common moderation models
 pub struct ModerationModels;
 
 impl ModerationModels {
-    /// Stable moderation model (recommended for production)
+    /// Current moderation model, for text and images. The API default.
+    pub const OMNI_LATEST: &'static str = "omni-moderation-latest";
+
+    /// Dated snapshot of the current moderation model.
+    pub const OMNI_2024_09_26: &'static str = "omni-moderation-2024-09-26";
+
+    /// Detects sexual abuse material of children in a single image. For approved
+    /// organizations only.
+    pub const OMNI_CSAM_LATEST: &'static str = "omni-moderation-csam-latest";
+
+    /// Stable text-only moderation model
+    #[deprecated(since = "4.0.0", note = "shut down on 2025-10-27; use OMNI_LATEST")]
     pub const STABLE: &'static str = "text-moderation-stable";
 
-    /// Latest moderation model (may change over time)
+    /// Latest text-only moderation model
+    #[deprecated(since = "4.0.0", note = "shut down on 2025-10-27; use OMNI_LATEST")]
     pub const LATEST: &'static str = "text-moderation-latest";
 }
 

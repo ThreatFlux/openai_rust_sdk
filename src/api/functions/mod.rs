@@ -10,13 +10,15 @@ pub mod helpers;
 pub mod parsing;
 /// Tool registration, validation, and execution
 pub mod tools;
+/// Replies whose calls wait for results
+pub(crate) mod turns;
 
 // Re-export all public types and functions
 pub use client::{ConversationState, FunctionCallEvent, FunctionConfig, FunctionsApi};
 pub use helpers::FunctionResponseResult;
 
 // Re-export extraction utilities that might be useful publicly
-pub(crate) use extraction::ToolCallExtractor;
+pub(crate) use extraction::{ToolCallExtractor, check_calls};
 
 #[cfg(test)]
 mod tests {
@@ -39,14 +41,9 @@ mod tests {
 
     #[test]
     fn test_conversation_state() {
-        let mut state = ConversationState::default();
-        assert!(state.pending_calls.is_empty());
+        let state = ConversationState::default();
         assert!(state.completed_calls.is_empty());
         assert!(state.call_history.is_empty());
-
-        let call = crate::models::functions::FunctionCall::new("call-1", "test_fn", "{}");
-        state.pending_calls.insert("call-1".to_string(), call);
-        assert_eq!(state.pending_calls.len(), 1);
     }
 
     #[test]
@@ -61,10 +58,8 @@ mod tests {
     }
 
     #[test]
-    fn test_serialize_tools() {
-        let api = FunctionsApi::new("test-key").unwrap();
-
-        let tools = vec![Tool::function(FunctionTool::new(
+    fn test_chat_tool() {
+        let tool = Tool::function(FunctionTool::new(
             "get_weather",
             "Get weather information",
             json!({
@@ -74,12 +69,11 @@ mod tests {
                 },
                 "required": ["location"]
             }),
-        ))];
+        ));
 
-        let serialized = api.serialize_tools(&tools).unwrap();
-        assert_eq!(serialized.len(), 1);
-        assert_eq!(serialized[0]["type"], "function");
-        assert_eq!(serialized[0]["function"]["name"], "get_weather");
+        let serialized = tools::chat_tool(&tool).unwrap();
+        assert_eq!(serialized["type"], "function");
+        assert_eq!(serialized["function"]["name"], "get_weather");
     }
 
     #[test]
@@ -87,26 +81,26 @@ mod tests {
         use extraction::parse_tool_calls;
 
         // Test data simulating OpenAI API response
-        let tool_calls = vec![
-            json!({
+        let tool_calls = json!([
+            {
                 "id": "call_1",
                 "type": "function",
                 "function": {
                     "name": "get_weather",
                     "arguments": r#"{"location": "New York"}"#
                 }
-            }),
-            json!({
+            },
+            {
                 "id": "call_2",
                 "type": "function",
                 "function": {
                     "name": "get_time",
                     "arguments": r#"{"timezone": "UTC"}"#
                 }
-            }),
-        ];
+            },
+        ]);
 
-        let result = parse_tool_calls(&tool_calls).unwrap();
+        let result = parse_tool_calls(&json!({"message": {"tool_calls": tool_calls}})).unwrap();
 
         assert_eq!(result.len(), 2);
         assert_eq!(result[0].call_id, "call_1");

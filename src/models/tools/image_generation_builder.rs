@@ -1,61 +1,41 @@
-//! Builder for image generation tool configurations
+//! Builder for the image generation tool
 
-use super::{EnhancedTool, ImageGenerationConfig};
+use super::{ImageGenerationAction, ImageGenerationConfig, InputImageMask, SvgAuthor};
+use crate::models::images::{
+    ImageBackground, ImageComplexity, ImageModeration, ImageOutputFormat, InputFidelity,
+};
+use crate::models::wire::tool_builder;
 
-/// Builder for image generation tools
-pub struct ImageGenerationToolBuilder {
-    /// The image generation configuration being built
-    config: ImageGenerationConfig,
-}
-
-impl Default for ImageGenerationToolBuilder {
-    fn default() -> Self {
-        Self::new()
+tool_builder! {
+    /// Builder for the image generation tool
+    #[derive(Default)]
+    ImageGenerationToolBuilder: ImageGenerationConfig => ImageGeneration {
+        text {
+            model: String,
+            size: String,
+            quality: String,
+        }
+        value {
+            complexity: ImageComplexity,
+            output_format: ImageOutputFormat,
+            frame_count: u32,
+            frame_duration_ms: u32,
+            svg: SvgAuthor,
+            output_compression: u32,
+            moderation: ImageModeration,
+            background: ImageBackground,
+            input_fidelity: InputFidelity,
+            input_image_mask: InputImageMask,
+            partial_images: u32,
+            action: ImageGenerationAction,
+        }
     }
 }
 
 impl ImageGenerationToolBuilder {
-    /// Create a new ImageGenerationToolBuilder
+    /// Start with the API's defaults
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            config: ImageGenerationConfig {
-                size: None,
-                quality: None,
-                style: None,
-                n: None,
-            },
-        }
-    }
-
-    /// Set the image size (e.g., "1024x1024", "1792x1024")
-    pub fn size(mut self, size: impl Into<String>) -> Self {
-        self.config.size = Some(size.into());
-        self
-    }
-
-    /// Set the image quality (e.g., "standard", "hd")
-    pub fn quality(mut self, quality: impl Into<String>) -> Self {
-        self.config.quality = Some(quality.into());
-        self
-    }
-
-    /// Set the image style (e.g., "vivid", "natural")
-    pub fn style(mut self, style: impl Into<String>) -> Self {
-        self.config.style = Some(style.into());
-        self
-    }
-
-    /// Set the number of images to generate
-    #[must_use]
-    pub fn count(mut self, n: u32) -> Self {
-        self.config.n = Some(n);
-        self
-    }
-
-    /// Build the configured image generation tool
-    #[must_use]
-    pub fn build(self) -> EnhancedTool {
-        EnhancedTool::ImageGeneration(self.config)
+        Self::default()
     }
 }

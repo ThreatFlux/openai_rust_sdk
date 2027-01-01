@@ -25,9 +25,9 @@ pub struct Usage {
 /// Detailed prompt token information including caching
 #[derive(Debug, Clone, Ser, De)]
 pub struct PromptTokenDetails {
-    /// Number of cached tokens used from prompt cache
-    #[serde(default)]
-    pub cached_tokens: u32,
+    /// Number of cached tokens used from prompt cache. `None` if the reply leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u32>,
     /// Audio tokens if applicable
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_tokens: Option<u32>,
@@ -100,8 +100,11 @@ pub struct FileInput {
     pub file_id: String,
 }
 
-/// Tool call information
+/// Tool call information.
+///
+/// Decodes from its own fields and from a `tool_calls` entry of a chat completion.
 #[derive(Debug, Clone, Ser, De)]
+#[serde(from = "ToolCallWire")]
 pub struct ToolCall {
     /// Unique identifier for the tool call
     pub id: String,
@@ -109,6 +112,76 @@ pub struct ToolCall {
     pub name: String,
     /// Arguments passed to the tool
     pub arguments: serde_json::Value,
+}
+
+/// Wire shapes of [`ToolCall`]
+#[derive(De)]
+#[serde(untagged)]
+enum ToolCallWire {
+    /// A function call of a chat completion, whose arguments are JSON in a string
+    Function {
+        /// ID of the call
+        id: String,
+        /// Name and arguments
+        function: NamedArguments,
+    },
+    /// A custom tool's call in a chat completion, whose input is text
+    Custom {
+        /// ID of the call
+        id: String,
+        /// Name and input
+        custom: CustomInput,
+    },
+    /// The fields of [`ToolCall`]
+    Flat {
+        /// ID of the call
+        id: String,
+        /// Name of the tool
+        name: String,
+        /// Arguments
+        arguments: serde_json::Value,
+    },
+}
+
+/// The function part of a call
+#[derive(De)]
+struct NamedArguments {
+    /// Name of the function
+    name: String,
+    /// JSON, unless the model made a mistake
+    arguments: String,
+}
+
+/// The custom tool part of a call
+#[derive(De)]
+struct CustomInput {
+    /// Name of the tool
+    name: String,
+    /// Text for the tool
+    input: String,
+}
+
+impl From<ToolCallWire> for ToolCall {
+    fn from(wire: ToolCallWire) -> Self {
+        let (id, name, arguments) = match wire {
+            ToolCallWire::Function { id, function } => {
+                let arguments = serde_json::from_str(&function.arguments)
+                    .unwrap_or(serde_json::Value::String(function.arguments));
+                (id, function.name, arguments)
+            }
+            ToolCallWire::Custom { id, custom } => (id, custom.name, custom.input.into()),
+            ToolCallWire::Flat {
+                id,
+                name,
+                arguments,
+            } => (id, name, arguments),
+        };
+        Self {
+            id,
+            name,
+            arguments,
+        }
+    }
 }
 
 /// Default object type for responses

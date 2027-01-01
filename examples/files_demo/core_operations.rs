@@ -1,9 +1,10 @@
 //! Core file operations: upload, list, retrieve, download
 
+use crate::common::page_note;
+use crate::common::print_problem;
 use crate::files_demo::utilities::{DemoFiles, upload_file_with_logging};
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::models::files::{File, FilePurpose, ListFilesParams, SortOrder};
-use std::path::Path;
 use tokio::fs;
 
 /// Run core file management demos (1-4)
@@ -40,16 +41,6 @@ async fn upload_demo_files(
     files_api: &FilesApi,
     demo_files: &mut DemoFiles,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Upload fine-tuning file
-    upload_file_with_logging(
-        files_api,
-        "demo_fine_tune_data.jsonl",
-        FilePurpose::FineTune,
-        "fine-tuning data",
-        demo_files,
-    )
-    .await?;
-
     // Upload batch file
     upload_file_with_logging(
         files_api,
@@ -60,12 +51,12 @@ async fn upload_demo_files(
     )
     .await?;
 
-    // Upload assistants document
+    // Upload a document for file search
     upload_file_with_logging(
         files_api,
         "demo_document.md",
         FilePurpose::Assistants,
-        "assistants document",
+        "file search document",
         demo_files,
     )
     .await?;
@@ -98,14 +89,17 @@ async fn list_all_files(files_api: &FilesApi) {
             print_all_files_summary(&response);
             print_file_samples(&response.data);
         }
-        Err(e) => println!("      ❌ Failed to list files: {}", e),
+        Err(e) => {
+            print_problem(format_args!("      ❌ Failed to list files: {}", e));
+        }
     }
 }
 
 fn print_all_files_summary(response: &openai_rust_sdk::models::files::ListFilesResponse) {
     println!(
-        "      ✅ Found {} total files ({})",
+        "      ✅ Found {} files{} ({})",
         response.data.len(),
+        page_note(response.has_more),
         response.total_size_human_readable()
     );
 }
@@ -128,9 +122,9 @@ fn print_file_samples(files: &[openai_rust_sdk::models::files::File]) {
 
 async fn list_files_by_purposes(files_api: &FilesApi) {
     let purposes = [
-        FilePurpose::FineTune,
-        FilePurpose::Assistants,
         FilePurpose::Batch,
+        FilePurpose::Assistants,
+        FilePurpose::UserData,
     ];
 
     for purpose in &purposes {
@@ -148,7 +142,10 @@ async fn list_files_by_purpose(files_api: &FilesApi, purpose: &FilePurpose) {
             print_purpose_files_summary(&response, purpose);
             print_purpose_files_list(&response.data);
         }
-        Err(e) => println!("      ❌ Failed to list {} files: {}", purpose, e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to list {} files: {}",
+            purpose, e
+        )),
     }
 }
 
@@ -156,7 +153,12 @@ fn print_purpose_files_summary(
     response: &openai_rust_sdk::models::files::ListFilesResponse,
     purpose: &FilePurpose,
 ) {
-    println!("      ✅ Found {} {} files", response.data.len(), purpose);
+    println!(
+        "      ✅ Found {} {} files{}",
+        response.data.len(),
+        purpose,
+        page_note(response.has_more)
+    );
 }
 
 fn print_purpose_files_list(files: &[openai_rust_sdk::models::files::File]) {
@@ -181,7 +183,10 @@ async fn list_files_with_pagination(files_api: &FilesApi) {
             print_paginated_files_summary(&response);
             print_paginated_files_list(&response.data);
         }
-        Err(e) => println!("      ❌ Failed to list files with pagination: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to list files with pagination: {}",
+            e
+        )),
     }
 }
 
@@ -212,14 +217,20 @@ async fn retrieve_file_demo(
     println!("   📄 Retrieving file metadata for {}...", file_id);
     match files_api.retrieve_file(file_id).await {
         Ok(file) => display_file_metadata(&file),
-        Err(e) => println!("      ❌ Failed to retrieve file metadata: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to retrieve file metadata: {}",
+            e
+        )),
     }
 
     // Retrieve file content
     println!("   📄 Retrieving file content for {}...", file_id);
     match files_api.retrieve_file_content(file_id).await {
         Ok(content) => display_file_content_preview(&content),
-        Err(e) => println!("      ❌ Failed to retrieve file content: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to retrieve file content: {}",
+            e
+        )),
     }
 
     // Check if file exists
@@ -247,14 +258,14 @@ fn display_file_metadata(file: &File) {
 fn display_file_content_preview(content: &str) {
     println!(
         "      ✅ File content retrieved ({} characters)",
-        content.len()
+        content.chars().count()
     );
 
     // Show first few lines of content
     let lines: Vec<&str> = content.lines().take(3).collect();
     for (i, line) in lines.iter().enumerate() {
-        let display_line = if line.len() > 80 {
-            format!("{}...", &line[..77])
+        let display_line = if line.chars().count() > 80 {
+            format!("{}...", line.chars().take(77).collect::<String>())
         } else {
             line.to_string()
         };
@@ -280,10 +291,13 @@ async fn check_and_report_file_existence(
             if exists {
                 println!("      ✅ File exists and is accessible");
             } else {
-                println!("      ❌ File does not exist or is not accessible");
+                print_problem("      ❌ File does not exist or is not accessible");
             }
         }
-        Err(e) => println!("      ❌ Failed to check file existence: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to check file existence: {}",
+            e
+        )),
     }
     Ok(())
 }
@@ -292,31 +306,31 @@ async fn check_and_report_file_existence(
 async fn download_file_demo(
     files_api: &FilesApi,
     file_id: &str,
-    demo_files: &mut DemoFiles,
+    demo_files: &DemoFiles,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let download_path = format!("downloaded_{}.txt", file_id);
+    let name = format!("downloaded_{}.txt", file_id);
+    let download_path = demo_files.path(&name);
 
-    println!("   💾 Downloading file {} to {}...", file_id, download_path);
-    match files_api
-        .download_file(file_id, Path::new(&download_path))
-        .await
-    {
+    println!("   💾 Downloading file {} to {}...", file_id, name);
+    match files_api.download_file(file_id, &download_path).await {
         Ok(bytes_written) => {
-            println!(
-                "      ✅ Downloaded {} bytes to {}",
-                bytes_written, download_path
-            );
-            demo_files.add_local(download_path.clone());
+            println!("      ✅ Downloaded {} bytes to {}", bytes_written, name);
 
             // Verify the download by reading the file
-            if let Ok(content) = fs::read_to_string(&download_path).await {
-                println!(
+            match fs::read_to_string(&download_path).await {
+                Ok(content) => println!(
                     "      ✅ Downloaded file contains {} characters",
-                    content.len()
-                );
+                    content.chars().count()
+                ),
+                Err(e) => print_problem(format_args!(
+                    "      ❌ Failed to read the downloaded file: {}",
+                    e
+                )),
             }
         }
-        Err(e) => println!("      ❌ Failed to download file: {}", e),
+        Err(e) => {
+            print_problem(format_args!("      ❌ Failed to download file: {}", e));
+        }
     }
 
     Ok(())

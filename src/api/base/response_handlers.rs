@@ -1,27 +1,65 @@
 //! Response handling and error conversion functionality
 
 use crate::api::base::client::HttpClient;
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, read_json, redact};
 use serde::de::DeserializeOwned;
 
+/// Convert an error that came up while reading a reply
+pub(crate) fn body_error(error: reqwest::Error) -> OpenAIError {
+    if error.is_timeout() {
+        OpenAIError::Timeout("the reply didn't arrive completely in time".to_string())
+    } else {
+        error.into()
+    }
+}
+
+/// Like [`body_error`], with a description of what was being read
+pub(crate) fn described_body_error(context: &str, error: reqwest::Error) -> OpenAIError {
+    if error.is_timeout() {
+        body_error(error)
+    } else {
+        OpenAIError::RequestError(format!("{context}: {error}"))
+    }
+}
+
+/// Whether a `Content-Type` value names this media type. Its case and parameters, such as
+/// `charset`, don't matter.
+pub(crate) fn is_media_type(content_type: &str, expected: &str) -> bool {
+    let media_type = content_type.split(';').next().unwrap_or_default();
+    media_type.trim().eq_ignore_ascii_case(expected)
+}
+
 impl HttpClient {
+    /// Read the whole body of a reply, whatever it holds
+    pub(crate) async fn read_bytes(&self, response: reqwest::Response) -> Result<bytes::Bytes> {
+        let status = response.status();
+        if status.is_success() {
+            response.bytes().await.map_err(body_error)
+        } else {
+            self.handle_error_response(response, status).await
+        }
+    }
+
     /// Handle error response by extracting text and parsing as API error
     pub(crate) async fn handle_error_response<T>(
         &self,
         response: reqwest::Response,
         status: reqwest::StatusCode,
     ) -> Result<T> {
-        let error_text = response
-            .text()
-            .await
-            .unwrap_or_else(|_| "Unknown error".to_string());
+        // The timeout of a streamed request ends with its headers, so it's applied anew.
+        let text = async { response.text().await.ok() };
+        let error_text = match self.options().timeout {
+            Some(limit) => tokio::time::timeout(limit, text).await.ok().flatten(),
+            None => text.await,
+        }
+        .unwrap_or_else(|| "Unknown error".to_string());
 
         // Try to parse as API error response
         serde_json::from_str::<crate::error::ApiErrorResponse>(&error_text).map_or_else(
             |_| {
                 Err(OpenAIError::ApiError {
                     status: status.as_u16(),
-                    message: error_text,
+                    message: redact(error_text),
                 })
             },
             |api_error| Err(OpenAIError::from_api_response(status.as_u16(), api_error)),
@@ -36,9 +74,15 @@ impl HttpClient {
         let status = response.status();
 
         if status.is_success() {
-            let text = response.text().await?;
-            serde_json::from_str(&text).map_err(|e| {
-                OpenAIError::ParseError(format!("Failed to parse response: {e}. Response: {text}"))
+            let text = response.text().await.map_err(body_error)?;
+            let body = if text.trim().is_empty() {
+                "null"
+            } else {
+                &text
+            };
+            read_json(body).map_err(|e| {
+                // The reply itself may be private, so the error says only what is wrong with it.
+                OpenAIError::ParseError(format!("Failed to parse response: {e}"))
             })
         } else {
             self.handle_error_response(response, status).await
@@ -61,11 +105,9 @@ impl HttpClient {
         R: 'static,
     {
         if status.is_success() {
-            extractor(response).await.map_err(crate::map_err!(
-                RequestError,
-                error_context,
-                to_string
-            ))
+            extractor(response)
+                .await
+                .map_err(|error| described_body_error(error_context, error))
         } else {
             self.handle_error_response(response, status).await
         }
@@ -76,7 +118,9 @@ impl HttpClient {
         let url = self.build_simple_url(path);
         let headers = self.build_headers()?;
 
-        let response = self.client().get(&url).headers(headers).send().await?;
+        let response = self
+            .send_managed(self.client().get(&url).headers(headers))
+            .await?;
         let status = response.status();
 
         self.extract_raw_content(
@@ -93,7 +137,9 @@ impl HttpClient {
         let url = self.build_simple_url(path);
         let headers = self.build_headers()?;
 
-        let response = self.client().get(&url).headers(headers).send().await?;
+        let response = self
+            .send_managed(self.client().get(&url).headers(headers))
+            .await?;
         let status = response.status();
 
         self.extract_raw_content(
@@ -118,11 +164,7 @@ impl HttpClient {
         let headers = self.build_headers()?;
 
         let response = self
-            .client()
-            .post(&url)
-            .headers(headers)
-            .json(body)
-            .send()
+            .send_managed(self.client().post(&url).headers(headers).json(body))
             .await?;
 
         let status = response.status();
@@ -134,9 +176,10 @@ impl HttpClient {
                 .unwrap_or("application/octet-stream")
                 .to_string();
 
-            let bytes = response.bytes().await.map_err(|e| {
-                OpenAIError::RequestError(format!("Failed to read response bytes: {e}"))
-            })?;
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|error| described_body_error("Failed to read response bytes", error))?;
 
             Ok((bytes.to_vec(), content_type))
         } else {

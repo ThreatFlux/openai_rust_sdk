@@ -14,6 +14,8 @@ use openai_rust_sdk::{
 };
 use std::env;
 
+mod common;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("GPT-5 Advanced Features Demo");
@@ -30,7 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_examples(api_key).await?;
     }
 
-    Ok(())
+    Ok(common::finish()?)
 }
 
 async fn run_examples(api_key: String) -> Result<(), Box<dyn std::error::Error>> {
@@ -72,9 +74,9 @@ async fn demo_minimal_reasoning(api: &GPT5Api) -> Result<(), Box<dyn std::error:
     println!("1. Minimal Reasoning (Fastest Response)");
     println!("----------------------------------------");
     let response = api
-        .create_minimal_response(models::GPT_5, "Write a haiku about code.")
+        .create_minimal_response(models::GPT_6_2_SOL, "Write a haiku about code.")
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::checked_answer(&response));
     Ok(())
 }
 
@@ -82,9 +84,9 @@ async fn demo_fast_response(api: &GPT5Api) -> Result<(), Box<dyn std::error::Err
     println!("2. Fast Response with Low Verbosity");
     println!("------------------------------------");
     let response = api
-        .create_fast_response(models::GPT_5, "What is 42?", Verbosity::Low)
+        .create_fast_response(models::GPT_6_2_SOL, "What is 42?", Verbosity::Low)
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::checked_answer(&response));
     Ok(())
 }
 
@@ -97,7 +99,7 @@ async fn demo_complex_reasoning(api: &GPT5Api) -> Result<(), Box<dyn std::error:
             Some("Think step by step and show your calculations.".to_string()),
         )
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::checked_answer(&response));
     Ok(())
 }
 
@@ -110,27 +112,27 @@ async fn demo_coding_task(api: &GPT5Api) -> Result<(), Box<dyn std::error::Error
             Verbosity::Medium,
         )
         .await?;
-    println!("Response:\n{}\n", response.output_text());
+    println!("Response:\n{}\n", common::checked_answer(&response));
     Ok(())
 }
 
 async fn demo_cost_optimized(api: &GPT5Api) -> Result<(), Box<dyn std::error::Error>> {
-    println!("5. Cost-Optimized Response (GPT-5-mini)");
+    println!("5. Cost-Optimized Response (GPT-6.1 Terra)");
     println!("----------------------------------------");
     let response = api
         .create_cost_optimized_response("Explain photosynthesis in simple terms.")
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::checked_answer(&response));
     Ok(())
 }
 
 async fn demo_high_throughput(api: &GPT5Api) -> Result<(), Box<dyn std::error::Error>> {
-    println!("6. High-Throughput Response (GPT-5-nano)");
+    println!("6. High-Throughput Response (GPT-6 Luna)");
     println!("-----------------------------------------");
     let response = api
         .create_high_throughput_response("Classify this sentiment: 'I love this product!'")
         .await?;
-    println!("Response: {}\n", response.output_text());
+    println!("Response: {}\n", common::checked_answer(&response));
     Ok(())
 }
 
@@ -139,25 +141,30 @@ async fn demo_multi_turn_conversation(api: &GPT5Api) -> Result<(), Box<dyn std::
     println!("-------------------------------------------------");
     let first_response = api
         .create_reasoned_response(
-            models::GPT_5,
+            models::GPT_6_2_SOL,
             "What are the key principles of functional programming?",
             ReasoningEffort::Medium,
             Verbosity::Medium,
         )
         .await?;
-    println!("First response: {}", first_response.output_text());
+    println!(
+        "First response: {}",
+        common::checked_answer(&first_response)
+    );
 
     // Continue conversation using previous response ID
     if let Some(response_id) = first_response.id {
         let followup = api
             .continue_conversation(
-                models::GPT_5,
+                models::GPT_6_2_SOL,
                 "How do these principles apply to Rust?",
                 response_id,
                 ReasoningEffort::Low, // Less reasoning needed due to context
             )
             .await?;
-        println!("Follow-up: {}\n", followup.output_text());
+        println!("Follow-up: {}\n", common::checked_answer(&followup));
+    } else {
+        common::print_problem("⚠️ The reply has no ID, so there is no follow-up.\n");
     }
     Ok(())
 }
@@ -166,13 +173,12 @@ fn demo_request_builder() -> Result<(), Box<dyn std::error::Error>> {
     println!("8. Request Builder Pattern");
     println!("--------------------------");
     let request = GPT5RequestBuilder::new()
-        .gpt5()
+        .gpt6_sol()
         .input("Explain quantum computing to a 10-year-old.")
         .instructions("Use simple analogies and avoid technical jargon.")
         .low_reasoning() // Simple explanation doesn't need complex reasoning
         .high_verbosity() // Detailed explanation needed
-        .temperature(0.7)
-        .max_tokens(500)
+        .max_tokens(2000)
         .build()?;
 
     println!("Built request for model: {}", request.model);
@@ -230,16 +236,17 @@ fn demo_mode() {
 }
 
 fn print_demo_header() {
-    println!("Demo Mode - Showing GPT-5 Configuration Examples");
+    println!("Demo Mode - Showing Configuration Examples");
     println!("=================================================\n");
 }
 
 fn show_reasoning_levels() {
     println!("1. Reasoning Effort Levels:");
-    println!("   - Minimal: Fastest time-to-first-token, best for simple tasks");
+    println!("   - None: No reasoning, where the model allows it (GPT-6 Luna and Terra)");
     println!("   - Low: Balance of speed and quality");
     println!("   - Medium: Default, good for most tasks");
-    println!("   - High: Most thorough reasoning for complex problems\n");
+    println!("   - High: More thorough reasoning for complex problems");
+    println!("   - XHigh and Max: The most reasoning, where the model supports them\n");
 }
 
 fn show_verbosity_control() {
@@ -250,18 +257,18 @@ fn show_verbosity_control() {
 }
 
 fn show_model_family() {
-    println!("3. GPT-5 Model Family:");
+    println!("3. GPT-6 Model Family:");
     println!(
         "   - {}: Best for complex reasoning and code",
-        models::GPT_5
+        models::GPT_6_2_SOL
     );
     println!(
         "   - {}: Cost-optimized, balanced capabilities",
-        models::GPT_5_MINI
+        models::GPT_6_1_TERRA
     );
     println!(
         "   - {}: High-throughput, simple tasks\n",
-        models::GPT_5_NANO
+        models::GPT_6_LUNA
     );
 }
 
@@ -275,51 +282,49 @@ fn show_optimal_settings() {
 
 fn show_coding_settings() {
     println!("   Coding:");
-    println!("     - Model: {}", models::GPT_5);
+    println!("     - Model: {}", models::GPT_6_2_SOL);
     println!("     - Reasoning: Medium");
-    println!("     - Verbosity: Medium-High\n");
+    println!("     - Verbosity: Medium\n");
 }
 
 fn show_quick_answer_settings() {
     println!("   Quick Answers:");
     println!(
         "     - Model: {} or {}",
-        models::GPT_5_MINI,
-        models::GPT_5_NANO
+        models::GPT_6_1_TERRA,
+        models::GPT_6_LUNA
     );
-    println!("     - Reasoning: Minimal");
+    println!("     - Reasoning: Low");
     println!("     - Verbosity: Low\n");
 }
 
 fn show_analysis_settings() {
     println!("   Complex Analysis:");
-    println!("     - Model: {}", models::GPT_5);
+    println!("     - Model: {}", models::GPT_6_2_SOL);
     println!("     - Reasoning: High");
     println!("     - Verbosity: High\n");
 }
 
 fn show_chat_settings() {
     println!("   Chat Applications:");
-    println!("     - Model: {}", models::GPT_5_CHAT_LATEST);
+    println!("     - Model: {}", models::GPT_5_6_SOL);
     println!("     - Reasoning: Low-Medium");
     println!("     - Verbosity: Medium\n");
 }
 
 fn demonstrate_request_builder() {
-    println!("5. Building a GPT-5 Request:");
+    println!("5. Building a Request:");
     let request = GPT5RequestBuilder::new()
-        .gpt5_mini()
+        .gpt6_terra()
         .input("Example input")
-        .minimal_reasoning()
+        .low_reasoning()
         .low_verbosity()
-        .temperature(0.3)
         .build()
         .unwrap();
 
     println!("   Model: {}", request.model);
     println!("   Reasoning: {:?}", request.reasoning);
-    println!("   Text: {:?}", request.text);
-    println!("   Temperature: {:?}\n", request.temperature);
+    println!("   Text: {:?}\n", request.text);
 }
 
 fn show_advanced_features() {
@@ -335,8 +340,8 @@ fn show_conversation_features() {
 }
 
 fn show_function_calling_features() {
-    println!("7. Function Calling with GPT-5:");
-    println!("   - Use minimal reasoning for tool selection");
+    println!("7. Function Calling:");
+    println!("   - Use low reasoning for tool selection");
     println!("   - Faster tool calls with low verbosity");
     println!("   - Preambles for transparency\n");
 }

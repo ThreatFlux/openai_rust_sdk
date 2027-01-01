@@ -5,54 +5,251 @@
 mod file_metadata;
 pub use file_metadata::{ContainerFileMetadata, ContainerFileMetadataList};
 
+use crate::models::shapes::{Page, Secret, Unmodeled, setters, string_enum};
 use crate::{De, Ser};
-use serde::{self, Deserialize, Serialize};
+use base64::Engine as _;
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 
-/// Container configuration for creation
+/// Creates a container.
+///
+/// ```rust
+/// use openai_rust_sdk::models::containers::{
+///     ContainerConfig, ContainerMemoryLimit, ContainerNetworkPolicy,
+/// };
+///
+/// let config = ContainerConfig::new("analysis")
+///     .with_memory_limit(ContainerMemoryLimit::FourGb)
+///     .with_expires_after_minutes(20)
+///     .with_network_policy(ContainerNetworkPolicy::allowlist(["pypi.org"]));
+/// ```
 #[derive(Debug, Clone, Ser, De)]
+#[non_exhaustive]
 pub struct ContainerConfig {
-    /// Container name (optional)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    /// Name of the container
+    pub name: String,
 
-    /// Container metadata
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, serde_json::Value>>,
+    /// IDs of uploaded files to copy into the container
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_ids: Option<Vec<String>>,
 
-    /// Python version to use (e.g., "3.9", "3.10", "3.11")
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub python_version: Option<String>,
+    /// How long the container lives without activity
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_after: Option<ContainerExpiration>,
 
-    /// Pre-installed libraries
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub libraries: Option<Vec<String>>,
+    /// Skills to make available
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<ContainerSkill>>,
 
-    /// Memory limit in MB
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub memory_limit_mb: Option<u32>,
+    /// Memory limit. The API defaults to 1 GB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_limit: Option<ContainerMemoryLimit>,
 
-    /// CPU limit (0.5, 1.0, 2.0, etc.)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cpu_limit: Option<f32>,
-
-    /// Container expiration time in minutes (default: 20)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expiration_minutes: Option<u32>,
+    /// Outbound network access
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_policy: Option<ContainerNetworkPolicy>,
 }
 
-impl Default for ContainerConfig {
-    fn default() -> Self {
+impl ContainerConfig {
+    /// Configure a container with this name
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
-            name: None,
-            metadata: None,
-            python_version: Some("3.11".to_string()),
-            libraries: None,
-            memory_limit_mb: None,
-            cpu_limit: None,
-            expiration_minutes: None,
+            name: name.into(),
+            file_ids: None,
+            expires_after: None,
+            skills: None,
+            memory_limit: None,
+            network_policy: None,
         }
     }
+
+    /// Let the container expire after this many minutes without activity
+    #[must_use]
+    pub fn with_expires_after_minutes(self, minutes: u32) -> Self {
+        self.with_expires_after(ContainerExpiration::minutes(minutes))
+    }
+}
+
+setters! {
+    ContainerConfig {
+        with_file_ids(file_ids: Vec<String>);
+        with_expires_after(expires_after: ContainerExpiration);
+        with_skills(skills: Vec<ContainerSkill>);
+        with_memory_limit(memory_limit: ContainerMemoryLimit);
+        with_network_policy(network_policy: ContainerNetworkPolicy);
+    }
+}
+
+/// How long a container lives without activity
+#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
+pub struct ContainerExpiration {
+    /// Start of the countdown, always `last_active_at`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
+
+    /// Minutes until the container expires
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
+}
+
+impl ContainerExpiration {
+    /// Expire after this many minutes without activity
+    #[must_use]
+    pub fn minutes(minutes: u32) -> Self {
+        Self {
+            anchor: Some("last_active_at".to_string()),
+            minutes: Some(minutes),
+        }
+    }
+}
+
+string_enum! {
+    /// Memory limit of a container
+    pub enum ContainerMemoryLimit {
+        /// 1 GB
+        OneGb = "1g",
+        /// 4 GB
+        FourGb = "4g",
+        /// 16 GB
+        SixteenGb = "16g",
+        /// 64 GB
+        SixtyFourGb = "64g",
+    }
+}
+
+/// Outbound network access of a container
+#[derive(Debug, Clone, Ser, De)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ContainerNetworkPolicy {
+    /// No outbound access
+    Disabled,
+    /// Access to the listed domains only
+    Allowlist {
+        /// Domains the container may reach
+        #[serde(default)]
+        allowed_domains: Vec<String>,
+        /// Secrets to add to requests to these domains. Replies leave them out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        domain_secrets: Option<Vec<ContainerDomainSecret>>,
+    },
+    /// A policy this SDK doesn't model, as received
+    #[serde(untagged)]
+    Other(Unmodeled<Value>),
+}
+
+impl ContainerNetworkPolicy {
+    /// Allow access to these domains only
+    #[must_use]
+    pub fn allowlist<D: Into<String>>(domains: impl IntoIterator<Item = D>) -> Self {
+        Self::Allowlist {
+            allowed_domains: domains.into_iter().map(Into::into).collect(),
+            domain_secrets: None,
+        }
+    }
+}
+
+/// A secret that is added to requests to one domain
+#[derive(Debug, Clone, Ser, De)]
+#[non_exhaustive]
+pub struct ContainerDomainSecret {
+    /// Domain that receives the secret
+    pub domain: String,
+    /// Name of the secret inside the container
+    pub name: String,
+    /// The secret itself
+    pub value: Secret,
+}
+
+impl ContainerDomainSecret {
+    /// Add a secret for a domain
+    #[must_use]
+    pub fn new(
+        domain: impl Into<String>,
+        name: impl Into<String>,
+        value: impl Into<Secret>,
+    ) -> Self {
+        Self {
+            domain: domain.into(),
+            name: name.into(),
+            value: value.into(),
+        }
+    }
+}
+
+/// A skill to make available in a container
+#[derive(Debug, Clone, Ser, De)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ContainerSkill {
+    /// A skill created with the Skills API
+    SkillReference {
+        /// ID of the skill
+        skill_id: String,
+        /// Version number or `latest`. The skill's default version if absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
+    /// A skill sent with the request
+    Inline {
+        /// Name of the skill
+        name: String,
+        /// What the skill does
+        description: String,
+        /// The skill as a zip bundle
+        source: InlineSkillSource,
+    },
+}
+
+impl ContainerSkill {
+    /// Use the default version of a skill
+    #[must_use]
+    pub fn reference(skill_id: impl Into<String>) -> Self {
+        Self::SkillReference {
+            skill_id: skill_id.into(),
+            version: None,
+        }
+    }
+
+    /// Use one version of a skill
+    #[must_use]
+    pub fn reference_version(skill_id: impl Into<String>, version: impl Into<String>) -> Self {
+        Self::SkillReference {
+            skill_id: skill_id.into(),
+            version: Some(version.into()),
+        }
+    }
+
+    /// Send a skill as zip bytes
+    #[must_use]
+    pub fn inline_zip(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        zip: impl AsRef<[u8]>,
+    ) -> Self {
+        Self::Inline {
+            name: name.into(),
+            description: description.into(),
+            source: InlineSkillSource {
+                type_field: "base64".to_string(),
+                media_type: "application/zip".to_string(),
+                data: base64::engine::general_purpose::STANDARD.encode(zip),
+            },
+        }
+    }
+}
+
+/// A zip bundle sent as base64
+#[derive(Debug, Clone, Ser, De)]
+pub struct InlineSkillSource {
+    /// Encoding, always `base64`
+    #[serde(rename = "type")]
+    pub type_field: String,
+    /// Media type, always `application/zip`
+    pub media_type: String,
+    /// The encoded bundle
+    pub data: String,
 }
 
 /// Container instance
@@ -61,11 +258,11 @@ pub struct Container {
     /// Unique container ID
     pub id: String,
 
-    /// Container object type
+    /// Object type, always `container`
     pub object: String,
 
     /// Container name
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 
     /// Container status
@@ -75,135 +272,56 @@ pub struct Container {
     pub created_at: u64,
 
     /// Last activity timestamp
-    pub last_activity_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active_at: Option<u64>,
 
-    /// Expiration timestamp
-    pub expires_at: u64,
+    /// How long the container lives without activity
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_after: Option<ContainerExpiration>,
 
-    /// Python version
-    pub python_version: String,
+    /// Memory limit
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_limit: Option<ContainerMemoryLimit>,
 
-    /// Installed libraries
-    #[serde(default)]
-    pub libraries: Vec<String>,
+    /// Outbound network access
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_policy: Option<ContainerNetworkPolicy>,
 
-    /// Container metadata
-    #[serde(default)]
-    pub metadata: HashMap<String, serde_json::Value>,
-
-    /// Files in the container
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub files: Option<Vec<ContainerFile>>,
-
-    /// Memory usage in MB
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub memory_usage_mb: Option<u32>,
-
-    /// CPU usage percentage
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cpu_usage_percent: Option<f32>,
+    /// Fields this SDK doesn't model
+    #[serde(flatten)]
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
-/// Container status
-#[derive(Debug, Clone, Ser, De, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum ContainerStatus {
-    /// Container is being created
-    Creating,
-    /// Container is ready for use
-    Active,
-    /// Container is idle (no recent activity)
-    Idle,
-    /// Container is expired
-    Expired,
-    /// Container is being deleted
-    Deleting,
-    /// Container has an error
-    Error,
+string_enum! {
+    /// Container status. The API doesn't publish a closed list of values.
+    pub enum ContainerStatus {
+        /// Ready for use
+        Running = "running",
+        /// Ready for use
+        Active = "active",
+        /// Expired after a time without activity
+        Expired = "expired",
+        /// Deleted
+        Deleted = "deleted",
+    }
 }
 
-/// File in a container
-#[derive(Debug, Clone, Ser, De)]
-pub struct ContainerFile {
-    /// File ID
-    pub id: String,
+/// Old name of [`ContainerFileMetadata`]
+#[deprecated(since = "4.0.0", note = "use ContainerFileMetadata")]
+pub type ContainerFile = ContainerFileMetadata;
 
-    /// File object type
-    pub object: String,
-
-    /// File name
-    pub filename: String,
-
-    /// File size in bytes
-    pub size: u64,
-
-    /// File MIME type
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mime_type: Option<String>,
-
-    /// Creation timestamp
-    pub created_at: u64,
-
-    /// Last modified timestamp
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub modified_at: Option<u64>,
-
-    /// File path in container
-    pub path: String,
-
-    /// Whether file is readable
-    #[serde(default = "default_true")]
-    pub readable: bool,
-
-    /// Whether file is writable
-    #[serde(default = "default_true")]
-    pub writable: bool,
-
-    /// Whether file is executable
-    #[serde(default)]
-    pub executable: bool,
-}
-
-/// Default serde helper that enables read/write flags when omitted.
-fn default_true() -> bool {
-    true
-}
+/// Old name of [`ContainerFileMetadataList`]
+#[deprecated(since = "4.0.0", note = "use ContainerFileMetadataList")]
+pub type ContainerFileList = ContainerFileMetadataList;
 
 /// List of containers
-#[derive(Debug, Clone, Ser, De)]
-pub struct ContainerList {
-    /// List object type
-    pub object: String,
-
-    /// List of containers
-    pub data: Vec<Container>,
-
-    /// First container ID in the list
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-
-    /// Last container ID in the list
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-
-    /// Whether there are more containers
-    pub has_more: bool,
-}
-
-/// List of files in a container
-#[derive(Debug, Clone, Ser, De)]
-pub struct ContainerFileList {
-    /// List object type
-    pub object: String,
-
-    /// List of files
-    pub data: Vec<ContainerFile>,
-
-    /// Total number of files
-    pub total: u32,
-}
+pub type ContainerList = Page<Container>;
 
 /// Code execution request
+#[deprecated(
+    since = "4.0.0",
+    note = "the API has no endpoint that runs code in a container; use the code_interpreter tool with ResponsesApiV2"
+)]
 #[derive(Debug, Clone, Ser, De)]
 pub struct CodeExecutionRequest {
     /// Python code to execute
@@ -219,12 +337,21 @@ pub struct CodeExecutionRequest {
 }
 
 /// Code execution result
+#[deprecated(
+    since = "4.0.0",
+    note = "the API has no endpoint that runs code in a container; use the code_interpreter tool with ResponsesApiV2"
+)]
+#[allow(deprecated)] // Refers to other deprecated types.
 #[derive(Debug, Clone, Ser, De)]
 pub struct CodeExecutionResult {
     /// Execution ID
     pub id: String,
 
     /// Execution status
+    #[deprecated(
+        since = "4.0.0",
+        note = "the API has no endpoint that runs code in a container; use the code_interpreter tool with ResponsesApiV2"
+    )]
     pub status: ExecutionStatus,
 
     /// Standard output
@@ -245,11 +372,11 @@ pub struct CodeExecutionResult {
 
     /// Files created during execution
     #[serde(default)]
-    pub created_files: Vec<ContainerFile>,
+    pub created_files: Vec<ContainerFileMetadata>,
 
     /// Files modified during execution
     #[serde(default)]
-    pub modified_files: Vec<ContainerFile>,
+    pub modified_files: Vec<ContainerFileMetadata>,
 
     /// Execution error if any
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -265,6 +392,10 @@ pub struct CodeExecutionResult {
 }
 
 /// Execution status
+#[deprecated(
+    since = "4.0.0",
+    note = "the API has no endpoint that runs code in a container; use the code_interpreter tool with ResponsesApiV2"
+)]
 #[derive(Debug, Clone, Ser, De, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionStatus {
@@ -281,6 +412,10 @@ pub enum ExecutionStatus {
 }
 
 /// Code citation for tracking sources
+#[deprecated(
+    since = "4.0.0",
+    note = "the API has no endpoint that runs code in a container; use the code_interpreter tool with ResponsesApiV2"
+)]
 #[derive(Debug, Clone, Ser, De)]
 pub struct CodeCitation {
     /// Citation type (e.g., "file", "url", "library")
@@ -299,30 +434,30 @@ pub struct CodeCitation {
 }
 
 /// Parameters for listing containers
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct ListContainersParams {
     /// Maximum number of containers to return
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
 
-    /// Starting container ID for pagination
+    /// Container ID to list after
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
-
-    /// Ending container ID for pagination
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<String>,
-
-    /// Filter by status
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<ContainerStatus>,
 
     /// Order by creation date ("asc" or "desc")
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order: Option<String>,
+
+    /// Only containers with this name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// Enhanced Code Interpreter configuration with container support
+#[deprecated(
+    since = "4.0.0",
+    note = "no request takes this type; configure the code_interpreter tool of ResponsesApiV2"
+)]
 #[derive(Debug, Clone, Ser, De)]
 pub struct EnhancedCodeInterpreterConfig {
     /// Container mode: "auto" or "explicit"
@@ -374,110 +509,24 @@ pub enum ContainerMode {
     Explicit,
 }
 
-/// Builder for container configuration
-pub struct ContainerBuilder {
-    /// The container configuration being built
-    config: ContainerConfig,
-}
-
-impl Default for ContainerBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ContainerBuilder {
-    /// Create a new container builder
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            config: ContainerConfig::default(),
-        }
-    }
-
-    /// Set container name
-    pub fn name(mut self, name: impl Into<String>) -> Self {
-        self.config.name = Some(name.into());
-        self
-    }
-
-    /// Set Python version
-    pub fn python_version(mut self, version: impl Into<String>) -> Self {
-        self.config.python_version = Some(version.into());
-        self
-    }
-
-    /// Add libraries
-    #[must_use]
-    pub fn libraries(mut self, libs: Vec<String>) -> Self {
-        self.config.libraries = Some(libs);
-        self
-    }
-
-    /// Add a single library
-    pub fn add_library(mut self, lib: impl Into<String>) -> Self {
-        let libs = self.config.libraries.get_or_insert_with(Vec::new);
-        libs.push(lib.into());
-        self
-    }
-
-    /// Set memory limit in MB
-    #[must_use]
-    pub fn memory_limit_mb(mut self, limit: u32) -> Self {
-        self.config.memory_limit_mb = Some(limit);
-        self
-    }
-
-    /// Set CPU limit
-    #[must_use]
-    pub fn cpu_limit(mut self, limit: f32) -> Self {
-        self.config.cpu_limit = Some(limit);
-        self
-    }
-
-    /// Set expiration time in minutes
-    #[must_use]
-    pub fn expiration_minutes(mut self, minutes: u32) -> Self {
-        self.config.expiration_minutes = Some(minutes);
-        self
-    }
-
-    /// Add metadata
-    pub fn metadata(mut self, key: impl Into<String>, value: serde_json::Value) -> Self {
-        let metadata = self.config.metadata.get_or_insert_with(HashMap::new);
-        metadata.insert(key.into(), value);
-        self
-    }
-
-    /// Build the container configuration
-    #[must_use]
-    pub fn build(self) -> ContainerConfig {
-        self.config
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn test_container_builder() {
-        let config = ContainerBuilder::new()
-            .name("test-container")
-            .python_version("3.11")
-            .add_library("numpy")
-            .add_library("pandas")
-            .memory_limit_mb(1024)
-            .cpu_limit(2.0)
-            .build();
-
-        assert_eq!(config.name, Some("test-container".to_string()));
-        assert_eq!(config.python_version, Some("3.11".to_string()));
+    fn inline_skills_are_sent_as_base64_zip() {
+        let skill = ContainerSkill::inline_zip("csv", "Reads CSV files", b"PK");
         assert_eq!(
-            config.libraries,
-            Some(vec!["numpy".to_string(), "pandas".to_string()])
+            serde_json::to_value(skill).unwrap(),
+            json!({"type": "inline", "name": "csv", "description": "Reads CSV files",
+                "source": {"type": "base64", "media_type": "application/zip", "data": "UEs="}})
         );
-        assert_eq!(config.memory_limit_mb, Some(1024));
-        assert_eq!(config.cpu_limit, Some(2.0));
+    }
+
+    #[test]
+    fn domain_secrets_stay_out_of_debug_output() {
+        let secret = ContainerDomainSecret::new("example.com", "TOKEN", "hunter2");
+        assert!(!format!("{secret:?}").contains("hunter2"));
     }
 }

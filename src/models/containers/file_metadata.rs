@@ -1,5 +1,6 @@
 //! Current container-file metadata, separate from the legacy helper models.
 
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,7 +25,7 @@ pub struct ContainerFileMetadata {
     pub source: String,
     /// Additional server metadata.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// A cursor-paginated page of current container-file metadata.
@@ -42,5 +43,5 @@ pub struct ContainerFileMetadataList {
     pub has_more: bool,
     /// Additional page metadata.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }

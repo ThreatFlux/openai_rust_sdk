@@ -3,6 +3,8 @@
 //! This module contains all methods related to managing messages within threads,
 //! including creation, retrieval, modification, and listing operations.
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use super::{
     client::ThreadsApi,
     types::{ListMessagesParams, ListMessagesResponse, Message, MessageRequest},

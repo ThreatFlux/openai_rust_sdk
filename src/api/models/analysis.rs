@@ -2,7 +2,7 @@
 //!
 //! Advanced analysis, cost estimation, and recommendation functionality for the Models API.
 
-use super::{client::ModelsApi, types::ModelStatistics};
+use super::{ModelUtils, client::ModelsApi, types::ModelStatistics};
 use crate::error::Result;
 use crate::models::models::{Model, ModelCapabilities, ModelRequirements};
 use std::collections::HashMap;
@@ -23,25 +23,7 @@ impl ModelsApi {
         let best_model = suitable_models
             .into_iter()
             .filter(|m| !m.is_deprecated())
-            .max_by(|a, b| {
-                let a_caps = a.capabilities();
-                let b_caps = b.capabilities();
-
-                // First priority: tier
-                match a_caps.tier.partial_cmp(&b_caps.tier) {
-                    Some(std::cmp::Ordering::Equal) => {
-                        // Second priority: max tokens (if available)
-                        match (a_caps.max_tokens, b_caps.max_tokens) {
-                            (Some(a_tokens), Some(b_tokens)) => a_tokens.cmp(&b_tokens),
-                            (Some(_), None) => std::cmp::Ordering::Greater,
-                            (None, Some(_)) => std::cmp::Ordering::Less,
-                            (None, None) => a.created.cmp(&b.created),
-                        }
-                    }
-                    Some(ordering) => ordering,
-                    None => a.created.cmp(&b.created),
-                }
-            });
+            .min_by(ModelUtils::compare_by_preference);
 
         Ok(best_model)
     }

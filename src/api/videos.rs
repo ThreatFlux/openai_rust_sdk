@@ -1,7 +1,12 @@
 //! # Videos (Sora) API
 //!
+//! **Closed:** OpenAI shut this API down on September 24, 2026, without a replacement, and every
+//! call fails.
+//!
 //! Client for the OpenAI Videos API (Sora), which allows you to generate,
 //! retrieve, list, and delete AI-generated videos.
+
+#![allow(deprecated)] // The client stays callable until it is removed.
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
@@ -13,6 +18,10 @@ use crate::models::videos::{
 use serde_json::Value;
 
 /// Videos API client for Sora video generation
+#[deprecated(
+    since = "4.0.0",
+    note = "the Videos API closed on 2026-09-24 without a replacement"
+)]
 pub struct VideosApi {
     /// Shared HTTP client for making requests
     client: HttpClient,

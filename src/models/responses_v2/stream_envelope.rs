@@ -1,7 +1,9 @@
 //! Lossless events preserve fields absent from the compatibility event enum.
 
 use super::ResponseStreamEvent;
-use crate::error::{OpenAIError, Result};
+use super::multi_agent::agent_name;
+use crate::error::{OpenAIError, Result, read_value};
+use crate::models::shapes::Unmodeled;
 use serde_json::{Map, Value};
 
 /// A typed Responses event together with its original wire payload.
@@ -14,7 +16,7 @@ pub struct ResponseStreamEnvelope {
     /// Parsed compatibility event.
     pub event: ResponseStreamEvent,
     /// Complete original JSON event, including unknown properties.
-    pub payload: Value,
+    pub payload: Unmodeled<Value>,
     /// JSON `type` discriminator.
     pub event_type: String,
     /// Sequence number when supplied by the service.
@@ -38,10 +40,10 @@ impl ResponseStreamEnvelope {
             .to_owned();
         let sequence_number = parse_sequence_number(&payload)?;
         let normalized = normalize_error(&event_type, &payload)?;
-        let event = serde_json::from_value(normalized)?;
+        let event = read_value(&normalized).map_err(OpenAIError::Json)?;
         Ok(Self {
             event,
-            payload,
+            payload: payload.into(),
             event_type,
             sequence_number,
             sse_event: String::new(),
@@ -50,8 +52,32 @@ impl ResponseStreamEnvelope {
         })
     }
 
+    /// ID of the output item that the event belongs to
+    #[must_use]
+    pub fn item_id(&self) -> Option<&str> {
+        self.payload.get("item_id")?.as_str()
+    }
+
+    /// Index of the content part that the event belongs to
+    #[must_use]
+    pub fn content_index(&self) -> Option<u64> {
+        self.payload.get("content_index")?.as_u64()
+    }
+
+    /// Log probabilities of the text in the event
+    #[must_use]
+    pub fn logprobs(&self) -> Option<&Vec<Value>> {
+        self.payload.get("logprobs")?.as_array()
+    }
+
+    /// Name of the agent behind the event in a multi-agent response
+    #[must_use]
+    pub fn agent_name(&self) -> Option<&str> {
+        agent_name(self.payload.get("agent"))
+    }
+
     /// Attach transport metadata to a decoded JSON event.
-    pub(crate) fn from_sse(event: eventsource_stream::Event) -> Result<Self> {
+    pub(crate) fn from_sse(event: crate::api::sse::SseEvent) -> Result<Self> {
         let mut envelope = Self::from_payload(serde_json::from_str(&event.data)?)?;
         envelope.sse_event = event.event;
         envelope.sse_id = event.id;
@@ -76,7 +102,7 @@ fn normalize_error(event_type: &str, payload: &Value) -> Result<Value> {
     if event_type != "error" {
         return Ok(payload.clone());
     }
-    if let Some(error) = payload.get("error") {
+    if let Some(error) = payload.get("error").filter(|error| !error.is_null()) {
         if error.get("message").and_then(Value::as_str).is_none() {
             return Err(OpenAIError::streaming(
                 "Responses error event has no message",
@@ -89,6 +115,11 @@ fn normalize_error(event_type: &str, payload: &Value) -> Result<Value> {
             "Responses error event has no message",
         ));
     }
+    Ok(nest_error(payload))
+}
+
+/// Copy the fields of a flat error event into an `error` object
+pub fn nest_error(payload: &Value) -> Value {
     let mut normalized = payload.clone();
     let mut error = Map::new();
     for field in ["code", "message", "param"] {
@@ -97,13 +128,12 @@ fn normalize_error(event_type: &str, payload: &Value) -> Result<Value> {
         }
     }
     normalized["error"] = Value::Object(error);
-    Ok(normalized)
+    normalized
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eventsource_stream::Eventsource;
     use futures::StreamExt;
     use serde_json::json;
 
@@ -115,7 +145,7 @@ mod tests {
         let chunks = raw
             .bytes()
             .map(|byte| Ok::<_, std::io::Error>(bytes::Bytes::from(vec![byte])));
-        let mut stream = futures::stream::iter(chunks).eventsource();
+        let mut stream = Box::pin(crate::api::sse::decode(futures::stream::iter(chunks)));
         let event = stream.next().await.unwrap().unwrap();
         let envelope = ResponseStreamEnvelope::from_sse(event).unwrap();
         assert_eq!(envelope.payload, payload);

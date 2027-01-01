@@ -1,49 +1,38 @@
-//! Function stream processing logic for handling tool calls and function execution
+//! Function events from streamed replies
 
-use crate::error::Result;
+use crate::api::legacy_responses::ensure_answered;
+use crate::api::responses_v2::ResponsesEventStream;
+use crate::error::{OpenAIError, Result};
 use crate::models::functions::FunctionCall;
-use crate::models::responses::{
-    ResponseChoice, ResponseOutput, ResponseResult, StreamChunk, Usage,
+use crate::models::responses_v2::{
+    ResponseObject, ResponseStreamEvent, finished_call_of, function_call_of, is_cut_off,
+    to_legacy_response,
 };
-use futures::StreamExt as FuturesStreamExt;
-use std::collections::HashMap;
+use futures::StreamExt;
+use std::collections::{HashMap, HashSet};
 
 use super::function_state::FunctionStreamState;
-use super::types::{FunctionCallBuilder, FunctionStream, FunctionStreamEvent, ResponseStream};
+use super::types::{FunctionStream, FunctionStreamEvent, ResponseStream};
 
-/// Function stream processor that accumulates function calls
-pub struct FunctionStreamProcessor {
-    /// Raw stream
-    stream: ResponseStream,
-    /// Accumulated function calls by index
-    function_calls: HashMap<u32, FunctionCallBuilder>,
-}
+/// Reads function calls from a streamed reply
+pub struct FunctionStreamProcessor;
 
 impl FunctionStreamProcessor {
-    /// Get mutable reference to function calls
-    pub(crate) fn function_calls_mut(&mut self) -> &mut HashMap<u32, FunctionCallBuilder> {
-        &mut self.function_calls
-    }
-    /// Create a new function stream from a response stream
-    pub fn into_function_stream(stream: ResponseStream) -> FunctionStream {
-        let processor = Self {
-            stream,
-            function_calls: HashMap::new(),
-        };
-
-        Box::pin(async_stream::stream! {
-            let mut processor = processor;
-            let mut stream_state = FunctionStreamState::new();
-
-            while let Some(chunk_result) = FuturesStreamExt::next(&mut processor.stream).await {
-                if let Some(events) = stream_state.process_chunk(&mut processor, chunk_result) {
-                    for event in events {
-                        yield Ok(event);
-                    }
-                } else {
-                    break;
+    /// Create a new function stream from a response stream.
+    ///
+    /// The stream ends after `Completed` or the first error.
+    pub fn into_function_stream(mut stream: ResponseStream) -> FunctionStream {
+        Box::pin(async_stream::try_stream! {
+            let mut state = FunctionStreamState::default();
+            while let Some(chunk) = stream.next().await {
+                for event in state.process_chunk(&chunk?)? {
+                    yield event;
+                }
+                if state.is_finished() {
+                    return;
                 }
             }
+            Err(ended_early())?;
         })
     }
 
@@ -52,144 +41,120 @@ impl FunctionStreamProcessor {
         Self::into_function_stream(stream)
     }
 
-    /// Process content delta from choice
-    pub(crate) fn process_content_delta(
-        choice: &crate::models::responses::StreamChoice,
-    ) -> Option<Vec<FunctionStreamEvent>> {
-        choice.delta.content.as_ref().map(|content| {
-            vec![FunctionStreamEvent::ContentDelta {
-                content: content.clone(),
-            }]
+    /// Create a function stream from the events of the Responses API
+    pub(crate) fn from_responses_events(mut stream: ResponsesEventStream) -> FunctionStream {
+        Box::pin(async_stream::try_stream! {
+            let mut calls = StreamedCalls::default();
+            while let Some(event) = stream.next().await {
+                let (event, is_last) = function_event(event?, &mut calls)?;
+                if let Some(event) = event {
+                    yield event;
+                }
+                if is_last {
+                    return;
+                }
+            }
+            Err(ended_early())?;
         })
     }
+}
 
-    /// Process tool calls from choice
-    pub(crate) fn process_choice_tool_calls(
-        function_calls: &mut HashMap<u32, FunctionCallBuilder>,
-        choice: &crate::models::responses::StreamChoice,
-    ) -> Option<Vec<FunctionStreamEvent>> {
-        choice
-            .delta
-            .tool_calls
-            .as_ref()
-            .map(|tool_calls| Self::process_tool_calls(function_calls, tool_calls.clone()))
-    }
+/// The calls that a stream of the Responses API has told of
+#[derive(Default)]
+struct StreamedCalls {
+    /// Their IDs by output index, since argument deltas name the output item and not the call
+    begun: HashMap<u32, String>,
+    /// IDs of the finished ones
+    finished: HashSet<String>,
+}
 
-    /// Process choice completion
-    pub(crate) fn process_choice_completion(
-        function_calls: &mut HashMap<u32, FunctionCallBuilder>,
-        chunk: &StreamChunk,
-        choice: &crate::models::responses::StreamChoice,
-    ) -> Option<Vec<FunctionStreamEvent>> {
-        if choice.finish_reason.is_some() {
-            Some(Self::handle_completion(function_calls, chunk, choice))
+impl StreamedCalls {
+    /// Report a finished call. A second one with its ID is an error, because whoever runs each
+    /// finished call would run one twice.
+    fn finish(&mut self, call: FunctionCall) -> Result<FunctionStreamEvent> {
+        if self.finished.insert(call.call_id.clone()) {
+            Ok(FunctionStreamEvent::FunctionCallCompleted { call })
         } else {
+            Err(OpenAIError::parsing("two tool calls have the same ID"))
+        }
+    }
+}
+
+/// The error for a stream without an end
+pub(super) fn ended_early() -> OpenAIError {
+    OpenAIError::streaming("the stream ended before the answer was complete")
+}
+
+/// Convert an event of the Responses API, and say whether it is the last one
+fn function_event(
+    event: ResponseStreamEvent,
+    calls: &mut StreamedCalls,
+) -> Result<(Option<FunctionStreamEvent>, bool)> {
+    let event = match event {
+        ResponseStreamEvent::OutputTextDelta { delta, .. } => {
+            Some(FunctionStreamEvent::ContentDelta { content: delta })
+        }
+        ResponseStreamEvent::OutputItemAdded {
+            output_index, item, ..
+        } => function_call_of(&item).map(|call| {
+            calls.begun.insert(output_index, call.call_id.clone());
+            FunctionStreamEvent::FunctionCallStarted {
+                call_id: call.call_id,
+                function_name: call.name,
+            }
+        }),
+        ResponseStreamEvent::FunctionCallArgumentsDelta {
+            output_index,
+            delta,
+            ..
+        }
+        | ResponseStreamEvent::CustomToolCallInputDelta {
+            output_index,
+            delta,
+            ..
+        } => calls.begun.get(&output_index).map(|call_id| {
+            FunctionStreamEvent::FunctionCallArgumentsDelta {
+                call_id: call_id.clone(),
+                arguments_delta: delta,
+            }
+        }),
+        ResponseStreamEvent::OutputItemDone { item, .. } if !is_cut_off(&item) => {
+            let call = finished_call_of(&item).map_err(OpenAIError::parsing)?;
+            call.map(|call| calls.finish(call)).transpose()?
+        }
+        ResponseStreamEvent::ResponseCompleted { response, .. }
+        | ResponseStreamEvent::ResponseIncomplete { response, .. } => {
+            return Ok((Some(completed(&response)?), true));
+        }
+        other => {
+            check_failure(other)?;
             None
         }
-    }
+    };
+    Ok((event, false))
+}
 
-    /// Process tool calls from stream delta
-    fn process_tool_calls(
-        function_calls: &mut HashMap<u32, FunctionCallBuilder>,
-        tool_calls: Vec<crate::models::responses::ToolCallDelta>,
-    ) -> Vec<FunctionStreamEvent> {
-        let mut events = Vec::new();
-
-        for tool_call in tool_calls {
-            let builder = function_calls.entry(tool_call.index).or_default();
-
-            if let Some(id) = tool_call.id {
-                builder.call_id = Some(id);
-            }
-
-            if let Some(function) = tool_call.function {
-                events.extend(Self::process_function_delta(builder, function));
-            }
+/// Turn an event that reports a failure into an error
+fn check_failure(event: ResponseStreamEvent) -> Result<()> {
+    match event {
+        ResponseStreamEvent::ResponseFailed { response, .. } => {
+            ensure_answered(&response)?;
+            Err(OpenAIError::streaming("the response failed"))
         }
-
-        events
-    }
-
-    /// Process function call delta from stream
-    fn process_function_delta(
-        builder: &mut FunctionCallBuilder,
-        function: crate::models::responses::FunctionCallDelta,
-    ) -> Vec<FunctionStreamEvent> {
-        let mut events = Vec::new();
-
-        if let Some(name) = function.name {
-            builder.name = Some(name.clone());
-
-            if let Some(call_id) = &builder.call_id {
-                events.push(FunctionStreamEvent::FunctionCallStarted {
-                    call_id: call_id.clone(),
-                    function_name: name,
-                });
-            }
+        ResponseStreamEvent::StreamError { error, .. } => {
+            let message = error.message.or(error.code);
+            Err(OpenAIError::streaming(message.unwrap_or_else(|| {
+                "the stream reported an error".to_string()
+            })))
         }
-
-        if let Some(args_delta) = function.arguments {
-            builder.arguments.push_str(&args_delta);
-
-            if let Some(call_id) = &builder.call_id {
-                events.push(FunctionStreamEvent::FunctionCallArgumentsDelta {
-                    call_id: call_id.clone(),
-                    arguments_delta: args_delta,
-                });
-            }
-        }
-
-        events
+        _ => Ok(()),
     }
+}
 
-    /// Handle stream completion
-    fn handle_completion(
-        function_calls: &mut HashMap<u32, FunctionCallBuilder>,
-        chunk: &StreamChunk,
-        choice: &crate::models::responses::StreamChoice,
-    ) -> Vec<FunctionStreamEvent> {
-        let mut events = Vec::new();
-
-        for (_, builder) in function_calls.drain() {
-            if let Some(call) = builder.build() {
-                events.push(FunctionStreamEvent::FunctionCallCompleted { call });
-            }
-        }
-
-        let response = Self::create_completion_response(chunk, choice);
-        events.push(FunctionStreamEvent::Completed { response });
-
-        events
-    }
-
-    /// Create completion response from stream
-    fn create_completion_response(
-        chunk: &StreamChunk,
-        choice: &crate::models::responses::StreamChoice,
-    ) -> ResponseResult {
-        ResponseResult {
-            id: Some(chunk.id.clone()),
-            object: chunk.object.clone(),
-            created: chunk.created,
-            model: chunk.model.clone(),
-            choices: vec![ResponseChoice {
-                index: choice.index,
-                message: ResponseOutput {
-                    content: None,
-                    tool_calls: None,
-                    function_calls: None,
-                    structured_data: None,
-                    schema_validation: None,
-                },
-                finish_reason: choice.finish_reason.clone(),
-            }],
-            usage: Some(Usage {
-                prompt_tokens: 0,
-                completion_tokens: 0,
-                total_tokens: 0,
-                prompt_tokens_details: None,
-                completion_tokens_details: None,
-            }),
-        }
-    }
+/// The event that ends the stream
+fn completed(response: &ResponseObject) -> Result<FunctionStreamEvent> {
+    ensure_answered(response)?;
+    Ok(FunctionStreamEvent::Completed {
+        response: to_legacy_response(response),
+    })
 }

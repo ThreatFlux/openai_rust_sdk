@@ -23,9 +23,6 @@ pub mod prompts;
 pub mod test_cases;
 
 #[cfg(feature = "yara")]
-mod validator_helpers;
-
-#[cfg(feature = "yara")]
 pub mod yara_validator;
 
 #[allow(unused_imports)]

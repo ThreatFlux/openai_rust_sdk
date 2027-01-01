@@ -19,10 +19,10 @@ pub mod common {
 
         // Validate metadata key/value lengths
         for (key, value) in metadata {
-            if key.len() > 64 {
+            if key.chars().count() > 64 {
                 return Err("Metadata key cannot exceed 64 characters".to_string());
             }
-            if value.len() > 512 {
+            if value.chars().count() > 512 {
                 return Err("Metadata value cannot exceed 512 characters".to_string());
             }
         }
@@ -32,7 +32,7 @@ pub mod common {
 
     /// Validate message content length
     pub fn validate_content_length(content: &str) -> Result<(), String> {
-        if content.len() > 32768 {
+        if content.chars().count() > 32768 {
             return Err("Message content cannot exceed 32,768 characters".to_string());
         }
         Ok(())
@@ -85,6 +85,13 @@ mod tests {
 
         let long_content = "a".repeat(32769);
         assert!(validate_content_length(&long_content).is_err());
+
+        // The limits count characters, not bytes.
+        assert!(validate_content_length(&"語".repeat(32768)).is_ok());
+        assert!(validate_content_length(&"語".repeat(32769)).is_err());
+        let metadata = |value: usize| HashMap::from([("é".repeat(64), "é".repeat(value))]);
+        assert!(validate_metadata(&metadata(512)).is_ok());
+        assert!(validate_metadata(&metadata(513)).is_err());
     }
 
     #[test]

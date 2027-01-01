@@ -1,17 +1,21 @@
 # Releasing
 
-Releases are cut by the Auto Release workflow after CI and Security pass on `main`. The `v*` tag
-it pushes starts `release.yml` (release assets and the crates.io publish) and `docker.yml` (the
-container image). This page covers where `docker.yml` publishes the container image and how to
-turn Docker Hub publishing on or off.
+Releases are cut by the Auto Release workflow after CI and Security pass on `main`: it opens a
+release pull request, and tags the commit once that is merged. The `v*` tag it pushes starts
+`release.yml` (release assets and the crates.io publish) and `docker.yml` (the container image).
+This page covers where `docker.yml` publishes the container image and how to turn Docker Hub
+publishing on or off.
 
 ## Container images
 
 GitHub Container Registry (GHCR) is the primary registry and is always published:
 
 - Image: `ghcr.io/threatflux/openai_rust_sdk`, for `linux/amd64` and `linux/arm64`.
-- Tags: the branch name, the short commit SHA, `latest` on `main`, and `X.Y.Z`, `X.Y` and `X`
-  for `vX.Y.Z` tags.
+- Tags: the short and the full commit SHA, `main` and `latest` on `main`, and `X.Y.Z`, `X.Y` and `X` for
+  `vX.Y.Z` tags. `X.Y` and `X` move only for the newest release of their line, and a pre-release
+  gets only its exact version. The build pushes only the commit SHA tags. The others are added
+  after the image has passed every check below and is signed, so a version tag never points to an
+  image that failed its scan. The `base-rust-*` build images aren't scanned.
 - Signature: runs on `main` and on `v*` tags sign the multi-arch index with keyless cosign once
   the Trivy scan and the startup tests on both platforms have succeeded.
 - SBOM: the image carries a CycloneDX SBOM at `/usr/share/doc/openai-rust-sdk/sbom.cdx.json`, and

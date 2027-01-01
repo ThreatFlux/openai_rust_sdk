@@ -10,7 +10,7 @@
 //!
 //! - **Rule Compilation**: Validates YARA rule syntax and compilation
 //! - **Feature Detection**: Analyzes rule features like hex patterns, regex, metadata
-//! - **Performance Metrics**: Measures compilation time and resource usage
+//! - **Performance Metrics**: Reports compilation time, source size and the number of patterns
 //! - **Pattern Testing**: Tests patterns against sample data
 //! - **Error Reporting**: Detailed error messages and validation results
 //!
@@ -35,9 +35,12 @@
 //! # Ok::<(), anyhow::Error>(())
 //! ```
 
+use crate::api::batch::yara::blank_literals;
 use anyhow::{Context, Result};
+use regex::Regex;
 use serde::{Deserialize as De, Serialize as Ser};
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use thiserror::Error;
 use yara_x::{Compiler, Rules, Scanner};
 
@@ -61,7 +64,7 @@ pub struct ValidationResult {
     pub rule_name: Option<String>,
     /// Compilation or validation errors
     pub errors: Vec<ValidationError>,
-    /// Non-fatal warnings about the rule
+    /// Always empty for now: the warnings of the compiler aren't collected
     pub warnings: Vec<String>,
     /// Detected features and characteristics of the rule
     pub features: RuleFeatures,
@@ -84,11 +87,12 @@ pub struct RuleFeatures {
     pub has_metadata: bool,
     /// Whether the rule imports external modules
     pub has_imports: bool,
-    /// Whether the rule uses external variables
+    /// Whether the rule uses `filesize`. External variables of your own aren't detected.
     pub uses_external_vars: bool,
     /// Whether the rule uses iterators (any of, all of)
     pub uses_iterators: bool,
-    /// Number of string patterns in the rule
+    /// Number of string patterns, estimated from the source text. For a rule that compiles,
+    /// [`ValidationMetrics::pattern_count`] is exact.
     pub string_count: usize,
     /// Complexity score from 1-10 based on rule features
     pub complexity_score: u8,
@@ -101,7 +105,8 @@ pub struct ValidationMetrics {
     pub compilation_time_ms: u64,
     /// Size of the rule source code in bytes
     pub rule_size_bytes: usize,
-    /// Number of patterns in the compiled rule
+    /// Number of patterns in the compiled rules, private ones included. It is 0 when the source
+    /// doesn't compile.
     pub pattern_count: usize,
 }
 
@@ -118,16 +123,15 @@ pub struct PatternTestResult {
     pub match_details: Option<String>,
 }
 
-/// Result of analyzing string patterns in a YARA rule
-#[derive(Debug, Default)]
-struct StringAnalysisResult {
-    /// Number of string patterns found
-    count: usize,
-    /// Whether hex patterns were found
-    has_hex: bool,
-    /// Whether regex patterns were found
-    has_regex: bool,
-}
+/// The strings section of a rule, up to its condition, in code without literals
+static STRINGS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bstrings\s*:((?s:.*?))(?:\bcondition\s*:|\z)").expect("the pattern is valid")
+});
+
+/// The start of a pattern in a strings section. The group is `{` for a hex pattern, `/` for a
+/// regular expression and `"` for text.
+static PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\$\w*\s*=\s*([{/"])"#).expect("the pattern is valid"));
 
 /// YARA rule validator with built-in test samples
 ///
@@ -229,6 +233,14 @@ impl YaraValidator {
         match self.compile_rule(rule_source) {
             Ok(rules) => {
                 result.is_valid = true;
+                result.rule_name = rules
+                    .iter()
+                    .next()
+                    .map(|rule| rule.identifier().to_string());
+                result.metrics.pattern_count = rules
+                    .iter()
+                    .map(|rule| rule.patterns().include_private(true).len())
+                    .sum();
                 result.metrics.compilation_time_ms = start_time.elapsed().as_millis() as u64;
                 result.pattern_tests = self.test_patterns(&rules)?;
             }
@@ -259,10 +271,12 @@ impl YaraValidator {
             .add_source(rule_source)
             .context("Failed to add rule source")?;
         let rules = compiler.build();
+        // An empty text or one with only comments compiles too.
+        anyhow::ensure!(rules.iter().len() > 0, "The source has no rule");
         Ok(rules)
     }
 
-    /// Extracts the rule name from YARA rule source code
+    /// Extracts the rule name from YARA rule source code that may not compile
     ///
     /// Parses the rule source to find and extract the rule name from
     /// the rule definition line.
@@ -276,16 +290,9 @@ impl YaraValidator {
     /// Returns the rule name if found, None otherwise
     #[allow(clippy::unused_self)]
     fn extract_rule_name(&self, rule_source: &str) -> Option<String> {
-        for line in rule_source.lines() {
-            let line = line.trim();
-            if line.starts_with("rule ") {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    return Some(parts[1].trim_end_matches('{').to_string());
-                }
-            }
-        }
-        None
+        let code = blank_literals(rule_source);
+        let name = Regex::new(r"\brule\s+(\w+)").ok()?.captures(&code)?;
+        Some(name[1].to_string())
     }
 
     /// Analyzes YARA rule features and characteristics
@@ -293,7 +300,7 @@ impl YaraValidator {
     /// Performs static analysis of the rule source to detect:
     /// - String patterns and types
     /// - Metadata presence
-    /// - External variable usage
+    /// - Use of `filesize`
     /// - Iterator usage
     /// - Complexity scoring
     ///
@@ -306,92 +313,27 @@ impl YaraValidator {
     /// Returns a `RuleFeatures` struct with detailed feature analysis
     #[allow(clippy::unused_self)]
     fn analyze_features(&self, rule_source: &str) -> RuleFeatures {
-        let mut features = RuleFeatures::default();
-        let source_lower = rule_source.to_lowercase();
+        // What comments and strings say doesn't count.
+        let code = blank_literals(rule_source);
+        let has = |pattern: &str| Regex::new(pattern).is_ok_and(|pattern| pattern.is_match(&code));
+        let starts: Vec<_> = STRINGS
+            .captures_iter(&code)
+            .filter_map(|section| section.get(1))
+            .flat_map(|section| PATTERN.captures_iter(section.as_str()))
+            .map(|pattern| pattern[1].to_string())
+            .collect();
 
-        self.analyze_basic_features(&mut features, &source_lower);
-        let string_analysis = self.analyze_string_patterns(rule_source);
-
-        features.string_count = string_analysis.count;
-        features.has_hex_patterns = string_analysis.has_hex;
-        features.has_regex_patterns = string_analysis.has_regex;
-        features.complexity_score = (string_analysis.count + 1).min(10) as u8;
-
-        features
-    }
-
-    /// Analyzes basic features from rule source
-    #[allow(clippy::unused_self)]
-    fn analyze_basic_features(&self, features: &mut RuleFeatures, source_lower: &str) {
-        features.has_strings = source_lower.contains("strings:");
-        features.has_metadata = source_lower.contains("meta:");
-        features.has_imports = source_lower.contains("import ");
-        features.uses_external_vars = source_lower.contains("filesize");
-        features.uses_iterators = self.has_iterator_usage(source_lower);
-    }
-
-    /// Checks if rule uses iterators (any of, all of)
-    #[allow(clippy::unused_self)]
-    fn has_iterator_usage(&self, source_lower: &str) -> bool {
-        source_lower.contains("any of") || source_lower.contains("all of")
-    }
-
-    /// Analyzes string patterns in the rule
-    #[allow(clippy::unused_self)]
-    fn analyze_string_patterns(&self, rule_source: &str) -> StringAnalysisResult {
-        let mut result = StringAnalysisResult::default();
-        let mut in_strings_section = false;
-
-        for line in rule_source.lines() {
-            let line = line.trim();
-
-            if self.is_section_start(line, "strings:") {
-                in_strings_section = true;
-                continue;
-            }
-
-            if self.is_section_start(line, "condition:") {
-                in_strings_section = false;
-                continue;
-            }
-
-            if in_strings_section && line.starts_with('$') {
-                result.count += 1;
-                self.analyze_pattern_type(line, &mut result);
-            }
+        RuleFeatures {
+            has_strings: STRINGS.is_match(&code),
+            has_hex_patterns: starts.iter().any(|start| start == "{"),
+            has_regex_patterns: starts.iter().any(|start| start == "/"),
+            has_metadata: has(r"\bmeta\s*:"),
+            has_imports: has(r#"\bimport\s*""#),
+            uses_external_vars: has(r"\bfilesize\b"),
+            uses_iterators: has(r"\b(?:any|all)\s+of\b"),
+            string_count: starts.len(),
+            complexity_score: (starts.len() + 1).min(10) as u8,
         }
-
-        result
-    }
-
-    /// Checks if line starts a new section
-    #[allow(clippy::unused_self)]
-    fn is_section_start(&self, line: &str, section: &str) -> bool {
-        line.starts_with(section)
-    }
-
-    /// Analyzes the type of pattern in a string definition line
-    #[allow(clippy::unused_self)]
-    fn analyze_pattern_type(&self, line: &str, result: &mut StringAnalysisResult) {
-        if self.is_hex_pattern(line) {
-            result.has_hex = true;
-        }
-
-        if self.is_regex_pattern(line) {
-            result.has_regex = true;
-        }
-    }
-
-    /// Checks if line contains hex pattern
-    #[allow(clippy::unused_self)]
-    fn is_hex_pattern(&self, line: &str) -> bool {
-        line.contains('{') && line.contains('}')
-    }
-
-    /// Checks if line contains regex pattern
-    #[allow(clippy::unused_self)]
-    fn is_regex_pattern(&self, line: &str) -> bool {
-        line.contains('/') && line.matches('/').count() >= 2
     }
 
     /// Tests compiled patterns against sample data
@@ -447,300 +389,4 @@ impl YaraValidator {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use pretty_assertions::assert_eq;
-
-    #[test]
-    fn test_validator_creation() {
-        let validator = YaraValidator::new();
-        assert!(!validator.test_samples.is_empty());
-        assert!(validator.test_samples.contains_key("pe_sample"));
-        assert!(validator.test_samples.contains_key("text_sample"));
-    }
-
-    #[test]
-    fn test_valid_simple_rule() {
-        let validator = YaraValidator::new();
-        let rule = r#"
-            rule test_rule {
-                strings:
-                    $hello = "hello"
-                condition:
-                    $hello
-            }
-        "#;
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        assert!(result.is_valid);
-        assert_eq!(result.rule_name, Some("test_rule".to_string()));
-        assert!(result.errors.is_empty());
-        assert!(result.features.has_strings);
-        assert!(!result.features.has_hex_patterns);
-        assert!(!result.features.has_regex_patterns);
-        assert_eq!(result.features.string_count, 1);
-        // Compilation time is always non-negative by type
-        assert!(result.metrics.rule_size_bytes > 0);
-    }
-
-    #[test]
-    fn test_valid_hex_pattern_rule() {
-        let validator = YaraValidator::new();
-        let rule = r"
-            rule hex_rule {
-                strings:
-                    $hex = { 4D 5A }
-                condition:
-                    $hex
-            }
-        ";
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        assert!(result.is_valid);
-        assert_eq!(result.rule_name, Some("hex_rule".to_string()));
-        assert!(result.features.has_strings);
-        assert!(result.features.has_hex_patterns);
-        assert!(!result.features.has_regex_patterns);
-        assert_eq!(result.features.string_count, 1);
-    }
-
-    #[test]
-    fn test_invalid_rule() {
-        let validator = YaraValidator::new();
-        let rule = r#"
-            rule invalid_rule {
-                strings:
-                    $str = "test"
-                condition:
-                    invalid_function()
-            }
-        "#;
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        assert!(!result.is_valid);
-        assert!(!result.errors.is_empty());
-        assert_eq!(result.rule_name, Some("invalid_rule".to_string()));
-    }
-
-    #[test]
-    fn test_rule_with_metadata() {
-        let validator = YaraValidator::new();
-        let rule = r#"
-            rule metadata_rule {
-                meta:
-                    author = "test"
-                    description = "test rule"
-                strings:
-                    $str = "test"
-                condition:
-                    $str
-            }
-        "#;
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        assert!(result.is_valid);
-        assert!(result.features.has_metadata);
-        assert!(result.features.has_strings);
-    }
-
-    #[test]
-    fn test_rule_with_regex() {
-        let validator = YaraValidator::new();
-        let rule = r"
-            rule regex_rule {
-                strings:
-                    $regex = /test[0-9]+/
-                condition:
-                    $regex
-            }
-        ";
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        assert!(result.is_valid);
-        assert!(result.features.has_regex_patterns);
-        assert!(result.features.has_strings);
-    }
-
-    #[test]
-    fn test_rule_with_iterators() {
-        let validator = YaraValidator::new();
-        let rule = r#"
-            rule iterator_rule {
-                strings:
-                    $str1 = "test1"
-                    $str2 = "test2"
-                condition:
-                    any of them
-            }
-        "#;
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        assert!(result.is_valid);
-        assert!(result.features.uses_iterators);
-        assert_eq!(result.features.string_count, 2);
-    }
-
-    #[test]
-    fn test_extract_rule_name() {
-        let validator = YaraValidator::new();
-
-        let rule1 = "rule simple_rule { condition: true }";
-        assert_eq!(
-            validator.extract_rule_name(rule1),
-            Some("simple_rule".to_string())
-        );
-
-        let rule2 = "rule complex_rule_name { condition: true }";
-        assert_eq!(
-            validator.extract_rule_name(rule2),
-            Some("complex_rule_name".to_string())
-        );
-
-        let rule3 = "invalid rule";
-        assert_eq!(validator.extract_rule_name(rule3), None);
-    }
-
-    #[test]
-    fn test_feature_analysis() {
-        let validator = YaraValidator::new();
-
-        let rule = r#"
-            import "pe"
-            rule complex_rule {
-                meta:
-                    author = "test"
-                strings:
-                    $str = "hello"
-                    $hex = { 4D 5A }
-                    $regex = /test[0-9]+/
-                condition:
-                    filesize > 1000 and any of them
-            }
-        "#;
-
-        let features = validator.analyze_features(rule);
-
-        assert!(features.has_strings);
-        assert!(features.has_hex_patterns);
-        assert!(features.has_regex_patterns);
-        assert!(features.has_metadata);
-        assert!(features.has_imports);
-        assert!(features.uses_external_vars);
-        assert!(features.uses_iterators);
-        assert_eq!(features.string_count, 3);
-        assert!(features.complexity_score > 1);
-    }
-
-    #[test]
-    fn test_complexity_scoring() {
-        let validator = YaraValidator::new();
-
-        let simple_rule = "rule simple { condition: true }";
-        let simple_features = validator.analyze_features(simple_rule);
-        assert_eq!(simple_features.complexity_score, 1);
-
-        let complex_rule = r#"
-            rule complex {
-                strings:
-                    $s1 = "test1"
-                    $s2 = "test2"
-                    $s3 = "test3"
-                    $s4 = "test4"
-                    $s5 = "test5"
-                condition:
-                    any of them
-            }
-        "#;
-        let complex_features = validator.analyze_features(complex_rule);
-        assert!(complex_features.complexity_score > simple_features.complexity_score);
-    }
-
-    #[test]
-    fn test_pattern_testing() {
-        let validator = YaraValidator::new();
-        let rule = r"
-            rule pe_detector {
-                strings:
-                    $mz = { 4D 5A }
-                condition:
-                    $mz at 0
-            }
-        ";
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        assert!(result.is_valid);
-        assert!(!result.pattern_tests.is_empty());
-
-        // Should have tested against both samples
-        assert_eq!(result.pattern_tests.len(), 2);
-
-        // PE sample should match
-        let pe_test = result
-            .pattern_tests
-            .iter()
-            .find(|test| test.pattern_id == "pe_sample")
-            .expect("PE sample test should exist");
-        assert!(pe_test.matched);
-    }
-
-    #[test]
-    fn test_validation_metrics() {
-        let validator = YaraValidator::new();
-        let rule = r"
-            rule metric_test {
-                condition: true
-            }
-        ";
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        // Compilation time and pattern count are always non-negative by type
-        assert_eq!(result.metrics.rule_size_bytes, rule.len());
-    }
-
-    #[test]
-    fn test_error_handling() {
-        let validator = YaraValidator::new();
-        let invalid_rule = "this is not a valid YARA rule";
-
-        let result = validator.validate_rule(invalid_rule).unwrap();
-
-        assert!(!result.is_valid);
-        assert!(!result.errors.is_empty());
-
-        // Check that error is properly categorized
-        let ValidationError::CompilationError { message } = &result.errors[0];
-        assert_ne!(message, "");
-    }
-
-    #[test]
-    fn test_serialization() {
-        let validator = YaraValidator::new();
-        let rule = "
-            rule serialization_test {
-                strings:
-                    $test = \"hello\"
-                condition:
-                    $test
-            }
-        ";
-
-        let result = validator.validate_rule(rule).unwrap();
-
-        // Test that result can be serialized to JSON
-        let json = serde_json::to_string(&result).unwrap();
-        assert_ne!(json, "");
-
-        // Test that it can be deserialized back
-        let deserialized: ValidationResult = serde_json::from_str(&json).unwrap();
-        assert_eq!(result.is_valid, deserialized.is_valid);
-        assert_eq!(result.rule_name, deserialized.rule_name);
-    }
-}
+mod tests;

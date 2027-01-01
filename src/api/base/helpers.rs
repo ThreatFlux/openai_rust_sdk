@@ -26,11 +26,9 @@ pub mod url {
 
         if !query_params.is_empty() {
             url.push('?');
-            let query_string = query_params
-                .iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect::<Vec<_>>()
-                .join("&");
+            let query_string = ::url::form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(query_params)
+                .finish();
             url.push_str(&query_string);
         }
 
@@ -58,6 +56,15 @@ mod tests {
         assert_eq!(
             result,
             "https://api.example.com/v1/test?key1=value1&key2=value2"
+        );
+    }
+
+    #[test]
+    fn query_values_are_escaped() {
+        let params = [("q".to_string(), "a&b=c d".to_string())];
+        assert_eq!(
+            build_url_with_query("", "/v1", &params),
+            "/v1?q=a%26b%3Dc+d"
         );
     }
 

@@ -45,6 +45,7 @@ mod batch_metadata_tests {
             endpoint: "/v1/chat/completions".to_string(),
             completion_window: "24h".to_string(),
             metadata: Some(metadata.clone()),
+            output_expires_after: None,
         };
 
         let json = serde_json::to_string(&request).unwrap();

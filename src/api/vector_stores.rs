@@ -15,7 +15,7 @@
 //!
 //! - **Automatic Processing**: Files are automatically chunked and embedded when added
 //! - **Batch Operations**: Upload multiple files simultaneously for efficiency
-//! - **Retrieval Integration**: Vector stores integrate seamlessly with Assistants API
+//! - **Retrieval Integration**: The `file_search` tool of the Responses API searches them
 //! - **Flexible Configuration**: Support for custom chunking and expiration policies
 //!
 //! ## Example
@@ -47,15 +47,19 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
-use crate::constants::endpoints;
+use crate::api::polling::poll;
+use crate::api::rest::{Cursors, path};
 use crate::error::{OpenAIError, Result};
+use crate::models::shared_traits::StatusEnum;
 use crate::models::vector_stores::{
     ListVectorStoreFilesParams, ListVectorStoreFilesResponse, ListVectorStoresParams,
     ListVectorStoresResponse, QueryParamBuilder, VectorStore, VectorStoreDeleteResponse,
-    VectorStoreFile, VectorStoreFileBatch, VectorStoreFileBatchRequest,
-    VectorStoreFileDeleteResponse, VectorStoreFileRequest, VectorStoreRequest,
+    VectorStoreFile, VectorStoreFileBatch, VectorStoreFileBatchRequest, VectorStoreFileBatchStatus,
+    VectorStoreFileContent, VectorStoreFileDeleteResponse, VectorStoreFileRequest,
+    VectorStoreRequest, VectorStoreSearchRequest, VectorStoreSearchResults,
 };
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// `OpenAI` Vector Stores API client for vector store management operations
 #[derive(Debug, Clone)]
@@ -111,6 +115,7 @@ impl VectorStoresApi {
     /// # });
     /// ```
     pub async fn create_vector_store(&self, request: VectorStoreRequest) -> Result<VectorStore> {
+        request.validate().map_err(OpenAIError::InvalidRequest)?;
         self.http_client.post("/v1/vector_stores", &request).await
     }
 
@@ -133,14 +138,15 @@ impl VectorStoresApi {
     /// # tokio_test::block_on(async {
     /// let api = VectorStoresApi::new("your-api-key")?;
     ///
-    /// // List all vector stores
-    /// let all_stores = api.list_vector_stores(None).await?;
+    /// // The newest 20 stores
+    /// let stores = api.list_vector_stores(None).await?;
     ///
     /// // List with pagination
     /// let params = ListVectorStoresParams::new().with_limit(10);
     /// let limited_stores = api.list_vector_stores(Some(params)).await?;
     ///
-    /// println!("Found {} total stores", all_stores.data.len());
+    /// // `last_id` is the `after` of the next page.
+    /// println!("{} stores, more: {}", stores.data.len(), stores.has_more);
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
     /// ```
@@ -187,7 +193,7 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
     ) -> Result<VectorStore> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::by_id(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id])?;
         self.http_client.get(&path).await
     }
 
@@ -224,8 +230,16 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         request: VectorStoreRequest,
     ) -> Result<VectorStore> {
+        if request.file_ids.is_some()
+            || request.description.is_some()
+            || request.chunking_strategy.is_some()
+        {
+            return Err(OpenAIError::invalid_request(
+                "Only the name, expiration and metadata of a vector store can change. Add files with create_vector_store_file_batch",
+            ));
+        }
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::by_id(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id])?;
         self.http_client.post(&path, &request).await
     }
 
@@ -258,7 +272,7 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
     ) -> Result<VectorStoreDeleteResponse> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::by_id(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id])?;
         self.http_client.delete(&path).await
     }
 
@@ -293,8 +307,9 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         request: VectorStoreFileRequest,
     ) -> Result<VectorStoreFile> {
+        request.validate().map_err(OpenAIError::InvalidRequest)?;
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::files(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id, "files"])?;
         self.http_client.post(&path, &request).await
     }
 
@@ -318,16 +333,16 @@ impl VectorStoresApi {
     /// # tokio_test::block_on(async {
     /// let api = VectorStoresApi::new("your-api-key")?;
     ///
-    /// // List all files
-    /// let all_files = api.list_vector_store_files("vs-abc123", None).await?;
+    /// // One page of files, 20 by default
+    /// let files = api.list_vector_store_files("vs-abc123", None).await?;
     ///
     /// // List only completed files
     /// let params = ListVectorStoreFilesParams::new()
     ///     .with_filter(VectorStoreFileStatus::Completed);
     /// let completed_files = api.list_vector_store_files("vs-abc123", Some(params)).await?;
     ///
-    /// println!("Found {} total files, {} completed",
-    ///          all_files.data.len(), completed_files.data.len());
+    /// println!("{} files, {} completed, on the first page",
+    ///          files.data.len(), completed_files.data.len());
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
     /// ```
@@ -337,7 +352,7 @@ impl VectorStoresApi {
         params: Option<ListVectorStoreFilesParams>,
     ) -> Result<ListVectorStoreFilesResponse> {
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::files(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id, "files"])?;
 
         let query_params = if let Some(params) = params {
             params.to_query_params()
@@ -378,7 +393,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFile> {
         let vector_store_id = vector_store_id.into();
         let file_id = file_id.into();
-        let path = endpoints::vector_stores::file_by_id(&vector_store_id, &file_id);
+        let path = path(&["vector_stores", &vector_store_id, "files", &file_id])?;
         self.http_client.get(&path).await
     }
 
@@ -414,7 +429,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileDeleteResponse> {
         let vector_store_id = vector_store_id.into();
         let file_id = file_id.into();
-        let path = endpoints::vector_stores::file_by_id(&vector_store_id, &file_id);
+        let path = path(&["vector_stores", &vector_store_id, "files", &file_id])?;
         self.http_client.delete(&path).await
     }
 
@@ -449,8 +464,8 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileBatch> {
         let vector_store_id = vector_store_id.into();
         let request = VectorStoreFileBatchRequest::new(file_ids);
-        let path = endpoints::vector_stores::file_batches(&vector_store_id);
-        self.http_client.post(&path, &request).await
+        self.create_vector_store_file_batch_with_request(vector_store_id, request)
+            .await
     }
 
     /// Creates a vector store file batch with custom request
@@ -463,6 +478,11 @@ impl VectorStoresApi {
     /// # Returns
     ///
     /// Returns a `VectorStoreFileBatch` object representing the batch operation
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, a request that
+    /// [`validate`](VectorStoreFileBatchRequest::validate) refuses is an error. It isn't sent.
     ///
     /// # Example
     ///
@@ -485,8 +505,9 @@ impl VectorStoresApi {
         vector_store_id: impl Into<String>,
         request: VectorStoreFileBatchRequest,
     ) -> Result<VectorStoreFileBatch> {
+        request.validate().map_err(OpenAIError::InvalidRequest)?;
         let vector_store_id = vector_store_id.into();
-        let path = endpoints::vector_stores::file_batches(&vector_store_id);
+        let path = path(&["vector_stores", &vector_store_id, "file_batches"])?;
         self.http_client.post(&path, &request).await
     }
 
@@ -521,7 +542,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileBatch> {
         let vector_store_id = vector_store_id.into();
         let batch_id = batch_id.into();
-        let path = endpoints::vector_stores::file_batch_by_id(&vector_store_id, &batch_id);
+        let path = path(&["vector_stores", &vector_store_id, "file_batches", &batch_id])?;
         self.http_client.get(&path).await
     }
 
@@ -555,7 +576,13 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFileBatch> {
         let vector_store_id = vector_store_id.into();
         let batch_id = batch_id.into();
-        let path = endpoints::vector_stores::cancel_file_batch(&vector_store_id, &batch_id);
+        let path = path(&[
+            "vector_stores",
+            &vector_store_id,
+            "file_batches",
+            &batch_id,
+            "cancel",
+        ])?;
         // Use an empty object for the body since this is a POST with no actual data
         let empty_body = serde_json::json!({});
         self.http_client.post(&path, &empty_body).await
@@ -582,16 +609,16 @@ impl VectorStoresApi {
     /// # tokio_test::block_on(async {
     /// let api = VectorStoresApi::new("your-api-key")?;
     ///
-    /// // List all files in the batch
-    /// let all_files = api.list_vector_store_files_in_batch("vs-abc123", "batch-def456", None).await?;
+    /// // One page of the files in the batch, 20 by default
+    /// let files = api.list_vector_store_files_in_batch("vs-abc123", "batch-def456", None).await?;
     ///
     /// // List only failed files in the batch
     /// let params = ListVectorStoreFilesParams::new()
     ///     .with_filter(VectorStoreFileStatus::Failed);
     /// let failed_files = api.list_vector_store_files_in_batch("vs-abc123", "batch-def456", Some(params)).await?;
     ///
-    /// println!("Batch has {} total files, {} failed",
-    ///          all_files.data.len(), failed_files.data.len());
+    /// println!("{} files, {} failed, on the first page",
+    ///          files.data.len(), failed_files.data.len());
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
     /// ```
@@ -603,7 +630,13 @@ impl VectorStoresApi {
     ) -> Result<ListVectorStoreFilesResponse> {
         let vector_store_id = vector_store_id.into();
         let batch_id = batch_id.into();
-        let path = endpoints::vector_stores::file_batch_files(&vector_store_id, &batch_id);
+        let path = path(&[
+            "vector_stores",
+            &vector_store_id,
+            "file_batches",
+            &batch_id,
+            "files",
+        ])?;
 
         let query_params = if let Some(params) = params {
             params.to_query_params()
@@ -614,6 +647,48 @@ impl VectorStoresApi {
         self.http_client.get_with_query(&path, &query_params).await
     }
 
+    /// Search a vector store.
+    ///
+    /// ```rust,no_run
+    /// use openai_rust_sdk::api::{common::ApiClientConstructors, vector_stores::VectorStoresApi};
+    /// use openai_rust_sdk::models::vector_stores::{AttributeFilter, VectorStoreSearchRequest};
+    ///
+    /// # async fn run() -> openai_rust_sdk::Result<()> {
+    /// let api = VectorStoresApi::new("your-api-key")?;
+    /// let request = VectorStoreSearchRequest::new("What is the return policy?")
+    ///     .with_max_num_results(5_u32)
+    ///     .with_filters(AttributeFilter::eq("team", "support"));
+    /// for result in api.search("vs_123", &request).await?.data {
+    ///     println!("{} {}", result.score, result.filename);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn search(
+        &self,
+        vector_store_id: impl Into<String>,
+        request: &VectorStoreSearchRequest,
+    ) -> Result<VectorStoreSearchResults> {
+        let path = path(&["vector_stores", &vector_store_id.into(), "search"])?;
+        self.http_client.post(&path, request).await
+    }
+
+    /// Read the parsed content of a file in a vector store
+    pub async fn vector_store_file_content(
+        &self,
+        vector_store_id: impl Into<String>,
+        file_id: impl Into<String>,
+    ) -> Result<VectorStoreFileContent> {
+        let path = path(&[
+            "vector_stores",
+            &vector_store_id.into(),
+            "files",
+            &file_id.into(),
+            "content",
+        ])?;
+        self.http_client.get(&path).await
+    }
+
     /// Search a vector store for relevant chunks
     ///
     /// # Arguments
@@ -622,6 +697,10 @@ impl VectorStoresApi {
     /// * `query` - The search query
     /// * `max_num_results` - Optional maximum number of results to return
     /// * `filters` - Optional filters as a JSON value
+    #[deprecated(
+        since = "4.0.0",
+        note = "use `search`, which is typed and takes every option"
+    )]
     pub async fn search_vector_store(
         &self,
         vector_store_id: impl Into<String>,
@@ -630,7 +709,7 @@ impl VectorStoresApi {
         filters: Option<serde_json::Value>,
     ) -> Result<serde_json::Value> {
         let vector_store_id = vector_store_id.into();
-        let path = format!("/v1/vector_stores/{vector_store_id}/search");
+        let path = path(&["vector_stores", &vector_store_id, "search"])?;
         let mut body = serde_json::json!({ "query": query });
         if let Some(max) = max_num_results {
             body["max_num_results"] = serde_json::json!(max);
@@ -656,7 +735,7 @@ impl VectorStoresApi {
     ) -> Result<VectorStoreFile> {
         let vector_store_id = vector_store_id.into();
         let file_id = file_id.into();
-        let path = endpoints::vector_stores::file_by_id(&vector_store_id, &file_id);
+        let path = path(&["vector_stores", &vector_store_id, "files", &file_id])?;
         let body = serde_json::json!({ "attributes": attributes });
         self.http_client.post(&path, &body).await
     }
@@ -667,6 +746,10 @@ impl VectorStoresApi {
     ///
     /// * `vector_store_id` - The ID of the vector store
     /// * `file_id` - The ID of the file
+    #[deprecated(
+        since = "4.0.0",
+        note = "use `vector_store_file_content`, which is typed"
+    )]
     pub async fn retrieve_vector_store_file_content(
         &self,
         vector_store_id: impl Into<String>,
@@ -674,18 +757,26 @@ impl VectorStoresApi {
     ) -> Result<serde_json::Value> {
         let vector_store_id = vector_store_id.into();
         let file_id = file_id.into();
-        let path = format!("/v1/vector_stores/{vector_store_id}/files/{file_id}/content");
+        let path = path(&[
+            "vector_stores",
+            &vector_store_id,
+            "files",
+            &file_id,
+            "content",
+        ])?;
         self.http_client.get(&path).await
     }
 
     /// Convenience method to wait for a vector store to be ready
     ///
-    /// This method polls the vector store status until it's completed, failed, or cancelled.
+    /// This method polls the vector store until it's no longer in progress. Check
+    /// [`VectorStore::is_ready`] on the result, as it can also have failed or expired.
     ///
     /// # Arguments
     ///
     /// * `vector_store_id` - The ID of the vector store to wait for
-    /// * `max_wait_seconds` - Maximum time to wait before giving up (default: 300 seconds)
+    /// * `max_wait_seconds` - Longest wait, requests included (default: 300 seconds). With 0 the
+    ///   status is checked once.
     /// * `poll_interval_seconds` - How often to check the status (default: 5 seconds)
     ///
     /// # Returns
@@ -710,29 +801,15 @@ impl VectorStoresApi {
         max_wait_seconds: Option<u64>,
         poll_interval_seconds: Option<u64>,
     ) -> Result<VectorStore> {
-        let vector_store_id = vector_store_id.into();
-        let max_wait = max_wait_seconds.unwrap_or(300);
-        let poll_interval = poll_interval_seconds.unwrap_or(5);
-        let start_time = std::time::Instant::now();
-
-        loop {
-            let vector_store = self.retrieve_vector_store(&vector_store_id).await?;
-
-            // Check if processing is complete
-            if vector_store.is_ready() || vector_store.has_failed() {
-                return Ok(vector_store);
-            }
-
-            // Check timeout
-            if start_time.elapsed().as_secs() >= max_wait {
-                return Err(OpenAIError::Timeout(format!(
-                    "Vector store {vector_store_id} did not become ready within {max_wait} seconds"
-                )));
-            }
-
-            // Wait before next poll
-            tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval)).await;
-        }
+        let id = vector_store_id.into();
+        let interval = Duration::from_secs(poll_interval_seconds.unwrap_or(5));
+        let limit = Duration::from_secs(max_wait_seconds.unwrap_or(300));
+        poll(&format!("Vector store {id}"), interval, limit, || async {
+            let vector_store = self.retrieve_vector_store(&id).await?;
+            // `expired`, for one, is final as well: it never becomes ready
+            Ok(vector_store.status.is_terminal().then_some(vector_store))
+        })
+        .await
     }
 
     /// Convenience method to wait for a file batch to complete
@@ -743,7 +820,8 @@ impl VectorStoresApi {
     ///
     /// * `vector_store_id` - The ID of the vector store
     /// * `batch_id` - The ID of the batch to wait for
-    /// * `max_wait_seconds` - Maximum time to wait before giving up (default: 300 seconds)
+    /// * `max_wait_seconds` - Longest wait, requests included (default: 300 seconds). With 0 the
+    ///   status is checked once.
     /// * `poll_interval_seconds` - How often to check the status (default: 5 seconds)
     ///
     /// # Returns
@@ -770,34 +848,33 @@ impl VectorStoresApi {
         max_wait_seconds: Option<u64>,
         poll_interval_seconds: Option<u64>,
     ) -> Result<VectorStoreFileBatch> {
-        let vector_store_id = vector_store_id.into();
-        let batch_id = batch_id.into();
-        let max_wait = max_wait_seconds.unwrap_or(300);
-        let poll_interval = poll_interval_seconds.unwrap_or(5);
-        let start_time = std::time::Instant::now();
-
-        loop {
+        let (store_id, id) = (vector_store_id.into(), batch_id.into());
+        let interval = Duration::from_secs(poll_interval_seconds.unwrap_or(5));
+        let limit = Duration::from_secs(max_wait_seconds.unwrap_or(300));
+        poll(&format!("File batch {id}"), interval, limit, || async {
             let batch = self
-                .retrieve_vector_store_file_batch(&vector_store_id, &batch_id)
+                .retrieve_vector_store_file_batch(&store_id, &id)
                 .await?;
+            Ok(batch.status.is_terminal().then_some(batch))
+        })
+        .await
+    }
 
-            // Check if processing is complete
-            if !matches!(
-                batch.status,
-                crate::models::vector_stores::VectorStoreFileBatchStatus::InProgress
-            ) {
-                return Ok(batch);
+    /// Read every page of the list of vector stores
+    async fn all_vector_stores(&self) -> Result<ListVectorStoresResponse> {
+        let mut params = ListVectorStoresParams::new().with_limit(100);
+        let mut stores = Vec::new();
+        let mut cursors = Cursors::default();
+        loop {
+            let page = self.list_vector_stores(Some(params.clone())).await?;
+            let more = page.has_more;
+            let last = page.data.last().map(|store| store.id.clone());
+            stores.extend(page.data);
+            if !more {
+                return Ok(ListVectorStoresResponse::with_data(stores));
             }
-
-            // Check timeout
-            if start_time.elapsed().as_secs() >= max_wait {
-                return Err(OpenAIError::Timeout(format!(
-                    "File batch {batch_id} did not complete within {max_wait} seconds"
-                )));
-            }
-
-            // Wait before next poll
-            tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval)).await;
+            let next = cursors.next(page.last_id.or(last))?;
+            params = params.with_after(next);
         }
     }
 
@@ -824,7 +901,7 @@ impl VectorStoresApi {
     /// # });
     /// ```
     pub async fn get_usage_statistics(&self) -> Result<HashMap<String, String>> {
-        let stores = self.list_vector_stores(None).await?;
+        let stores = self.all_vector_stores().await?;
         let mut stats = HashMap::new();
 
         stats.insert("total_stores".to_string(), stores.data.len().to_string());
@@ -848,9 +925,10 @@ impl VectorStoresApi {
         }
 
         // Total file counts across all stores
-        let total_files: u32 = stores.data.iter().map(|s| s.file_counts.total).sum();
-        let completed_files: u32 = stores.data.iter().map(|s| s.file_counts.completed).sum();
-        let failed_files: u32 = stores.data.iter().map(|s| s.file_counts.failed).sum();
+        let counts = || stores.data.iter().map(|store| &store.file_counts);
+        let total_files: u64 = counts().map(|counts| u64::from(counts.total)).sum();
+        let completed_files: u64 = counts().map(|counts| u64::from(counts.completed)).sum();
+        let failed_files: u64 = counts().map(|counts| u64::from(counts.failed)).sum();
 
         stats.insert("total_files".to_string(), total_files.to_string());
         stats.insert("completed_files".to_string(), completed_files.to_string());
@@ -859,7 +937,7 @@ impl VectorStoresApi {
         Ok(stats)
     }
 
-    /// Validates that a vector store exists and is accessible
+    /// Checks whether a vector store exists
     ///
     /// # Arguments
     ///
@@ -867,7 +945,8 @@ impl VectorStoresApi {
     ///
     /// # Returns
     ///
-    /// Returns `true` if the vector store exists and is accessible, `false` otherwise
+    /// Returns `true` if the vector store exists, and `false` if the API doesn't find it. Every other
+    /// failure, such as a key without access, is an error.
     ///
     /// # Example
     ///
@@ -877,9 +956,9 @@ impl VectorStoresApi {
     /// # tokio_test::block_on(async {
     /// let api = VectorStoresApi::new("your-api-key")?;
     /// if api.vector_store_exists("vs-abc123").await? {
-    ///     println!("Vector store exists and is accessible");
+    ///     println!("Vector store exists");
     /// } else {
-    ///     println!("Vector store does not exist or is not accessible");
+    ///     println!("Vector store does not exist");
     /// }
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
@@ -887,7 +966,12 @@ impl VectorStoresApi {
     pub async fn vector_store_exists(&self, vector_store_id: impl Into<String>) -> Result<bool> {
         match self.retrieve_vector_store(vector_store_id).await {
             Ok(_) => Ok(true),
-            Err(OpenAIError::ApiError { status: 404, .. }) => Ok(false),
+            Err(
+                OpenAIError::Api {
+                    status_code: 404, ..
+                }
+                | OpenAIError::ApiError { status: 404, .. },
+            ) => Ok(false),
             Err(e) => Err(e),
         }
     }

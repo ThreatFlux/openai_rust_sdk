@@ -35,10 +35,12 @@ async fn test_safe_content_moderation(api: &ModerationsApi) -> Result<()> {
                 if !result.flagged {
                     println!("      Content is safe ✓");
                 }
+            } else {
+                crate::common::print_problem("   ❌ Safe content moderation returned no result");
             }
         }
         Err(e) => {
-            println!("   ❌ Safe content moderation failed: {e}");
+            crate::common::print_problem(format_args!("   ❌ Safe content moderation failed: {e}"));
         }
     }
 
@@ -61,10 +63,12 @@ async fn test_edge_case_moderation(api: &ModerationsApi) -> Result<()> {
                 } else {
                     println!("      Content passed moderation");
                 }
+            } else {
+                crate::common::print_problem("   ❌ Edge case moderation returned no result");
             }
         }
         Err(e) => {
-            println!("   ❌ Edge case moderation failed: {e}");
+            crate::common::print_problem(format_args!("   ❌ Edge case moderation failed: {e}"));
         }
     }
 

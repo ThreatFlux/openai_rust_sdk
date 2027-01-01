@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Choose floating container tags from fresh refs inside the serialized publisher."""
+"""Choose version and floating container tags from fresh refs inside the serialized publisher."""
 
 from __future__ import annotations
 
@@ -44,7 +44,11 @@ def version_aliases(version: tuple, stable: list[tuple]) -> list[str]:
 
 
 def aliases(ref: str, source: str, main: str, tags: list[dict]) -> dict:
-    """Historical retries publish their immutable tags but never rewind aliases."""
+    """Name every tag a verified image gets, without rewinding a newer one.
+
+    A release or prerelease gets its exact version, so that tag never exists for
+    an image that failed its scan. Only the newest stable release moves the rest.
+    """
     if not SHA.fullmatch(source) or not SHA.fullmatch(main):
         raise ValueError("expected full source and main commit SHAs")
     stable = stable_tags(tags)
@@ -58,7 +62,15 @@ def aliases(ref: str, source: str, main: str, tags: list[dict]) -> dict:
         for _, tag in stable
     )
     current_main = source == main and (ref == "refs/heads/main" or matched_tag)
-    runtime = ["main", "latest"] if current_main else []
+    # "+" cannot appear in an image tag. "_" cannot appear in a version, so using it
+    # keeps v1.0.0+build.5 and v1.0.0-build.5 on separate tags.
+    runtime = [
+        tag["name"].removeprefix("v").replace("+", "_")
+        for tag in tags
+        if ref == "refs/tags/" + tag["name"] and tag["commit"]["sha"] == source
+    ]
+    if current_main:
+        runtime.extend(["main", "latest"])
     if matched_tag:
         runtime.extend(version_aliases(tuple(map(int, candidate.groups())), stable))
     return {"runtime": runtime, "base": bool(current_main)}

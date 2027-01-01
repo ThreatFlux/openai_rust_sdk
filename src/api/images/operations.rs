@@ -1,13 +1,27 @@
 //! Core image operations and API methods
 
-use super::{ImageFormBuilder, ImageRequestBuilder, ImagesApi};
+#![allow(deprecated)] // Image variations stay callable until they are removed.
+
+use super::{ImageEditFiles, ImageFormBuilder, ImageRequestBuilder, ImagesApi};
+use crate::api::base::response_handlers::described_body_error;
+use crate::api::multipart::FilePart;
 use crate::error::{OpenAIError, Result};
 use crate::models::images::{
-    ImageEditRequest, ImageGenerationRequest, ImageModels, ImageQuality, ImageResponse,
+    ImageData, ImageEditRequest, ImageGenerationRequest, ImageModels, ImageQuality, ImageResponse,
     ImageResponseFormat, ImageSize, ImageVariationRequest,
 };
 use std::path::Path;
 use tokio::fs;
+
+/// Name image data, treating a name without a known extension as PNG
+fn named_image(name: &str, default: &str, data: Vec<u8>) -> FilePart {
+    let file = FilePart::new(if name.is_empty() { default } else { name }, data);
+    if file.mime_type().starts_with("image/") {
+        file
+    } else {
+        file.with_mime_type("image/png")
+    }
+}
 
 impl ImagesApi {
     /// Generate images from text prompts
@@ -16,45 +30,36 @@ impl ImagesApi {
         request.validate().map_err(OpenAIError::invalid_request)?;
 
         self.http_client
-            .post("/v1/images/generations", request)
+            .post(
+                "/v1/images/generations",
+                &request.to_payload().map_err(OpenAIError::Json)?,
+            )
             .await
     }
 
-    /// Edit images with masks
+    /// Edit one image, optionally with a mask.
+    ///
+    /// The file names come from the request. Use [`edit_images`](Self::edit_images)
+    /// for several images or for markup.
     pub async fn create_image_edit(
         &self,
         request: &ImageEditRequest,
         image_data: Vec<u8>,
         mask_data: Option<Vec<u8>>,
     ) -> Result<ImageResponse> {
-        // Create multipart form
-        let mut form = ImageFormBuilder::create_image_multipart_form(
-            "image",
-            image_data,
-            &request.image,
-            &request.model,
-        )?
-        .text("prompt", request.prompt.clone());
-
-        // Add mask if provided
-        if let (Some(mask_bytes), Some(mask_name)) = (mask_data, &request.mask) {
-            form = ImageFormBuilder::add_image_part(form, "mask", mask_bytes, mask_name)?;
+        let mut files = ImageEditFiles::new([named_image(&request.image, "image.png", image_data)]);
+        if let Some(mask_data) = mask_data {
+            let name = request.mask.as_deref().unwrap_or_default();
+            files = files.with_mask(named_image(name, "mask.png", mask_data));
         }
-
-        form = ImageFormBuilder::add_optional_form_fields(
-            form,
-            request.n,
-            request.response_format.as_ref(),
-            request.size.as_ref(),
-            request.user.as_ref(),
-        )?;
-
-        self.http_client
-            .post_multipart("/v1/images/edits", form)
-            .await
+        self.edit_images(request, files).await
     }
 
     /// Create variations of images
+    #[deprecated(
+        since = "4.0.0",
+        note = "the variations endpoint closed on 2026-05-12 and returns HTTP 410; use create_image_edit"
+    )]
     pub async fn create_image_variation(
         &self,
         request: &ImageVariationRequest,
@@ -102,6 +107,10 @@ impl ImagesApi {
     }
 
     /// Create variation from file path
+    #[deprecated(
+        since = "4.0.0",
+        note = "the variations endpoint closed on 2026-05-12 and returns HTTP 410; use edit_image_from_files"
+    )]
     pub async fn create_variation_from_file(
         &self,
         image_path: impl AsRef<Path>,
@@ -114,7 +123,10 @@ impl ImagesApi {
 
     // High-level convenience methods
 
-    /// Generate a single image with simple parameters
+    /// Generate a single image with simple parameters.
+    ///
+    /// Uses GPT Image 2.6 Sunburst when `model` is `None`. GPT image models
+    /// return base64 data, not URLs.
     pub async fn generate_image(
         &self,
         prompt: impl Into<String>,
@@ -122,12 +134,20 @@ impl ImagesApi {
         size: Option<ImageSize>,
         quality: Option<ImageQuality>,
     ) -> Result<ImageResponse> {
-        let model = model.unwrap_or(ImageModels::DALL_E_3);
+        let model = model.unwrap_or(ImageModels::GPT_IMAGE_2_6_SUNBURST);
         let request = ImageRequestBuilder::build_generation_request(model, prompt, size, quality);
         self.create_image(&request).await
     }
 
-    /// Generate images and save to files
+    /// Generate images and save to files.
+    ///
+    /// Uses GPT Image 2.6 Flare when `model` is `None`. Returns the path of each image in the
+    /// reply, which can hold fewer than `count`.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests and file errors, a reply without images, or with one that isn't
+    /// inline, as base64, is an error. No file is written then.
     pub async fn generate_and_save_images(
         &self,
         prompt: impl Into<String>,
@@ -137,7 +157,7 @@ impl ImagesApi {
         quality: Option<ImageQuality>,
         count: Option<u32>,
     ) -> Result<Vec<String>> {
-        let model = model.unwrap_or(ImageModels::DALL_E_2); // Use DALL-E 2 for multiple images
+        let model = model.unwrap_or(ImageModels::GPT_IMAGE_2_6_FLARE);
         let mut request =
             ImageRequestBuilder::build_generation_request(model, prompt, size, quality)
                 .with_response_format(ImageResponseFormat::B64Json);
@@ -147,6 +167,17 @@ impl ImagesApi {
         }
 
         let response = self.create_image(&request).await?;
+        let images = response
+            .data
+            .iter()
+            .map(ImageData::decode_b64_json)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(OpenAIError::ParseError)?;
+        if images.is_empty() {
+            return Err(OpenAIError::ParseError(
+                "The reply has no images".to_string(),
+            ));
+        }
         let output_dir = output_dir.as_ref();
 
         // Create output directory if it doesn't exist
@@ -156,34 +187,21 @@ impl ImagesApi {
 
         let mut saved_files = Vec::new();
 
-        for (i, image_data) in response.data.iter().enumerate() {
-            if let Some(b64_data) = &image_data.b64_json {
-                let filename = format!("generated_image_{}.png", i + 1);
-                let file_path = output_dir.join(&filename);
-
-                use base64::{Engine as _, engine::general_purpose};
-                let decoded_data = general_purpose::STANDARD.decode(b64_data).map_err(|e| {
-                    OpenAIError::ParseError(format!("Failed to decode base64: {e}"))
-                })?;
-
-                crate::helpers::write_bytes(&file_path, &decoded_data).await?;
-
-                saved_files.push(file_path.to_string_lossy().to_string());
-            }
+        for (i, image) in images.iter().enumerate() {
+            let file_path = output_dir.join(format!("generated_image_{}.png", i + 1));
+            crate::helpers::write_bytes(&file_path, image).await?;
+            saved_files.push(file_path.to_string_lossy().to_string());
         }
 
         Ok(saved_files)
     }
 
-    /// Download image from URL and save to file
+    /// Download image from URL and save to file.
+    ///
+    /// The client's timeout and retry policy apply. Its credentials aren't sent.
     pub async fn download_image(&self, url: &str, output_path: impl AsRef<Path>) -> Result<()> {
-        let response = self
-            .http_client
-            .client()
-            .get(url)
-            .send()
-            .await
-            .map_err(crate::request_err!("Failed to download image: {}"))?;
+        let request = self.http_client.client().get(url);
+        let response = self.http_client.send(request).await?;
 
         if !response.status().is_success() {
             return Err(OpenAIError::RequestError(format!(
@@ -195,14 +213,19 @@ impl ImagesApi {
         let bytes = response
             .bytes()
             .await
-            .map_err(crate::request_err!("Failed to read image data: {}"))?;
+            .map_err(|error| described_body_error("Failed to read image data", error))?;
+        if bytes.is_empty() {
+            return Err(OpenAIError::ParseError("The image is empty".to_string()));
+        }
 
         crate::helpers::write_bytes(output_path, &bytes).await?;
 
         Ok(())
     }
 
-    /// Quick edit with simple parameters
+    /// Quick edit with simple parameters.
+    ///
+    /// Uses GPT Image 2.6 Sunburst when `model` is `None`.
     pub async fn edit_image(
         &self,
         image_path: impl AsRef<Path>,
@@ -210,7 +233,7 @@ impl ImagesApi {
         mask_path: Option<impl AsRef<Path>>,
         model: Option<&str>,
     ) -> Result<ImageResponse> {
-        let model = model.unwrap_or(ImageModels::DALL_E_2);
+        let model = model.unwrap_or(ImageModels::GPT_IMAGE_2_6_SUNBURST);
         let image_filename = ImageRequestBuilder::extract_filename(&image_path, "image.png");
 
         let mut request = ImageEditRequest::new(model, image_filename, prompt);
@@ -225,6 +248,10 @@ impl ImagesApi {
     }
 
     /// Quick variation with simple parameters
+    #[deprecated(
+        since = "4.0.0",
+        note = "the variations endpoint closed on 2026-05-12 and returns HTTP 410; use edit_image"
+    )]
     pub async fn create_variation(
         &self,
         image_path: impl AsRef<Path>,
@@ -246,5 +273,68 @@ impl ImagesApi {
         }
 
         self.create_variation_from_file(image_path, &request).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::common::ApiClientConstructors;
+    use httpmock::prelude::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn the_default_model_is_available_and_gets_supported_parameters() {
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/v1/images/generations")
+                    .json_body(json!({
+                        "model": "gpt-image-2.6-flare", "prompt": "A tree", "n": 2
+                    }));
+                then.status(200).json_body(json!({
+                    "created": 1_800_000_000,
+                    "data": [{"b64_json": "aGk="}, {"b64_json": "aG8="}],
+                    "size": "1024x1024", "quality": "medium", "output_format": "png"
+                }));
+            })
+            .await;
+
+        let api = ImagesApi::new_with_base_url("test-key", &server.base_url()).expect("API");
+        let directory = tempfile::tempdir().expect("directory");
+        let saved = api
+            .generate_and_save_images("A tree", directory.path(), None, None, None, Some(2))
+            .await
+            .expect("images");
+
+        mock.assert_async().await;
+        assert_eq!(saved.len(), 2);
+        assert_eq!(std::fs::read(&saved[0]).expect("image"), b"hi");
+    }
+
+    #[tokio::test]
+    async fn edits_omit_the_response_format_for_gpt_image_models() {
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/v1/images/edits")
+                    .body_includes("gpt-image-2.6-sunburst")
+                    .body_includes("Add a cat")
+                    .body_excludes("response_format");
+                then.status(200)
+                    .json_body(json!({"created": 1, "data": [{"b64_json": "aGk="}]}));
+            })
+            .await;
+
+        let api = ImagesApi::new_with_base_url("test-key", &server.base_url()).expect("API");
+        let request =
+            ImageEditRequest::new(ImageModels::GPT_IMAGE_2_6_SUNBURST, "a.png", "Add a cat")
+                .with_response_format(ImageResponseFormat::B64Json);
+        api.create_image_edit(&request, vec![1], None)
+            .await
+            .expect("edit");
+        mock.assert_async().await;
     }
 }

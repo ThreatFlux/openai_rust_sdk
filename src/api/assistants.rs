@@ -1,5 +1,8 @@
 //! # OpenAI Assistants API Client
 //!
+//! **Closed:** OpenAI shut this API down on August 26, 2026, and every call fails. Use
+//! `ResponsesApiV2` and `ConversationsApi` instead.
+//!
 //! This module provides a complete implementation of OpenAI's Assistants API, which allows you to
 //! build AI assistants within your applications. Assistants can call models and use tools.
 //!
@@ -54,6 +57,8 @@
 //! # });
 //! ```
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use crate::api::base::{HttpClient, validate_request};
 use crate::api::common::ApiClientConstructors;
 use crate::constants::endpoints;
@@ -64,6 +69,10 @@ use crate::models::assistants::{
 use crate::{http_delete_beta, http_get_beta};
 
 /// `OpenAI` Assistants API client for managing AI assistants
+#[deprecated(
+    since = "4.0.0",
+    note = "the Assistants API closed on 2026-08-26; use ResponsesApiV2 and ConversationsApi"
+)]
 #[derive(Debug, Clone)]
 pub struct AssistantsApi {
     /// HTTP client for making API requests

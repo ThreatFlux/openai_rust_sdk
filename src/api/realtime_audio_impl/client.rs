@@ -1,37 +1,68 @@
-//! # Real-time Audio API Client
+//! # Realtime over WebRTC
 //!
-//! Core client functionality for the Real-time Audio API.
+//! Client that keeps the WebRTC sessions of this process.
 
 use super::{config::RealtimeAudioConfig, session::RealtimeSession};
 use crate::api::base::HttpClient;
-use crate::error::{OpenAIError, Result};
+use crate::api::common::ApiClientConstructors;
+use crate::api::realtime::RealtimeApi;
+use crate::error::Result;
 use crate::models::realtime::{
-    RealtimeClientSecretRequest, RealtimeClientSecretResponse, RealtimeTranscriptionSessionRequest,
-    RealtimeTranscriptionSessionResponse,
+    RealtimeClientSecretRequest, RealtimeClientSecretResponse, RealtimeSessionConfig,
+    RealtimeTranscriptionSessionRequest, RealtimeTranscriptionSessionResponse,
 };
-use crate::models::realtime_audio::{RealtimeSessionRequest, RealtimeSessionResponse};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-/// Real-time Audio API client with WebRTC support
+/// Client for Realtime sessions over WebRTC
+///
+/// ```rust,no_run
+/// use openai_rust_sdk::api::realtime_audio::RealtimeAudioApi;
+/// use openai_rust_sdk::models::realtime::{RealtimeClientEvent, RealtimeSessionConfig};
+///
+/// # async fn run() -> openai_rust_sdk::Result<()> {
+/// let api = RealtimeAudioApi::new("your-api-key")?;
+/// let config = RealtimeSessionConfig::new().with_model("gpt-realtime-2.1");
+/// let session = api.create_session(&config).await?;
+/// let mut audio = session.audio_stream().expect("G.711 is decoded");
+/// api.connect_webrtc(&session).await?;
+/// session.send_event(&RealtimeClientEvent::create_response()).await?;
+/// while let Some(samples) = audio.recv().await {
+///     println!("{} ms of audio", samples.duration_ms());
+/// }
+/// # Ok(())
+/// # }
+/// ```
 pub struct RealtimeAudioApi {
-    /// HTTP client for making API requests
-    http_client: HttpClient,
+    /// Client for the HTTP side
+    pub(super) realtime: RealtimeApi,
     /// Active real-time sessions mapped by session ID
-    sessions: Arc<RwLock<HashMap<String, Arc<RealtimeSession>>>>,
+    sessions: RwLock<HashMap<String, Arc<RealtimeSession>>>,
     /// Configuration for real-time audio API
     pub config: RealtimeAudioConfig,
+}
+
+impl From<RealtimeApi> for RealtimeAudioApi {
+    fn from(realtime: RealtimeApi) -> Self {
+        Self {
+            realtime,
+            sessions: RwLock::default(),
+            config: RealtimeAudioConfig::default(),
+        }
+    }
+}
+
+impl ApiClientConstructors for RealtimeAudioApi {
+    fn from_http_client(http_client: HttpClient) -> Self {
+        RealtimeApi::from_http_client(http_client).into()
+    }
 }
 
 impl RealtimeAudioApi {
     /// Create a new Real-time Audio API client
     pub fn new<S: Into<String>>(api_key: S) -> Result<Self> {
-        Ok(Self {
-            http_client: HttpClient::new(api_key)?,
-            sessions: Arc::new(RwLock::new(HashMap::new())),
-            config: RealtimeAudioConfig::default(),
-        })
+        <Self as ApiClientConstructors>::new(api_key)
     }
 
     /// Create a new client with custom configuration
@@ -39,88 +70,92 @@ impl RealtimeAudioApi {
         api_key: S,
         config: RealtimeAudioConfig,
     ) -> Result<Self> {
-        Ok(Self {
-            http_client: HttpClient::new(api_key)?,
-            sessions: Arc::new(RwLock::new(HashMap::new())),
-            config,
-        })
+        Ok(Self::new(api_key)?.with_config(config))
     }
 
     /// Create a new client with custom base URL
     pub fn new_with_base_url<S: Into<String>>(api_key: S, base_url: S) -> Result<Self> {
-        Ok(Self {
-            http_client: HttpClient::new_with_base_url(api_key, base_url)?,
-            sessions: Arc::new(RwLock::new(HashMap::new())),
-            config: RealtimeAudioConfig::default(),
-        })
+        <Self as ApiClientConstructors>::new_with_base_url(api_key, base_url)
     }
 
-    /// Create a new real-time audio session
+    /// Replace the configuration
+    #[must_use]
+    pub fn with_config(mut self, config: RealtimeAudioConfig) -> Self {
+        self.config = config;
+        self
+    }
+
+    /// The client for calls, client secrets and WebSocket sessions
+    #[must_use]
+    pub const fn realtime(&self) -> &RealtimeApi {
+        &self.realtime
+    }
+
+    /// Prepare a session. Nothing is sent until [`connect_webrtc`](Self::connect_webrtc), so
+    /// you can subscribe to its audio first.
+    ///
+    /// The configuration needs a model.
     pub async fn create_session(
         &self,
-        request: &RealtimeSessionRequest,
+        config: &RealtimeSessionConfig,
     ) -> Result<Arc<RealtimeSession>> {
-        let url = format!("{}/v1/realtime/sessions", self.http_client.base_url());
-        let headers = self.http_client.build_headers()?;
+        self.add_session(Some(config.clone())).await
+    }
 
-        let response = self
-            .http_client
-            .client()
-            .post(&url)
-            .headers(headers)
-            .json(request)
-            .send()
-            .await
-            .map_err(crate::request_err!(to_string))?;
+    /// Prepare a session for a client whose key is a client secret, which already holds the
+    /// configuration
+    pub async fn create_session_from_client_secret(&self) -> Result<Arc<RealtimeSession>> {
+        self.add_session(None).await
+    }
 
-        let status = response.status();
-        if !status.is_success() {
-            let error_text = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unknown error".to_string());
-            return Err(OpenAIError::ApiError {
-                status: status.as_u16(),
-                message: error_text,
-            });
-        }
-
-        let session_response: RealtimeSessionResponse = response
-            .json()
-            .await
-            .map_err(crate::parse_err!(to_string))?;
-
-        let session =
-            Box::pin(self.create_webrtc_session(session_response, request.config.clone())).await?;
-
-        // Store the session
-        let mut sessions = self.sessions.write().await;
-        sessions.insert(session.id.clone(), session.clone());
-
+    /// Prepare a session and connect it
+    pub async fn connect(&self, config: &RealtimeSessionConfig) -> Result<Arc<RealtimeSession>> {
+        let session = self.create_session(config).await?;
+        self.connect_webrtc(&session).await?;
         Ok(session)
+    }
+
+    /// Build a session and remember it
+    async fn add_session(
+        &self,
+        config: Option<RealtimeSessionConfig>,
+    ) -> Result<Arc<RealtimeSession>> {
+        // The task goes on if this call is cancelled, and dropping the session closes it.
+        let session = tokio::spawn(self.config.clone().build_session(config))
+            .await
+            .map_err(crate::streaming_err!("Failed to prepare the session: {}"))??;
+        let session = Arc::new(session);
+        let mut sessions = self.sessions.write().await;
+        // A session that has ended by itself would stay here for good otherwise.
+        sessions.retain(|_, session| session.is_active());
+        sessions.insert(session.id.clone(), session.clone());
+        drop(sessions);
+        Ok(session)
+    }
+
+    /// Remove a session from the list
+    pub(super) async fn forget(&self, session_id: &str) -> Option<Arc<RealtimeSession>> {
+        self.sessions.write().await.remove(session_id)
     }
 
     /// Get an existing session
     pub async fn get_session(&self, session_id: &str) -> Option<Arc<RealtimeSession>> {
-        let sessions = self.sessions.read().await;
-        sessions.get(session_id).cloned()
+        self.sessions.read().await.get(session_id).cloned()
     }
 
     /// List active sessions
     pub async fn list_sessions(&self) -> Vec<String> {
         let sessions = self.sessions.read().await;
-        sessions.keys().cloned().collect()
+        let active = sessions.values().filter(|session| session.is_active());
+        active.map(|session| session.id.clone()).collect()
     }
 
     /// Close a session
     pub async fn close_session(&self, session_id: &str) -> Result<()> {
-        if let Some(session) = {
-            let mut sessions = self.sessions.write().await;
-            sessions.remove(session_id)
-        } {
-            session.close().await?;
+        match self.forget(session_id).await {
+            Some(session) => session.close().await,
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// Create an ephemeral client secret for a Realtime or transcription session.
@@ -128,9 +163,7 @@ impl RealtimeAudioApi {
         &self,
         request: &RealtimeClientSecretRequest,
     ) -> Result<RealtimeClientSecretResponse> {
-        self.http_client
-            .post("/v1/realtime/client_secrets", request)
-            .await
+        self.realtime.create_client_secret(request).await
     }
 
     /// Create a server-side Realtime transcription session.
@@ -138,80 +171,6 @@ impl RealtimeAudioApi {
         &self,
         request: &RealtimeTranscriptionSessionRequest,
     ) -> Result<RealtimeTranscriptionSessionResponse> {
-        self.http_client
-            .post("/v1/realtime/transcription_sessions", request)
-            .await
-    }
-
-    /// Get the HTTP client for internal use
-    #[allow(dead_code)]
-    pub(crate) fn http_client(&self) -> &HttpClient {
-        &self.http_client
-    }
-
-    /// Get the sessions map for internal use
-    #[allow(dead_code)]
-    pub(crate) fn sessions(&self) -> &Arc<RwLock<HashMap<String, Arc<RealtimeSession>>>> {
-        &self.sessions
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use httpmock::prelude::*;
-    use serde_json::json;
-
-    #[tokio::test]
-    async fn creates_current_realtime_rest_sessions() {
-        let server = MockServer::start_async().await;
-        let secret_mock = server
-            .mock_async(|when, then| {
-                when.method(POST).path("/v1/realtime/client_secrets");
-                then.status(200)
-                    .header("Content-Type", "application/json")
-                    .json_body(json!({
-                        "value": "ek_test",
-                        "expires_at": 1_800_000_000,
-                        "session": {"type": "realtime", "model": "gpt-realtime"}
-                    }));
-            })
-            .await;
-        let transcription_mock = server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path("/v1/realtime/transcription_sessions");
-                then.status(200)
-                    .header("Content-Type", "application/json")
-                    .json_body(json!({
-                        "client_secret": {"value": "ek_transcription", "expires_at": 1_800_000_000},
-                        "expires_at": 1_800_000_000
-                    }));
-            })
-            .await;
-
-        let api = RealtimeAudioApi::new_with_base_url("test-key", &server.base_url()).expect("API");
-        let secret_request = RealtimeClientSecretRequest::new(json!({
-            "type": "realtime",
-            "model": "gpt-realtime"
-        }))
-        .with_expiration_seconds(600);
-        let secret = api
-            .create_client_secret(&secret_request)
-            .await
-            .expect("client secret");
-        assert_eq!(secret.value, "ek_test");
-
-        let transcription = api
-            .create_transcription_session(&RealtimeTranscriptionSessionRequest::default())
-            .await
-            .expect("transcription session");
-        assert_eq!(
-            transcription.client_secret.expect("client secret").value,
-            "ek_transcription"
-        );
-
-        secret_mock.assert_async().await;
-        transcription_mock.assert_async().await;
+        self.realtime.create_transcription_session(request).await
     }
 }

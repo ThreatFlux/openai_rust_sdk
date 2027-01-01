@@ -7,23 +7,56 @@ use crate::models::responses::message_types::{
 };
 use crate::models::responses::schema_types::{JsonSchemaSpec, ResponseFormat};
 use crate::models::responses::usage_types::{PromptTemplate, PromptVariable};
+use crate::models::shapes::Unmodeled;
 use crate::models::tools::{EnhancedTool, EnhancedToolChoice};
 use crate::schema::SchemaBuilder;
 
 mod current_options;
 mod endpoint_requests;
+#[allow(deprecated)] // Copies `prompt` until the field is removed.
+mod legacy;
+mod multi_agent;
+mod response_details;
 mod stream_envelope;
+mod stream_events;
+mod stream_payloads;
 mod tool_payload;
 
+pub use crate::models::conversations::ConversationInclude as ResponseInclude;
 use crate::{De, Ser};
-pub use current_options::{ContextManagement, PromptCacheRetention, ResponseCreateOptions};
+pub use current_options::{
+    AccessPrograms, BackgroundOptions, CompletionWindow, ContextManagement, CyberAccessProgram,
+    ImageContextCompression, ModerationMode, ModerationOptions, ModerationPolicy, ModerationRule,
+    PromptCacheRetention, ResponseCreateOptions, ResponseImageOptions, StorageRouting,
+};
 pub use endpoint_requests::{
     CompactResponseRequest, CompactedResponse, CompactionTokenDetails, CompactionUsage,
+    RetrieveResponseOptions,
+};
+pub(crate) use legacy::{
+    assistant_messages, finished_call_of, function_call_of, is_cut_off, is_unfinished, read_calls,
+};
+pub use legacy::{from_legacy_request, to_legacy_response};
+pub use multi_agent::{
+    AgentMessage, MultiAgentAction, MultiAgentCall, MultiAgentCallOutput, MultiAgentConfig,
+    MultiAgentItem,
+};
+pub use response_details::{
+    CacheMissReason, ImageGenerationUsage, IncompleteReason, InputRemovalReason,
+    InputTransformation, ModerationOutcome, PromptCacheDiagnostics, ResponseModeration,
+    ResponseToolUsage, WebSearchToolUsage,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 pub use stream_envelope::ResponseStreamEnvelope;
+pub(crate) use stream_envelope::nest_error;
+pub use stream_events::ResponseStreamEvent;
+pub use stream_payloads::{
+    AnnotationAdded, AudioDelta, AudioDone, CodeInterpreterCode, McpCallArguments, PartialImage,
+    ShellCommand, ShellCommandDelta, ShellOutcome, ShellOutput, ShellOutputDelta, ShellOutputDone,
+    ShellOutputText, ToolCallDelta, ToolCallProgress,
+};
 use tool_payload::{convert_custom_tool, convert_enhanced_tool_choice, convert_tool_choice};
 
 // -----------------------------------------------------------------------------
@@ -33,6 +66,7 @@ use tool_payload::{convert_custom_tool, convert_enhanced_tool_choice, convert_to
 /// Enumeration of high-level response statuses returned by the Responses API
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Ser, De, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ResponseStatus {
     /// The response completed successfully
     Completed,
@@ -47,6 +81,9 @@ pub enum ResponseStatus {
     Queued,
     /// The response completed but is missing data
     Incomplete,
+    /// A status this crate doesn't know
+    #[serde(other)]
+    Unknown,
 }
 
 /// Error structure returned when a response fails
@@ -66,7 +103,7 @@ pub struct ResponseError {
     pub error_type: Option<String>,
     /// Any additional fields supplied by the service
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Token usage metrics returned by the Responses API
@@ -95,6 +132,9 @@ pub struct ResponseUsage {
         alias = "completion_tokens_details"
     )]
     pub output_tokens_details: Option<CompletionTokenDetails>,
+    /// Any other usage metrics
+    #[serde(flatten)]
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Token count returned by `POST /v1/responses/input_tokens`.
@@ -109,12 +149,32 @@ pub struct InputTokenCountResponse {
 /// Detailed prompt token information including caching and audio metrics
 #[derive(Debug, Clone, Ser, De, Default)]
 pub struct PromptTokenDetails {
-    /// Number of tokens served from cache
-    #[serde(default)]
-    pub cached_tokens: u32,
+    /// Number of tokens served from cache. `None` if the reply leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u32>,
     /// Optional audio token count if provided
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_tokens: Option<u32>,
+    /// Tokens written to the cache, which are billed separately
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u32>,
+    /// Cache writes by retention period
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens_details: Option<CacheWriteTokenDetails>,
+    /// Any other input token metrics
+    #[serde(flatten)]
+    pub extra: Unmodeled<HashMap<String, Value>>,
+}
+
+/// Tokens written to the prompt cache, by retention period
+#[derive(Debug, Clone, Ser, De, Default, PartialEq, Eq)]
+pub struct CacheWriteTokenDetails {
+    /// Tokens written with 30-minute retention
+    #[serde(default)]
+    pub ttl_30m_tokens: u32,
+    /// Tokens written with 12-hour retention
+    #[serde(default)]
+    pub ttl_12h_tokens: u32,
 }
 
 /// Detailed completion token information including reasoning metrics
@@ -132,6 +192,9 @@ pub struct CompletionTokenDetails {
     /// Optional audio token count if provided
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_tokens: Option<u32>,
+    /// Any other output token metrics
+    #[serde(flatten)]
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Primary response object returned by the OpenAI Responses API
@@ -142,7 +205,10 @@ pub struct ResponseObject {
     /// Object type – should always be "response"
     pub object: String,
     /// Unix timestamp indicating when the response was created
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "response_details::deserialize_unix_seconds"
+    )]
     pub created_at: u64,
     /// Current processing status of the response
     #[serde(default)]
@@ -167,33 +233,58 @@ pub struct ResponseObject {
     pub metadata: Option<HashMap<String, Value>>,
     /// Any additional fields returned by the service that we do not explicitly model
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl ResponseObject {
-    /// Collect all text fragments contained in output items into a single string
+    /// Collect the text of the assistant's messages into a single string.
+    ///
+    /// A refusal is not part of it, and neither is the model's reasoning.
     #[must_use]
     pub fn output_text(&self) -> String {
         if let Some(text) = &self.output_text {
             return text.clone();
         }
 
+        self.message_texts().collect()
+    }
+
+    /// Text fragments of the assistant's messages. Other items hold text too, such as the
+    /// model's reasoning, or the user's messages in compacted context.
+    fn message_texts(&self) -> impl Iterator<Item = String> + '_ {
         self.output
             .iter()
+            .filter(|item| item.is_assistant_message())
             .flat_map(ResponseItem::text_fragments)
-            .collect::<String>()
     }
 
     /// Convenience accessor for the first assistant text output in the response
     #[must_use]
     pub fn first_text(&self) -> Option<String> {
-        self.output
-            .iter()
-            .find(|item| item.item_type == "message")
-            .and_then(|item| item.text_fragments().into_iter().next())
+        self.message_texts().next()
     }
 
-    /// Whether the response completed successfully
+    /// Why the model declined to answer, if it did. The response can be completed then.
+    #[must_use]
+    pub fn refusal(&self) -> Option<String> {
+        let parts = self.output.iter().flat_map(|item| &item.content);
+        let refusal: String = parts
+            .filter(|part| part.part_type == "refusal")
+            .filter_map(|part| part.extra.get("refusal")?.as_str())
+            .collect();
+        (!refusal.is_empty()).then_some(refusal)
+    }
+
+    /// Whether a message of the assistant was cut off or isn't finished. The status of the
+    /// response doesn't tell, so check this too before you use the text or run a tool call.
+    #[must_use]
+    pub fn has_partial_message(&self) -> bool {
+        let mut messages = self.output.iter().filter(|m| m.is_assistant_message());
+        messages.any(is_cut_off)
+    }
+
+    /// Whether the response completed successfully. One of its messages can still be partial: see
+    /// [`has_partial_message`](Self::has_partial_message).
     #[must_use]
     pub fn is_completed(&self) -> bool {
         matches!(self.status, ResponseStatus::Completed)
@@ -206,8 +297,11 @@ impl ResponseObject {
     }
 }
 
-/// Generic output or input item that is part of a response payload
-#[derive(Debug, Clone, Ser, De, Default)]
+/// Generic output or input item that is part of a response payload.
+///
+/// A role that [`MessageRole`] lacks, such as `tool`, stays in `extra`.
+#[derive(Debug, Clone, Ser, De, Default, PartialEq)]
+#[serde(from = "response_details::ItemWire")]
 pub struct ResponseItem {
     /// Type discriminator for the item (message, tool_call, reasoning, ...)
     #[serde(rename = "type")]
@@ -226,10 +320,17 @@ pub struct ResponseItem {
     pub content: Vec<ContentPart>,
     /// Additional fields depending on the item type
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl ResponseItem {
+    /// Whether the item is a message of the assistant. Only those hold the text of an answer.
+    pub(crate) fn is_assistant_message(&self) -> bool {
+        // A role that isn't known is in `extra`.
+        let role = self.role.is_none() && !self.extra.contains_key("role");
+        self.item_type == "message" && (role || self.role == Some(MessageRole::Assistant))
+    }
+
     /// Extract contiguous text fragments from the item
     pub fn text_fragments(&self) -> Vec<String> {
         self.content
@@ -240,7 +341,7 @@ impl ResponseItem {
 }
 
 /// Individual content parts within a response item (text, images, audio, etc.)
-#[derive(Debug, Clone, Ser, De, Default)]
+#[derive(Debug, Clone, Ser, De, Default, PartialEq)]
 pub struct ContentPart {
     /// Content kind as reported by the API (input_text, output_text, input_image, ...)
     #[serde(rename = "type")]
@@ -253,7 +354,7 @@ pub struct ContentPart {
     pub annotations: Option<Vec<Annotation>>,
     /// Additional data specific to the content type
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl ContentPart {
@@ -264,14 +365,14 @@ impl ContentPart {
 }
 
 /// Annotation metadata attached to text content
-#[derive(Debug, Clone, Ser, De, Default)]
+#[derive(Debug, Clone, Ser, De, Default, PartialEq)]
 pub struct Annotation {
     /// Annotation kind emitted by the service
     #[serde(rename = "type")]
     pub annotation_type: String,
     /// Additional annotation attributes
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 // -----------------------------------------------------------------------------
@@ -359,6 +460,7 @@ impl From<Value> for Instructions {
 /// Desired service tier for serving a response request
 #[derive(Debug, Clone, Copy, Ser, De, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ServiceTier {
     /// Use the project default tier
     #[default]
@@ -369,6 +471,12 @@ pub enum ServiceTier {
     Flex,
     /// Priority tier for low latency
     Priority,
+    /// Scale tier
+    Scale,
+    /// Fast tier
+    Fast,
+    /// Ultrafast tier
+    Ultrafast,
 }
 
 /// Strategy for handling input that exceeds a model's context window.
@@ -384,45 +492,44 @@ pub enum Truncation {
 /// Streaming options controlling the SSE payload
 #[derive(Debug, Clone, Ser, De, Default)]
 pub struct StreamOptions {
-    /// Whether to include usage metrics mid-stream
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub include_usage: Option<bool>,
-    /// Filter for event types to be delivered
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_types: Option<Vec<String>>,
     /// Enable or disable stream obfuscation
     #[serde(skip_serializing_if = "Option::is_none")]
     pub include_obfuscation: Option<bool>,
-    /// Continue streaming after a particular event sequence number
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub starting_after: Option<u64>,
     /// Catch-all for forward compatibility
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
-/// Reference to an existing or inline conversation definition
+/// The conversation that a response belongs to
 #[derive(Debug, Clone, Ser, De)]
 #[serde(untagged)]
 pub enum ConversationReference {
     /// Reference a previously created conversation by ID
     Id(String),
-    /// Supply conversation metadata inline
+    /// The same reference as an object
     Object(ConversationObject),
 }
 
-/// Structured conversation descriptor used inline with response requests
-#[derive(Debug, Clone, Ser, De, Default)]
+/// Reference to an existing conversation. Create one, with metadata if you like, through the
+/// Conversations API.
+#[derive(Debug, Clone, Ser, De)]
 pub struct ConversationObject {
-    /// Optional conversation identifier
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    /// Optional metadata map
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, String>>,
+    /// ID of the conversation
+    pub id: String,
     /// Additional conversation fields
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
+}
+
+impl ConversationObject {
+    /// Refer to a conversation by its ID
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            extra: Unmodeled::default(),
+        }
+    }
 }
 
 /// Complete request payload builder for the Responses API
@@ -480,6 +587,10 @@ pub struct CreateResponseRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_options: Option<StreamOptions>,
     /// Prompt template reference
+    #[deprecated(
+        since = "4.0.0",
+        note = "stored prompts ended on 2026-11-30 and the API rejects them; keep prompts in code"
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<PromptTemplate>,
     /// Prompt cache key for cache-aware routing
@@ -509,7 +620,7 @@ pub struct CreateResponseRequest {
     /// Enhanced tools (web search, file search, MCP, etc.)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enhanced_tools: Option<Vec<EnhancedTool>>,
-    /// Enhanced tool choice configuration
+    /// Enhanced tool choice configuration. `tool_choice` wins if both are set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enhanced_tool_choice: Option<EnhancedToolChoice>,
     /// Whether to allow parallel tool calls
@@ -557,23 +668,29 @@ impl CreateResponseRequest {
         self
     }
 
-    /// Attach a conversation reference by ID
+    /// Attach a conversation reference by ID. It replaces a previous response, because the API
+    /// takes only one of the two.
     #[must_use]
     pub fn with_conversation_id(mut self, conversation_id: impl Into<String>) -> Self {
+        self.previous_response_id = None;
         self.conversation = Some(ConversationReference::Id(conversation_id.into()));
         self
     }
 
-    /// Attach a conversation object with metadata to the request
+    /// Attach a conversation reference as an object. It replaces a previous response, because the
+    /// API takes only one of the two.
     #[must_use]
     pub fn with_conversation_object(mut self, conversation: ConversationObject) -> Self {
+        self.previous_response_id = None;
         self.conversation = Some(ConversationReference::Object(conversation));
         self
     }
 
-    /// Set the previous response identifier for continuation
+    /// Set the previous response identifier for continuation. It replaces a conversation, because
+    /// the API takes only one of the two.
     #[must_use]
     pub fn with_previous_response_id(mut self, response_id: impl Into<String>) -> Self {
+        self.conversation = None;
         self.previous_response_id = Some(response_id.into());
         self
     }
@@ -614,7 +731,7 @@ impl CreateResponseRequest {
         self
     }
 
-    /// Configure streaming event selection, usage, and continuation.
+    /// Set options of the stream
     #[must_use]
     pub fn with_stream_options(mut self, options: StreamOptions) -> Self {
         self.stream_options = Some(options);
@@ -888,11 +1005,11 @@ impl CreateResponseRequest {
     /// Add generation parameters to the payload (temperature, penalties, etc.)
     fn add_generation_params_to_payload(&self, payload: &mut Map<String, Value>) {
         if let Some(temp) = self.temperature {
-            payload.insert("temperature".into(), json!(temp));
+            payload.insert("temperature".into(), decimal(temp));
         }
 
         if let Some(top_p) = self.top_p {
-            payload.insert("top_p".into(), json!(top_p));
+            payload.insert("top_p".into(), decimal(top_p));
         }
 
         if let Some(top_logprobs) = self.top_logprobs {
@@ -900,11 +1017,11 @@ impl CreateResponseRequest {
         }
 
         if let Some(freq_penalty) = self.frequency_penalty {
-            payload.insert("frequency_penalty".into(), json!(freq_penalty));
+            payload.insert("frequency_penalty".into(), decimal(freq_penalty));
         }
 
         if let Some(pres_penalty) = self.presence_penalty {
-            payload.insert("presence_penalty".into(), json!(pres_penalty));
+            payload.insert("presence_penalty".into(), decimal(pres_penalty));
         }
 
         if let Some(max_tokens) = self.max_output_tokens {
@@ -949,6 +1066,7 @@ impl CreateResponseRequest {
     }
 
     /// Add remaining optional fields to the payload
+    #[allow(deprecated)] // `prompt` is sent until the field is removed.
     fn add_optional_fields_to_payload(
         &self,
         payload: &mut Map<String, Value>,
@@ -981,6 +1099,17 @@ impl CreateResponseRequest {
         insert_optional(payload, "user", self.user.as_ref())?;
         Ok(())
     }
+}
+
+/// Encode an `f32` with the digits it was written with, which widening to `f64` changes
+/// from 0.7 to 0.699999988079071.
+pub(crate) fn decimal(value: f32) -> Value {
+    json!(
+        value
+            .to_string()
+            .parse::<f64>()
+            .unwrap_or_else(|_| f64::from(value))
+    )
 }
 
 /// Insert an optional request field without serializing unrelated input payloads.
@@ -1145,649 +1274,6 @@ fn convert_enhanced_request_tool(tool: &EnhancedTool) -> serde_json::Result<Valu
     serde_json::to_value(tool)
 }
 
-/// Convert a legacy `ResponseRequest` (chat completions style) into a modern request
-pub fn from_legacy_request(
-    request: &crate::models::responses::ResponseRequest,
-) -> CreateResponseRequest {
-    let instructions = request
-        .instructions
-        .as_ref()
-        .map(|text| Instructions::Text(text.clone()));
-
-    let input = match &request.input {
-        crate::models::responses::ResponseInput::Text(text) => ResponseInput::Text(text.clone()),
-        crate::models::responses::ResponseInput::Messages(messages) => {
-            ResponseInput::Messages(messages.clone())
-        }
-    };
-
-    let mut modern = CreateResponseRequest {
-        model: request.model.clone(),
-        input,
-        instructions,
-        previous_response_id: request.previous_response_id.clone(),
-        reasoning: request.reasoning.clone(),
-        text: request.text.clone(),
-        temperature: request.temperature,
-        top_p: request.top_p,
-        frequency_penalty: request.frequency_penalty,
-        presence_penalty: request.presence_penalty,
-        max_output_tokens: request.max_tokens,
-        stream: request.stream,
-        prompt: request.prompt.clone(),
-        prompt_cache_key: request.prompt_cache_key.clone(),
-        tools: request.tools.clone(),
-        tool_choice: request.tool_choice.clone(),
-        enhanced_tools: request.enhanced_tools.clone(),
-        enhanced_tool_choice: request.enhanced_tool_choice.clone(),
-        parallel_tool_calls: request.parallel_tool_calls,
-        response_format: request.response_format.clone(),
-        ..CreateResponseRequest::default()
-    };
-
-    if is_gpt5_model(&modern.model) && (request.stream.unwrap_or(false) || modern.stream.is_none())
-    {
-        modern.stream = Some(false);
-    }
-
-    modern
-}
-
-/// Convert a modern `ResponseObject` into the legacy `ResponseResult` structure
-pub fn to_legacy_response(response: &ResponseObject) -> crate::models::responses::ResponseResult {
-    use crate::models::functions::FunctionCall;
-    use crate::models::responses::{
-        ResponseChoice as LegacyResponseChoice, ResponseOutput as LegacyResponseOutput,
-        ResponseResult as LegacyResponseResult, ToolCall as LegacyToolCall, Usage as LegacyUsage,
-    };
-
-    let text = collect_legacy_text(response);
-    let (tool_calls, function_calls) = extract_tool_and_function_calls(response);
-    let finish_reason = if !tool_calls.is_empty() || !function_calls.is_empty() {
-        Some("tool_calls".to_string())
-    } else {
-        None
-    };
-
-    let legacy_tool_calls: Option<Vec<LegacyToolCall>> =
-        (!tool_calls.is_empty()).then_some(tool_calls);
-    let legacy_function_calls: Option<Vec<FunctionCall>> =
-        (!function_calls.is_empty()).then_some(function_calls);
-
-    let legacy_output = LegacyResponseOutput {
-        content: text,
-        tool_calls: legacy_tool_calls,
-        function_calls: legacy_function_calls,
-        structured_data: None,
-        schema_validation: None,
-    };
-
-    let choice = LegacyResponseChoice {
-        index: 0,
-        message: legacy_output,
-        finish_reason,
-    };
-
-    let usage = response.usage.as_ref().map(|usage| LegacyUsage {
-        prompt_tokens: usage.input_tokens,
-        completion_tokens: usage.output_tokens,
-        total_tokens: usage.total_tokens,
-        prompt_tokens_details: usage.input_tokens_details.as_ref().map(|details| {
-            crate::models::responses::usage_types::PromptTokenDetails {
-                cached_tokens: details.cached_tokens,
-                audio_tokens: details.audio_tokens,
-            }
-        }),
-        completion_tokens_details: usage.output_tokens_details.as_ref().map(|details| {
-            crate::models::responses::usage_types::CompletionTokenDetails {
-                reasoning_tokens: details.reasoning_tokens,
-                accepted_prediction_tokens: details.accepted_prediction_tokens,
-                rejected_prediction_tokens: details.rejected_prediction_tokens,
-                audio_tokens: details.audio_tokens,
-            }
-        }),
-    });
-
-    LegacyResponseResult {
-        id: Some(response.id.clone()),
-        object: response.object.clone(),
-        created: response.created_at,
-        model: response.model.clone().unwrap_or_default(),
-        choices: vec![choice],
-        usage,
-    }
-}
-
-/// Detects whether the request targets any GPT-5 family model.
-fn is_gpt5_model(model: &str) -> bool {
-    model.trim_start().starts_with("gpt-5")
-}
-
-/// Prefer the aggregated output text and fall back to concatenating fragments.
-fn collect_legacy_text(response: &ResponseObject) -> Option<String> {
-    let mut text = response.output_text();
-    if text.trim().is_empty() {
-        let fallback = response
-            .output
-            .iter()
-            .flat_map(|item| item.content.iter())
-            .filter_map(|part| part.text.clone())
-            .collect::<String>();
-        if !fallback.trim().is_empty() {
-            text = fallback;
-        }
-    }
-
-    if text.trim().is_empty() {
-        None
-    } else {
-        Some(text)
-    }
-}
-
-/// Normalized representation of a tool or function call extracted from a response.
-#[derive(Debug)]
-struct ParsedCall {
-    /// Unique identifier inferred for the call.
-    id: String,
-    /// Name of the tool or function requested by the model.
-    name: String,
-    /// Parsed JSON arguments supplied with the call.
-    arguments_value: Value,
-    /// Raw textual arguments supplied with the call when available.
-    arguments_text: String,
-}
-
-/// Collects legacy tool and function calls from a modern response payload.
-fn extract_tool_and_function_calls(
-    response: &ResponseObject,
-) -> (
-    Vec<crate::models::responses::ToolCall>,
-    Vec<crate::models::functions::FunctionCall>,
-) {
-    /// Accumulator for merging partial tool/function call fragments.
-    #[derive(Default)]
-    struct CallParts {
-        /// Normalized tool or function name.
-        name: String,
-        /// Parsed JSON arguments returned across fragments.
-        arguments_value: Option<Value>,
-        /// Raw textual arguments captured from fragments.
-        arguments_text: Option<String>,
-    }
-
-    let mut calls: BTreeMap<String, CallParts> = BTreeMap::new();
-
-    for (index, item) in response.output.iter().enumerate() {
-        if item.item_type != "tool_call" && item.item_type != "function_call" {
-            continue;
-        }
-
-        if let Some(parsed) = extract_call_from_item(item, index) {
-            let entry = calls.entry(parsed.id.clone()).or_insert_with(|| CallParts {
-                name: parsed.name.clone(),
-                arguments_value: None,
-                arguments_text: None,
-            });
-
-            entry.name = parsed.name;
-            if entry.arguments_value.is_none() {
-                entry.arguments_value = Some(parsed.arguments_value);
-            }
-
-            if entry.arguments_text.is_none() && !parsed.arguments_text.is_empty() {
-                entry.arguments_text = Some(parsed.arguments_text);
-            }
-        }
-    }
-
-    let mut tool_calls = Vec::new();
-    let mut function_calls = Vec::new();
-
-    for (id, parts) in calls {
-        let CallParts {
-            name,
-            arguments_value,
-            arguments_text,
-        } = parts;
-
-        let arguments_value = arguments_value.unwrap_or_else(|| {
-            arguments_text
-                .as_deref()
-                .map_or(Value::Null, parse_arguments_string)
-        });
-
-        let normalized_value = normalize_arguments_value(arguments_value);
-        let arguments_text = arguments_text.unwrap_or_else(|| {
-            serde_json::to_string(&normalized_value).unwrap_or_else(|_| "null".to_string())
-        });
-
-        tool_calls.push(crate::models::responses::ToolCall {
-            id: id.clone(),
-            name: name.clone(),
-            arguments: normalized_value.clone(),
-        });
-
-        function_calls.push(crate::models::functions::FunctionCall {
-            call_id: id,
-            name,
-            arguments: arguments_text,
-        });
-    }
-
-    (tool_calls, function_calls)
-}
-
-/// Extracts a parsed call from a single response item, normalizing identifiers and arguments.
-fn extract_call_from_item(item: &ResponseItem, index: usize) -> Option<ParsedCall> {
-    if item.item_type != "tool_call" && item.item_type != "function_call" {
-        return None;
-    }
-
-    let mut payloads: Vec<Value> = Vec::new();
-
-    if let Some(value) = item.extra.get("tool_call")
-        && value.is_object()
-    {
-        payloads.push(value.clone());
-    }
-
-    if let Some(value) = item.extra.get("function_call")
-        && value.is_object()
-    {
-        payloads.push(value.clone());
-    }
-
-    if let Some(value) = item.extra.get("call")
-        && value.is_object()
-    {
-        payloads.push(value.clone());
-    }
-
-    if let Some(value) = item.extra.get("function")
-        && value.is_object()
-    {
-        let mut map = Map::new();
-        map.insert("function".to_string(), value.clone());
-        payloads.push(Value::Object(map));
-    }
-
-    if !item.extra.is_empty() {
-        let map: Map<String, Value> = item
-            .extra
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        payloads.push(Value::Object(map));
-    }
-
-    for payload in payloads {
-        if let Some(parsed) = parse_call_payload(item, &payload, index) {
-            return Some(parsed);
-        }
-    }
-
-    None
-}
-
-/// Parses the payload map for a tool/function call, returning a structured representation.
-fn parse_call_payload(
-    item: &ResponseItem,
-    payload: &Value,
-    fallback_index: usize,
-) -> Option<ParsedCall> {
-    let map = payload.as_object()?;
-
-    if let Some(function_map) = map.get("function").and_then(|v| v.as_object())
-        && let Some(name) = function_map.get("name").and_then(|v| v.as_str())
-    {
-        let (arguments_value, arguments_text) = normalize_arguments(function_map.get("arguments"));
-        let identifier = select_identifier(item, map, Some(function_map), fallback_index);
-        return Some(ParsedCall {
-            id: identifier,
-            name: name.to_string(),
-            arguments_value,
-            arguments_text,
-        });
-    }
-
-    if let Some(name) = map.get("name").and_then(|v| v.as_str()) {
-        let raw = map
-            .get("arguments")
-            .or_else(|| map.get("input"))
-            .or_else(|| map.get("payload"));
-        let (arguments_value, arguments_text) = normalize_arguments(raw);
-        let identifier = select_identifier(item, map, None, fallback_index);
-        return Some(ParsedCall {
-            id: identifier,
-            name: name.to_string(),
-            arguments_value,
-            arguments_text,
-        });
-    }
-
-    None
-}
-
-/// Normalizes raw argument data into a JSON value alongside its string representation.
-fn normalize_arguments(raw: Option<&Value>) -> (Value, String) {
-    match raw {
-        Some(Value::String(s)) => {
-            if let Ok(parsed) = serde_json::from_str::<Value>(s) {
-                (parsed, s.clone())
-            } else {
-                (Value::String(s.clone()), s.clone())
-            }
-        }
-        Some(Value::Null) | None => (Value::Null, "null".to_string()),
-        Some(value) => {
-            let text = serde_json::to_string(value).unwrap_or_else(|_| value.to_string());
-            (value.clone(), text)
-        }
-    }
-}
-
-/// Ensures argument values are valid JSON by attempting to parse string payloads.
-fn normalize_arguments_value(value: Value) -> Value {
-    match value {
-        Value::String(ref s) => {
-            serde_json::from_str::<Value>(s).unwrap_or_else(|_| Value::String(s.clone()))
-        }
-        other => other,
-    }
-}
-
-/// Parses argument string payloads into JSON, preserving the original text on failure.
-fn parse_arguments_string(text: &str) -> Value {
-    serde_json::from_str::<Value>(text).unwrap_or_else(|_| Value::String(text.to_string()))
-}
-
-/// Determines the most appropriate identifier for a tool/function call, falling back to order.
-fn select_identifier(
-    item: &ResponseItem,
-    map: &Map<String, Value>,
-    function_map: Option<&Map<String, Value>>,
-    fallback_index: usize,
-) -> String {
-    let mut candidates: Vec<Option<&str>> = Vec::new();
-    candidates.extend(
-        ["id", "call_id", "tool_call_id"]
-            .iter()
-            .map(|key| map.get(*key).and_then(|v| v.as_str())),
-    );
-
-    if let Some(func) = function_map {
-        candidates.extend(
-            ["id", "call_id", "tool_call_id"]
-                .iter()
-                .map(|key| func.get(*key).and_then(|v| v.as_str())),
-        );
-    }
-
-    candidates.push(item.extra.get("call_id").and_then(|v| v.as_str()));
-    candidates.push(item.extra.get("tool_call_id").and_then(|v| v.as_str()));
-    candidates.push(item.id.as_deref());
-
-    for candidate in candidates.into_iter().flatten() {
-        if !candidate.is_empty() {
-            return candidate.to_string();
-        }
-    }
-
-    format!("call_{}", fallback_index)
-}
-
-// -----------------------------------------------------------------------------
-// Streaming Events
-// -----------------------------------------------------------------------------
-
-/// Wrapper for SSE events returned by the Responses API
-#[derive(Debug, Clone, Ser, De)]
-#[serde(tag = "type")]
-pub enum ResponseStreamEvent {
-    /// Response creation event
-    #[serde(rename = "response.created")]
-    ResponseCreated {
-        event_id: Option<String>,
-        response: ResponseObject,
-    },
-    /// Response accepted and actively processing.
-    #[serde(rename = "response.in_progress")]
-    ResponseInProgress {
-        event_id: Option<String>,
-        response: ResponseObject,
-        sequence_number: Option<u64>,
-    },
-    /// Response queued for processing.
-    #[serde(rename = "response.queued")]
-    ResponseQueued {
-        event_id: Option<String>,
-        response: ResponseObject,
-        sequence_number: Option<u64>,
-    },
-    /// Response completed event (final payload)
-    #[serde(rename = "response.completed")]
-    ResponseCompleted {
-        event_id: Option<String>,
-        response: ResponseObject,
-    },
-    /// Response failed event with error information
-    #[serde(rename = "response.failed")]
-    ResponseFailed {
-        event_id: Option<String>,
-        response: ResponseObject,
-    },
-    /// Response ended before completion.
-    #[serde(rename = "response.incomplete")]
-    ResponseIncomplete {
-        event_id: Option<String>,
-        response: ResponseObject,
-        sequence_number: Option<u64>,
-    },
-    /// Output item added to the response
-    #[serde(rename = "response.output_item.added")]
-    OutputItemAdded {
-        event_id: Option<String>,
-        #[serde(default)]
-        response_id: String,
-        output_index: u32,
-        item: ResponseItem,
-    },
-    /// Output item completed.
-    #[serde(rename = "response.output_item.done")]
-    OutputItemDone {
-        event_id: Option<String>,
-        output_index: u32,
-        item: ResponseItem,
-        sequence_number: Option<u64>,
-    },
-    /// A new content part was added to an output item.
-    #[serde(rename = "response.content_part.added")]
-    ContentPartAdded {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        content_index: u32,
-        part: ContentPart,
-        sequence_number: Option<u64>,
-    },
-    /// An output content part completed.
-    #[serde(rename = "response.content_part.done")]
-    ContentPartDone {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        content_index: u32,
-        part: ContentPart,
-        sequence_number: Option<u64>,
-    },
-    /// Output text delta received
-    #[serde(rename = "response.output_text.delta")]
-    OutputTextDelta {
-        event_id: Option<String>,
-        #[serde(default)]
-        response_id: String,
-        output_index: u32,
-        delta: String,
-    },
-    /// Output text completion event
-    #[serde(rename = "response.output_text.done")]
-    OutputTextDone {
-        event_id: Option<String>,
-        #[serde(default)]
-        response_id: String,
-        output_index: u32,
-        text: String,
-    },
-    /// Function-call argument fragment.
-    #[serde(rename = "response.function_call_arguments.delta")]
-    FunctionCallArgumentsDelta {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        delta: String,
-        sequence_number: Option<u64>,
-    },
-    /// Complete function-call arguments.
-    #[serde(rename = "response.function_call_arguments.done")]
-    FunctionCallArgumentsDone {
-        event_id: Option<String>,
-        item_id: String,
-        name: String,
-        output_index: u32,
-        arguments: String,
-        sequence_number: Option<u64>,
-    },
-    /// Custom tool input fragment.
-    #[serde(rename = "response.custom_tool_call_input.delta")]
-    CustomToolCallInputDelta {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        delta: String,
-        sequence_number: Option<u64>,
-    },
-    /// Complete custom tool input.
-    #[serde(rename = "response.custom_tool_call_input.done")]
-    CustomToolCallInputDone {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        input: String,
-        sequence_number: Option<u64>,
-    },
-    /// Reasoning summary text fragment.
-    #[serde(rename = "response.reasoning_summary_text.delta")]
-    ReasoningSummaryTextDelta {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        summary_index: u32,
-        delta: String,
-        sequence_number: Option<u64>,
-    },
-    /// Complete reasoning summary text.
-    #[serde(rename = "response.reasoning_summary_text.done")]
-    ReasoningSummaryTextDone {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        summary_index: u32,
-        text: String,
-        sequence_number: Option<u64>,
-    },
-    /// Reasoning text fragment.
-    #[serde(rename = "response.reasoning_text.delta")]
-    ReasoningTextDelta {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        content_index: u32,
-        delta: String,
-        sequence_number: Option<u64>,
-    },
-    /// Complete reasoning text.
-    #[serde(rename = "response.reasoning_text.done")]
-    ReasoningTextDone {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        content_index: u32,
-        text: String,
-        sequence_number: Option<u64>,
-    },
-    /// Refusal text fragment.
-    #[serde(rename = "response.refusal.delta")]
-    RefusalDelta {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        content_index: u32,
-        delta: String,
-        sequence_number: Option<u64>,
-    },
-    /// Complete refusal text.
-    #[serde(rename = "response.refusal.done")]
-    RefusalDone {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        content_index: u32,
-        refusal: String,
-        sequence_number: Option<u64>,
-    },
-    /// Reasoning summary part was added.
-    #[serde(rename = "response.reasoning_summary_part.added")]
-    ReasoningSummaryPartAdded {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        summary_index: u32,
-        part: Value,
-        sequence_number: Option<u64>,
-    },
-    /// Reasoning summary part completed.
-    #[serde(rename = "response.reasoning_summary_part.done")]
-    ReasoningSummaryPartDone {
-        event_id: Option<String>,
-        item_id: String,
-        output_index: u32,
-        summary_index: u32,
-        part: Value,
-        status: Option<String>,
-        sequence_number: Option<u64>,
-    },
-    /// Conversation item created/added event
-    #[serde(rename = "conversation.item.created")]
-    ConversationItemCreated {
-        event_id: Option<String>,
-        conversation_id: String,
-        item: ResponseItem,
-    },
-    /// Conversation item completed event
-    #[serde(rename = "conversation.item.completed")]
-    ConversationItemCompleted {
-        event_id: Option<String>,
-        conversation_id: String,
-        item: ResponseItem,
-    },
-    /// Rate limit update event
-    #[serde(rename = "rate_limits.updated")]
-    RateLimitsUpdated {
-        event_id: Option<String>,
-        payload: Value,
-    },
-    /// Error event propagated in the stream
-    #[serde(rename = "error")]
-    StreamError {
-        event_id: Option<String>,
-        error: ResponseError,
-    },
-    /// Fallback for forward compatibility
-    #[serde(other)]
-    Unknown,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1844,24 +1330,23 @@ mod tests {
                     part_type: "output_text".to_string(),
                     text: Some("Hi there".to_string()),
                     annotations: None,
-                    extra: HashMap::new(),
+                    extra: Unmodeled::default(),
                 }],
-                extra: HashMap::new(),
+                extra: Unmodeled::default(),
             }],
             usage: Some(ResponseUsage {
                 input_tokens: 12,
                 output_tokens: 4,
                 total_tokens: 16,
                 input_tokens_details: Some(PromptTokenDetails {
-                    cached_tokens: 2,
-                    audio_tokens: None,
+                    cached_tokens: Some(2),
+                    ..PromptTokenDetails::default()
                 }),
                 output_tokens_details: Some(CompletionTokenDetails {
                     reasoning_tokens: 1,
-                    accepted_prediction_tokens: 0,
-                    rejected_prediction_tokens: 0,
-                    audio_tokens: None,
+                    ..CompletionTokenDetails::default()
                 }),
+                ..ResponseUsage::default()
             }),
             ..ResponseObject::default()
         };
@@ -1879,9 +1364,8 @@ mod tests {
             usage
                 .prompt_tokens_details
                 .as_ref()
-                .map(|d| d.cached_tokens)
-                .unwrap_or_default(),
-            2
+                .and_then(|details| details.cached_tokens),
+            Some(2)
         );
     }
 
@@ -1906,7 +1390,7 @@ mod tests {
             status: Some("completed".to_string()),
             role: None,
             content: Vec::new(),
-            extra: tool_call_extra,
+            extra: tool_call_extra.into(),
         };
 
         let mut function_call_extra = HashMap::new();
@@ -1927,7 +1411,7 @@ mod tests {
             status: Some("completed".to_string()),
             role: None,
             content: Vec::new(),
-            extra: function_call_extra,
+            extra: function_call_extra.into(),
         };
 
         let response = ResponseObject {
@@ -2064,19 +1548,8 @@ mod tests {
         };
 
         let stream_options = StreamOptions {
-            include_usage: Some(true),
-            event_types: Some(vec!["response.output_text.delta".into()]),
             include_obfuscation: Some(false),
-            starting_after: Some(42),
             ..Default::default()
-        };
-
-        let mut conversation_meta = HashMap::new();
-        conversation_meta.insert("topic".into(), "demo".into());
-        let conversation = ConversationObject {
-            id: Some("conv_42".into()),
-            metadata: Some(conversation_meta),
-            extra: HashMap::new(),
         };
 
         let messages = vec![Message {
@@ -2087,8 +1560,8 @@ mod tests {
         let builder = SchemaBuilder::object();
 
         let mut request = CreateResponseRequest::new_messages("gpt-tool", messages)
-            .with_conversation_object(conversation)
             .with_previous_response_id("resp_prev")
+            .with_conversation_object(ConversationObject::new("conv_42"))
             .with_tools(vec![function_tool])
             .with_enhanced_tools(vec![EnhancedTool::WebSearchPreview])
             .with_tool_choice(ToolChoice::Required)
@@ -2105,10 +1578,12 @@ mod tests {
 
         let payload = request.to_payload().unwrap();
         let map = payload.as_object().expect("payload map");
-        assert_eq!(
-            map["previous_response_id"],
-            Value::String("resp_prev".into())
-        );
+        // The API takes only one of the two, so the last one set counts.
+        assert!(!map.contains_key("previous_response_id"));
+        let again = request.clone().with_previous_response_id("resp_prev");
+        let again = again.to_payload().unwrap();
+        assert_eq!(again["previous_response_id"], "resp_prev");
+        assert!(again.get("conversation").is_none());
         let tools = map["tools"].as_array().unwrap();
         assert_eq!(tools.len(), 2);
         assert_eq!(tools[0]["name"], Value::String("test_fn".into()));
@@ -2119,10 +1594,8 @@ mod tests {
         assert_eq!(tools[1], json!({"type":"web_search_preview"}));
         assert!(map.contains_key("tool_choice"));
         let stream_map = map["stream_options"].as_object().unwrap();
-        assert!(stream_map["include_usage"].as_bool().unwrap());
-        assert_eq!(stream_map["starting_after"], Value::Number(42.into()));
-        let conversation_map = map["conversation"].as_object().unwrap();
-        assert_eq!(conversation_map["id"], Value::String("conv_42".into()));
+        assert_eq!(stream_map["include_obfuscation"], false);
+        assert_eq!(map["conversation"], json!({"id": "conv_42"}));
         assert!(map["metadata"].as_object().unwrap().get("env").is_some());
     }
 
@@ -2167,9 +1640,9 @@ mod tests {
                 part_type: "output_text".into(),
                 text: Some("Hello".into()),
                 annotations: None,
-                extra: HashMap::new(),
+                extra: Unmodeled::default(),
             }],
-            extra: HashMap::new(),
+            extra: Unmodeled::default(),
         };
 
         let response = ResponseObject {
@@ -2183,7 +1656,7 @@ mod tests {
             output_text: None,
             model: Some("gpt".into()),
             error: None,
-            extra: HashMap::new(),
+            extra: Unmodeled::default(),
         };
 
         assert_eq!(response.first_text(), Some("Hello".into()));
@@ -2193,44 +1666,6 @@ mod tests {
 
         let fragments = item.text_fragments();
         assert_eq!(fragments, vec!["Hello".to_string()]);
-    }
-
-    #[test]
-    fn extract_call_from_item_with_function_key() {
-        let mut extra = HashMap::new();
-        extra.insert(
-            "function".to_string(),
-            json!({"name": "greet", "arguments": "{\"who\":\"world\"}"}),
-        );
-        let item = ResponseItem {
-            item_type: "function_call".to_string(),
-            id: None,
-            status: None,
-            role: None,
-            content: Vec::new(),
-            extra,
-        };
-        let call = extract_call_from_item(&item, 0).expect("should parse");
-        assert_eq!(call.name, "greet");
-    }
-
-    #[test]
-    fn extract_call_from_item_with_call_key() {
-        let mut extra = HashMap::new();
-        extra.insert(
-            "call".to_string(),
-            json!({"name": "search", "arguments": "{}"}),
-        );
-        let item = ResponseItem {
-            item_type: "tool_call".to_string(),
-            id: None,
-            status: None,
-            role: None,
-            content: Vec::new(),
-            extra,
-        };
-        let call = extract_call_from_item(&item, 1).expect("should parse");
-        assert_eq!(call.name, "search");
     }
 
     #[test]

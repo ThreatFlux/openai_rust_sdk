@@ -7,18 +7,21 @@
 //!
 //! - `POST   /v1/skills`                                  - Create a skill
 //! - `GET    /v1/skills/{id}`                              - Retrieve a skill
-//! - `GET    /v1/skills/{id}/content`                      - Retrieve skill content
-//! - `POST   /v1/skills/{id}`                              - Update a skill
+//! - `GET    /v1/skills/{id}/content`                      - Download a skill as a zip bundle
+//! - `POST   /v1/skills/{id}`                              - Set the default version
 //! - `DELETE /v1/skills/{id}`                               - Delete a skill
 //! - `GET    /v1/skills`                                   - List skills
 //! - `POST   /v1/skills/{id}/versions`                     - Create a version
-//! - `GET    /v1/skills/{id}/versions/{version_id}`        - Retrieve a version
-//! - `GET    /v1/skills/{id}/versions/{version_id}/content`- Retrieve version content
-//! - `DELETE /v1/skills/{id}/versions/{version_id}`        - Delete a version
+//! - `GET    /v1/skills/{id}/versions/{version}`           - Retrieve a version
+//! - `GET    /v1/skills/{id}/versions/{version}/content`   - Download a version as a zip bundle
+//! - `DELETE /v1/skills/{id}/versions/{version}`           - Delete a version
 //! - `GET    /v1/skills/{id}/versions`                     - List versions
 
+use crate::error::{OpenAIError, Result};
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
-use std::collections::HashMap;
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
 
 /// A skill object.
 #[derive(Debug, Clone, Ser, De)]
@@ -35,83 +38,154 @@ pub struct Skill {
     /// The name of the skill.
     pub name: String,
 
-    /// An optional description of the skill.
+    /// The description of the skill.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 
-    /// Optional metadata associated with the skill.
+    /// The version used when none is named.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, String>>,
+    pub default_version: Option<String>,
 
-    /// The ID of the latest version of this skill.
+    /// The newest version.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub latest_version_id: Option<String>,
+    pub latest_version: Option<String>,
 
-    /// The ID of the currently active version of this skill.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub active_version_id: Option<String>,
+    /// Fields this SDK doesn't model.
+    #[serde(flatten)]
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
-/// Request body for creating a new skill.
-#[derive(Debug, Clone, Ser, De)]
-pub struct CreateSkillRequest {
-    /// The name of the skill.
-    pub name: String,
+/// One file of a skill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillFile {
+    /// Path inside the skill, with `/` between the parts and one top-level folder
+    /// for all files, such as `csv-report/SKILL.md`.
+    pub path: String,
 
-    /// An optional description of the skill.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-
-    /// Optional metadata to attach to the skill.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, String>>,
-
-    /// Optional content for the initial version of the skill.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub content: Option<serde_json::Value>,
+    /// Content of the file.
+    pub content: Vec<u8>,
 }
 
-/// Request body for updating an existing skill.
+impl SkillFile {
+    /// Describe a file by its path inside the skill and its content.
+    #[must_use]
+    pub fn new(path: impl Into<String>, content: impl Into<Vec<u8>>) -> Self {
+        Self {
+            path: path.into(),
+            content: content.into(),
+        }
+    }
+}
+
+/// The files of a skill or a skill version, one of which is its `SKILL.md`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SkillUpload {
+    /// Separate files
+    Files(Vec<SkillFile>),
+    /// One zip bundle
+    Zip(Vec<u8>),
+}
+
+impl SkillUpload {
+    /// Upload separate files.
+    #[must_use]
+    pub fn files(files: impl IntoIterator<Item = SkillFile>) -> Self {
+        Self::Files(files.into_iter().collect())
+    }
+
+    /// Upload the bytes of a zip bundle.
+    #[must_use]
+    pub fn zip(bundle: impl Into<Vec<u8>>) -> Self {
+        Self::Zip(bundle.into())
+    }
+
+    /// Read every file below a directory, hidden ones included. The directory's own
+    /// name becomes the skill's top-level folder. Symbolic links are left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the directory can't be read or a name isn't valid UTF-8.
+    pub async fn from_dir(directory: impl AsRef<Path>) -> Result<Self> {
+        let given = directory.as_ref();
+        let failed = |path: &Path, error: std::io::Error| {
+            OpenAIError::FileError(format!("Failed to read {}: {error}", path.display()))
+        };
+        // "." and "skills/.." have a name only once they are resolved. A link keeps its own.
+        let root = tokio::fs::canonicalize(given)
+            .await
+            .map_err(|error| failed(given, error))?;
+        let named = given.file_name().map_or(root.as_path(), |_| given);
+        let mut files = Vec::new();
+        let mut pending: Vec<(PathBuf, String)> = vec![(root.clone(), utf8_name(named)?)];
+        while let Some((directory, prefix)) = pending.pop() {
+            let mut entries = tokio::fs::read_dir(&directory)
+                .await
+                .map_err(|error| failed(&directory, error))?;
+            while let Some(entry) = entries
+                .next_entry()
+                .await
+                .map_err(|error| failed(&directory, error))?
+            {
+                let path = entry.path();
+                let kind = entry
+                    .file_type()
+                    .await
+                    .map_err(|error| failed(&path, error))?;
+                let name = format!("{prefix}/{}", utf8_name(&path)?);
+                if kind.is_dir() {
+                    pending.push((path, name));
+                } else if kind.is_file() {
+                    let content = crate::helpers::read_bytes(&path).await?;
+                    files.push(SkillFile::new(name, content));
+                }
+            }
+        }
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(Self::Files(files))
+    }
+}
+
+/// Last part of a path as text
+fn utf8_name(path: &Path) -> Result<String> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned)
+        .ok_or_else(|| OpenAIError::FileError(format!("Invalid file name: {}", path.display())))
+}
+
+/// Request body for updating an existing skill. Only its default version can change.
 #[derive(Debug, Clone, Ser, De)]
 pub struct UpdateSkillRequest {
-    /// An optional updated name for the skill.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-
-    /// An optional updated description for the skill.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-
-    /// Optional updated metadata for the skill.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, String>>,
-
-    /// Optional version ID to set as the active version.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub active_version_id: Option<String>,
+    /// The version number to use when none is named.
+    pub default_version: String,
 }
 
-/// Response returned when a skill is deleted.
+impl UpdateSkillRequest {
+    /// Make a version the default.
+    #[must_use]
+    pub fn new(default_version: impl Into<String>) -> Self {
+        Self {
+            default_version: default_version.into(),
+        }
+    }
+}
+
+/// Response returned when a skill or a skill version is deleted.
 #[derive(Debug, Clone, Ser, De)]
 pub struct SkillDeleteResponse {
-    /// The ID of the deleted skill.
+    /// The ID of the deleted resource.
     pub id: String,
 
-    /// Object type, always `"skill.deleted"`.
+    /// Object type, `"skill.deleted"` or `"skill.version.deleted"`.
     pub object: String,
 
-    /// Whether the skill was successfully deleted.
+    /// Whether it was successfully deleted.
     pub deleted: bool,
-}
 
-/// The content of a skill.
-#[derive(Debug, Clone, Ser, De)]
-pub struct SkillContent {
-    /// Object type, always `"skill.content"`.
-    pub object: String,
-
-    /// The content payload of the skill.
-    pub content: serde_json::Value,
+    /// The number of the deleted version, if a version was deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// A paginated list of skills.
@@ -150,38 +224,21 @@ pub struct SkillVersion {
     /// Unix timestamp (in seconds) of when the version was created.
     pub created_at: u64,
 
-    /// An optional description of this version.
+    /// The number of this version, which the version endpoints take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+
+    /// The name of the skill in this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+
+    /// The description of the skill in this version.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 
-    /// Optional metadata associated with this version.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, String>>,
-}
-
-/// Request body for creating a new skill version.
-#[derive(Debug, Clone, Ser, De)]
-pub struct CreateSkillVersionRequest {
-    /// An optional description of this version.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-
-    /// Optional metadata to attach to the version.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, String>>,
-
-    /// The content payload for this version.
-    pub content: serde_json::Value,
-}
-
-/// The content of a skill version.
-#[derive(Debug, Clone, Ser, De)]
-pub struct SkillVersionContent {
-    /// Object type, always `"skill.version.content"`.
-    pub object: String,
-
-    /// The content payload of this version.
-    pub content: serde_json::Value,
+    /// Fields this SDK doesn't model.
+    #[serde(flatten)]
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// A paginated list of skill versions.
@@ -205,42 +262,37 @@ pub struct SkillVersionList {
     pub has_more: bool,
 }
 
-/// Query parameters for listing skills.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ListSkillsParams {
-    /// Maximum number of skills to return.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub limit: Option<u32>,
+/// Defines the pagination settings of a list
+macro_rules! list_params {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Default, Ser, De)]
+        pub struct $name {
+            /// Maximum number of entries to return.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub limit: Option<u32>,
 
-    /// Sort order by creation date (`"asc"` or `"desc"`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order: Option<String>,
+            /// Sort order (`"asc"` or `"desc"`).
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub order: Option<String>,
 
-    /// Cursor for forward pagination; return results after this ID.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<String>,
+            /// Cursor for forward pagination; return results after this ID.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub after: Option<String>,
 
-    /// Cursor for backward pagination; return results before this ID.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<String>,
+            /// Cursor for backward pagination. The API doesn't document it.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub before: Option<String>,
+        }
+    };
 }
 
-/// Query parameters for listing skill versions.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ListSkillVersionsParams {
-    /// Maximum number of versions to return.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub limit: Option<u32>,
+list_params! {
+    /// Query parameters for listing skills.
+    ListSkillsParams
+}
 
-    /// Sort order by creation date (`"asc"` or `"desc"`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order: Option<String>,
-
-    /// Cursor for forward pagination; return results after this ID.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<String>,
-
-    /// Cursor for backward pagination; return results before this ID.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<String>,
+list_params! {
+    /// Query parameters for listing skill versions.
+    ListSkillVersionsParams
 }

@@ -6,10 +6,12 @@ fn main() {
 }
 
 #[cfg(feature = "yara")]
+use openai_rust_sdk::OpenAIError;
+#[cfg(feature = "yara")]
 use openai_rust_sdk::{
     OpenAIClient,
     api::{
-        batch::BatchApi,
+        batch::{BatchApi, BatchStatus},
         common::ApiClientConstructors,
         functions::{FunctionConfig, FunctionsApi},
         gpt5::GPT5Api,
@@ -19,35 +21,27 @@ use openai_rust_sdk::{
     builders::function_builder::FunctionBuilder,
     models::{
         functions::ToolChoice,
-        responses::{Message, ResponseRequest},
+        responses::{Message, ResponseRequest, ResponseResult},
     },
     schema::builder::SchemaBuilder,
     testing::{BatchJobGenerator, yara_validator::YaraValidator},
 };
+
 #[cfg(feature = "yara")]
-use std::env;
-#[cfg(feature = "yara")]
-use tokio_stream::StreamExt;
+mod common;
 
 #[cfg(feature = "yara")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let api_key = get_api_key()?;
+    let api_key = common::try_get_api_key()?;
     print_header();
 
     run_core_api_tests(&api_key).await?;
     run_advanced_api_tests(&api_key).await?;
-    run_validation_tests().await?;
+    run_validation_tests(&api_key).await?;
 
     print_summary();
-    Ok(())
-}
-
-#[cfg(feature = "yara")]
-fn get_api_key() -> Result<String, Box<dyn std::error::Error>> {
-    env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here".into()
-    })
+    Ok(common::finish()?)
 }
 
 #[cfg(feature = "yara")]
@@ -73,15 +67,21 @@ async fn run_advanced_api_tests(api_key: &str) -> Result<(), Box<dyn std::error:
 }
 
 #[cfg(feature = "yara")]
-async fn run_validation_tests() -> Result<(), Box<dyn std::error::Error>> {
+async fn run_validation_tests(api_key: &str) -> Result<(), Box<dyn std::error::Error>> {
     test_yara_validation().await?;
-    // Add error handling test with a mock API key since it's just for error testing
-    test_error_handling("mock-key-for-error-testing").await?;
+    test_error_handling(api_key).await?;
     Ok(())
 }
 
 #[cfg(feature = "yara")]
 fn print_summary() {
+    let errors = common::problems();
+    if errors > 0 {
+        println!(
+            "\n⚠️ The API integration tests ended with {errors} error(s), marked with ❌ above."
+        );
+        return;
+    }
     println!("\n🎉 All API Integration Tests Completed Successfully!");
     println!("═══════════════════════════════════════════════════");
     println!("✅ Client Creation: Working");
@@ -102,12 +102,18 @@ fn print_success(message: &str) {
 
 #[cfg(feature = "yara")]
 fn print_error(message: &str) {
-    println!("❌ {message}");
+    common::print_problem(format_args!("❌ {message}"));
 }
 
+/// Print an answer, which counts as an error unless it's whole
 #[cfg(feature = "yara")]
-fn print_warning(message: &str) {
-    println!("⚠️ {message}");
+fn print_answer(name: &str, response: &ResponseResult) {
+    if common::is_whole(response) {
+        print_success(&format!("{name} successful:"));
+    } else {
+        print_error(&format!("{name} gave no whole answer:"));
+    }
+    println!("   Response: {}", common::answer(response));
 }
 
 #[cfg(feature = "yara")]
@@ -121,12 +127,9 @@ async fn test_basic_completion(api_key: &str) -> Result<(), Box<dyn std::error::
     print_test_header(1, "Basic Client Creation and Simple Completion");
 
     let client = OpenAIClient::new(api_key)?;
-    let response = client
-        .generate_text("gpt-4o-mini", "Say hello in a creative way!")
-        .await?;
-
-    print_success("Simple completion successful:");
-    println!("   Response: {response}");
+    let request = ResponseRequest::new_text("gpt-6-luna", "Say hello in a creative way!");
+    let response = client.create_response(&request).await?;
+    print_answer("Simple completion", &response);
 
     Ok(())
 }
@@ -136,7 +139,7 @@ async fn test_batch_api(api_key: &str) -> Result<(), Box<dyn std::error::Error>>
     print_test_header(2, "OpenAI Batch API with YARA Validation");
 
     let batch_api = BatchApi::new(api_key.to_string())?;
-    let batch_generator = BatchJobGenerator::new(Some("gpt-4o-mini".to_string()));
+    let batch_generator = BatchJobGenerator::new(Some("gpt-6-luna".to_string()));
 
     let temp_dir = tempfile::tempdir().expect("Failed to create temp directory");
     let temp_file = temp_dir.path().join("batch_api_test.jsonl");
@@ -162,7 +165,7 @@ async fn upload_and_process_batch(batch_api: &BatchApi, temp_file: &std::path::P
         Ok(upload) => {
             print_success("File upload successful:");
             println!("   File ID: {}", upload.id);
-            println!("   File size: {} bytes", upload.bytes);
+            println!("   File size: {}", common::show_bytes(upload.bytes));
             upload
         }
         Err(e) => {
@@ -182,8 +185,11 @@ async fn upload_and_process_batch(batch_api: &BatchApi, temp_file: &std::path::P
             print_success("Batch creation successful:");
             println!("   Batch ID: {}", batch.id);
             println!("   Status: {}", batch.status);
-            println!("   Total requests: {}", batch.request_counts.total);
-            println!("   Expires at: {}", batch.expires_at);
+            println!(
+                "   Requests: {}",
+                common::show_counts(&batch.request_counts)
+            );
+            println!("   Expires at: {}", common::show_time(batch.expires_at));
             batch
         }
         Err(e) => {
@@ -205,15 +211,28 @@ async fn check_batch_status(batch_api: &BatchApi, batch_id: &str) {
         Ok(status) => {
             println!("   ✅ Status check successful:");
             println!("      Current status: {}", status.status);
-            println!("      Completed: {}", status.request_counts.completed);
-            println!("      Failed: {}", status.request_counts.failed);
+            println!(
+                "      Requests: {}",
+                common::show_counts(&status.request_counts)
+            );
 
+            print_batch_progress(&status.status);
+        }
+        Err(e) => print_error(&format!("Status check failed: {e}")),
+    }
+}
+
+#[cfg(feature = "yara")]
+fn print_batch_progress(status: &BatchStatus) {
+    match status {
+        BatchStatus::Validating | BatchStatus::InProgress | BatchStatus::Finalizing => {
             println!("   💡 Batch is now processing. In production:");
             println!("      - Poll status every 30-60 seconds using get_batch_status()");
             println!("      - Or use wait_for_completion() to automatically wait");
             println!("      - Retrieve results with get_batch_results() when completed");
         }
-        Err(e) => print_warning(&format!("Status check error: {e}")),
+        BatchStatus::Completed => println!("   💡 Batch has already completed"),
+        other => print_error(&format!("Batch isn't processing: {other}")),
     }
 }
 
@@ -223,12 +242,16 @@ async fn list_batches(batch_api: &BatchApi) {
 
     match batch_api.list_batches(Some(5), None).await {
         Ok(batch_list) => {
-            println!("   ✅ Found {} batches", batch_list.data.len());
+            println!(
+                "   ✅ Found {} batches{}",
+                batch_list.data.len(),
+                common::page_note(batch_list.has_more)
+            );
             for (i, batch_item) in batch_list.data.iter().take(3).enumerate() {
                 println!("      {}. {} ({})", i + 1, batch_item.id, batch_item.status);
             }
         }
-        Err(e) => print_warning(&format!("Batch listing error: {e}")),
+        Err(e) => print_error(&format!("Batch listing failed: {e}")),
     }
 }
 
@@ -243,13 +266,10 @@ async fn test_responses_api(api_key: &str) -> Result<(), Box<dyn std::error::Err
         Message::user("Write a simple Rust function that adds two numbers."),
     ];
 
-    let request = ResponseRequest::new_messages("gpt-4o-mini", messages)
-        .with_max_tokens(150)
-        .with_temperature(0.7);
+    let request = ResponseRequest::new_messages("gpt-6-luna", messages).with_max_tokens(1000);
 
     let response = responses_api.create_response(&request).await?;
-    print_success("Conversation response successful:");
-    println!("   Response: {}", response.output_text());
+    print_answer("Conversation response", &response);
 
     Ok(())
 }
@@ -261,11 +281,10 @@ async fn test_gpt5_api(api_key: &str) -> Result<(), Box<dyn std::error::Error>> 
     let gpt5_api = GPT5Api::new(api_key.to_string())?;
 
     let response = gpt5_api
-        .create_minimal_response("gpt-4o-mini", "Explain quantum computing in one sentence.")
+        .create_minimal_response("gpt-6-luna", "Explain quantum computing in one sentence.")
         .await?;
 
-    print_success("GPT-5 style response successful:");
-    println!("   Response: {}", response.output_text());
+    print_answer("GPT-5 style response", &response);
 
     Ok(())
 }
@@ -288,16 +307,19 @@ async fn test_function_calling(api_key: &str) -> Result<(), Box<dyn std::error::
 
     let response = functions_api
         .create_function_response(
-            &ResponseRequest::new_text("gpt-4o-mini", "What's the weather like in San Francisco?"),
+            &ResponseRequest::new_text("gpt-6-luna", "What's the weather like in San Francisco?"),
             &function_config,
         )
         .await?;
 
-    print_success("Function calling successful:");
-    println!(
-        "   Content: {}",
-        response.content.as_deref().unwrap_or("No content")
-    );
+    let before = common::problems();
+    let content = common::function_answer(&response);
+    if common::problems() == before {
+        print_success("Function calling successful:");
+    } else {
+        println!("❌ Function calling gave no whole answer:");
+    }
+    println!("   Content: {content}");
 
     if !response.function_calls.is_empty() {
         println!("   Functions called: {}", response.function_calls.len());
@@ -315,37 +337,22 @@ async fn test_streaming_api(api_key: &str) -> Result<(), Box<dyn std::error::Err
 
     let streaming_api = StreamingApi::new(api_key.to_string())?;
 
-    let mut stream = streaming_api
+    let stream = streaming_api
         .create_chat_stream(
-            "gpt-4o-mini",
+            "gpt-6-luna",
             vec![Message::user("Count from 1 to 5, one number per line")],
         )
         .await?;
 
-    print_success("Streaming response:");
+    println!("Streaming response:");
     print!("   ");
-
-    let mut chunk_count = 0;
-    while let Some(chunk_result) = stream.next().await {
-        match chunk_result {
-            Ok(chunk) => {
-                if let Some(content) = chunk
-                    .choices
-                    .first()
-                    .and_then(|choice| choice.delta.content.as_ref())
-                {
-                    print!("{content}");
-                    chunk_count += 1;
-                }
-            }
-            Err(e) => {
-                eprintln!("\n❌ Streaming error: {e}");
-                break;
-            }
-        }
+    let answer = common::print_stream(stream).await;
+    println!("   Received {} chunks", answer.chunks);
+    match answer.problem {
+        None => print_success("Streaming response successful"),
+        // `print_stream` has counted it.
+        Some(problem) => println!("❌ Streaming gave no whole answer: {problem}"),
     }
-
-    println!("\n   Received {chunk_count} chunks");
 
     Ok(())
 }
@@ -371,7 +378,11 @@ rule test_api_integration {
 
     let validation_result = validator.validate_rule(test_rule)?;
 
-    print_success("YARA validation successful:");
+    if validation_result.is_valid {
+        print_success("YARA validation successful:");
+    } else {
+        print_error("YARA validation found errors:");
+    }
     println!("   Valid: {}", validation_result.is_valid);
     println!(
         "   Rule name: {}",
@@ -389,6 +400,17 @@ rule test_api_integration {
     Ok(())
 }
 
+/// Whether the API refused the model. A wrong key or a lost connection says nothing about it.
+#[cfg(feature = "yara")]
+fn is_model_error(error: &OpenAIError) -> bool {
+    matches!(
+        error,
+        OpenAIError::Api { status_code: 400 | 404, message }
+        | OpenAIError::ApiError { status: 400 | 404, message }
+            if message.to_lowercase().contains("model")
+    )
+}
+
 #[cfg(feature = "yara")]
 async fn test_error_handling(api_key: &str) -> Result<(), Box<dyn std::error::Error>> {
     print_test_header(8, "Error Handling");
@@ -401,13 +423,14 @@ async fn test_error_handling(api_key: &str) -> Result<(), Box<dyn std::error::Er
         .create_response(&ResponseRequest::new_text("invalid-model", "test"))
         .await
     {
-        Err(e) => print_success(&format!("Error handling working: {e}")),
+        Err(e) if is_model_error(&e) => print_success(&format!("Error handling working: {e}")),
+        Err(e) => print_error(&format!("Expected an error about the model, but got: {e}")),
         Ok(_) => print_error("Expected error but got success"),
     }
 
     // Test YARA with invalid rule
     match validator.validate_rule("invalid yara rule syntax") {
-        Err(e) => print_success(&format!("YARA error handling working: {e}")),
+        Err(e) => print_error(&format!("YARA validation failed to run: {e}")),
         Ok(result) => {
             if result.is_valid {
                 print_error("Expected invalid rule but got valid");
@@ -418,4 +441,29 @@ async fn test_error_handling(api_key: &str) -> Result<(), Box<dyn std::error::Er
     }
 
     Ok(())
+}
+
+#[cfg(all(test, feature = "yara"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_error_about_the_model_passes() {
+        let api = |status_code, message: &str| OpenAIError::Api {
+            status_code,
+            message: message.to_string(),
+        };
+        let missing = "The model `invalid-model` does not exist or you do not have access to it.";
+        assert!(is_model_error(&api(404, missing)));
+        assert!(is_model_error(&api(400, "invalid model ID")));
+        assert!(!is_model_error(&api(401, "Incorrect API key provided")));
+        assert!(!is_model_error(&api(
+            429,
+            "Rate limit reached for the model"
+        )));
+        assert!(!is_model_error(&api(404, "Invalid URL")));
+        assert!(!is_model_error(&OpenAIError::RequestError(
+            "connection refused".to_string()
+        )));
+    }
 }

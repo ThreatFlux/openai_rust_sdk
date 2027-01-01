@@ -1,5 +1,6 @@
 //! Advanced file operations: bulk operations, statistics, error handling
 
+use crate::common::print_problem;
 use crate::files_demo::utilities::{DemoFiles, human_readable_size};
 use openai_rust_sdk::api::files::FilesApi;
 use openai_rust_sdk::models::files::{FilePurpose, FileUploadRequest};
@@ -36,7 +37,7 @@ async fn file_statistics_demo(files_api: &FilesApi) -> Result<(), Box<dyn std::e
 
             for (purpose, (count, size)) in &stats {
                 println!(
-                    "         • {}: {} files, {} bytes",
+                    "         • {}: {} files, {}",
                     purpose,
                     count,
                     human_readable_size(*size)
@@ -51,7 +52,10 @@ async fn file_statistics_demo(files_api: &FilesApi) -> Result<(), Box<dyn std::e
                 human_readable_size(total_size)
             );
         }
-        Err(e) => println!("      ❌ Failed to get file usage statistics: {}", e),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Failed to get file usage statistics: {}",
+            e
+        )),
     }
 
     Ok(())
@@ -99,7 +103,7 @@ async fn bulk_operations_demo(
                 demo_files.add_uploaded(file.id);
                 successful_uploads += 1;
             }
-            Err(e) => println!("      ❌ Upload failed: {}", e),
+            Err(e) => print_problem(format_args!("      ❌ Upload failed: {}", e)),
         }
     }
 
@@ -122,6 +126,8 @@ async fn error_handling_demo(files_api: &FilesApi) -> Result<(), Box<dyn std::er
 
     if let Err(e) = empty_request.validate() {
         println!("      ✅ Caught expected validation error: {}", e);
+    } else {
+        print_problem("      ❌ The file should be refused");
     }
 
     // Wrong file extension for fine-tuning
@@ -133,6 +139,8 @@ async fn error_handling_demo(files_api: &FilesApi) -> Result<(), Box<dyn std::er
 
     if let Err(e) = wrong_ext_request.validate() {
         println!("      ✅ Caught expected validation error: {}", e);
+    } else {
+        print_problem("      ❌ The file should be refused");
     }
 
     // Test API errors
@@ -140,15 +148,23 @@ async fn error_handling_demo(files_api: &FilesApi) -> Result<(), Box<dyn std::er
 
     // Try to retrieve a non-existent file
     match files_api.retrieve_file("file-nonexistent").await {
-        Ok(_) => println!("      ❌ Expected error for non-existent file"),
-        Err(e) => println!("      ✅ Caught expected API error: {}", e),
+        Ok(_) => print_problem("      ❌ Expected error for non-existent file"),
+        Err(e) if crate::common::is_not_found(&e) => {
+            println!("      ✅ Caught expected API error: {}", e);
+        }
+        Err(e) => {
+            print_problem(format_args!("      ❌ Unexpected API error: {}", e));
+        }
     }
 
     // Test file existence check
     match files_api.file_exists("file-nonexistent").await {
         Ok(false) => println!("      ✅ Correctly detected non-existent file"),
-        Ok(true) => println!("      ❌ Incorrectly reported non-existent file as existing"),
-        Err(e) => println!("      ❌ Unexpected error checking file existence: {}", e),
+        Ok(true) => print_problem("      ❌ Incorrectly reported non-existent file as existing"),
+        Err(e) => print_problem(format_args!(
+            "      ❌ Unexpected error checking file existence: {}",
+            e
+        )),
     }
 
     Ok(())

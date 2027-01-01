@@ -2,10 +2,12 @@
 //!
 //! This module contains utility functions, initialization, cleanup, and workflow orchestration.
 
+use crate::common::{print_end, print_problem};
 use openai_rust_sdk::api::{
     common::ApiClientConstructors, files::FilesApi, vector_stores::VectorStoresApi,
 };
 use openai_rust_sdk::error::Result;
+use openai_rust_sdk::models::vector_stores::FileCounts;
 
 /// Helper function to format bytes in human-readable format
 pub fn format_bytes(bytes: u64) -> String {
@@ -33,70 +35,78 @@ pub async fn initialize_apis(api_key: &str) -> Result<(VectorStoresApi, FilesApi
     Ok((vector_stores_api, files_api))
 }
 
-/// Create basic and expiring vector stores
-pub async fn create_demo_stores(
+/// What the demo has created, to delete at the end
+#[derive(Default)]
+pub struct Created {
+    /// IDs of the uploaded files
+    pub files: Vec<String>,
+    /// IDs of the vector stores
+    pub stores: Vec<String>,
+}
+
+/// How many files must be processed: every submitted one, even if the API counts fewer
+pub fn expected_files(submitted: usize, counts: &FileCounts) -> usize {
+    submitted.max(counts.total as usize)
+}
+
+/// Run the complete demo workflow. What it creates is in `created`, also if it returns an error.
+pub async fn run_demo_workflow(
     vector_stores_api: &VectorStoresApi,
-) -> Result<(
-    openai_rust_sdk::models::vector_stores::VectorStore,
-    openai_rust_sdk::models::vector_stores::VectorStore,
-)> {
+    files_api: &FilesApi,
+    created: &mut Created,
+) -> Result<()> {
+    use crate::vector_stores_modules::advanced_features::demo_advanced_features;
     use crate::vector_stores_modules::core_demos::{
         demo_basic_vector_store, demo_expiring_vector_store,
     };
-
-    let basic_store = demo_basic_vector_store(vector_stores_api).await?;
-    let expiring_store = demo_expiring_vector_store(vector_stores_api).await?;
-    Ok((basic_store, expiring_store))
-}
-
-/// Run the complete demo workflow
-pub async fn run_demo_workflow(
-    vector_stores_api: &VectorStoresApi,
-    _files_api: &FilesApi,
-    basic_store: &openai_rust_sdk::models::vector_stores::VectorStore,
-    uploaded_file_ids: &[String],
-) -> Result<openai_rust_sdk::models::vector_stores::VectorStore> {
-    use crate::vector_stores_modules::advanced_features::demo_advanced_features;
-    use crate::vector_stores_modules::file_operations::demo_file_operations;
+    use crate::vector_stores_modules::file_operations::{demo_file_operations, demo_file_upload};
     use crate::vector_stores_modules::management::demo_store_management;
 
-    demo_file_operations(vector_stores_api, &basic_store.id, uploaded_file_ids).await?;
-    let _updated_store = demo_store_management(vector_stores_api, &basic_store.id).await?;
-    let advanced_store = demo_advanced_features(vector_stores_api, uploaded_file_ids).await?;
-    Ok(advanced_store)
+    let basic_store = demo_basic_vector_store(vector_stores_api, created).await?;
+    demo_expiring_vector_store(vector_stores_api, created).await?;
+    demo_file_upload(files_api, created).await;
+    demo_file_operations(vector_stores_api, &basic_store.id, &created.files).await?;
+    demo_store_management(vector_stores_api, &basic_store.id).await?;
+    demo_advanced_features(vector_stores_api, created).await
 }
 
 /// Demo 13: Cleanup
 pub async fn demo_cleanup(
     files_api: &FilesApi,
     vector_stores_api: &VectorStoresApi,
-    file_ids: &[String],
-    store_ids: &[&str],
-) -> Result<()> {
+    created: &Created,
+) {
     println!("🧹 Demo 13: Cleanup");
     println!("-------------------");
 
-    for file_id in file_ids {
+    for file_id in &created.files {
         match files_api.delete_file(file_id).await {
             Ok(delete_response) if delete_response.deleted => {
                 println!("✅ Deleted file: {file_id}");
             }
-            Ok(_) => println!("⚠️ File deletion not confirmed: {file_id}"),
-            Err(e) => println!("❌ Failed to delete file {file_id}: {e}"),
+            Ok(_) => print_problem(format_args!("⚠️ File deletion not confirmed: {file_id}")),
+            Err(e) => print_problem(format_args!("❌ Failed to delete file {file_id}: {e}")),
         }
     }
 
-    for store_id in store_ids {
-        match vector_stores_api.delete_vector_store(*store_id).await {
+    for store_id in &created.stores {
+        match vector_stores_api.delete_vector_store(store_id).await {
             Ok(delete_response) if delete_response.deleted => {
                 println!("✅ Deleted vector store: {store_id}");
             }
-            Ok(_) => println!("⚠️ Vector store deletion not confirmed: {store_id}"),
-            Err(e) => println!("❌ Failed to delete vector store {store_id}: {e}"),
+            Ok(_) => print_problem(format_args!(
+                "⚠️ Vector store deletion not confirmed: {store_id}"
+            )),
+            Err(e) => print_problem(format_args!(
+                "❌ Failed to delete vector store {store_id}: {e}"
+            )),
         }
     }
+}
 
-    println!("\n🎉 Vector Stores API Demo Complete!");
+/// Print what the demo showed, after everything else has run
+pub fn print_summary() {
+    print_end("🎉 Vector Stores API Demo Complete!");
     println!("===================================");
     println!("Summary of demonstrated features:");
     println!("• Vector store creation with various configurations");
@@ -114,25 +124,6 @@ pub async fn demo_cleanup(
     println!("• Setting up alerts for processing failures");
     println!("• Implementing proper pagination for large datasets");
     println!("• Adding input validation and sanitization");
-
-    Ok(())
-}
-
-/// Clean up all created resources
-pub async fn cleanup_resources(
-    files_api: &FilesApi,
-    vector_stores_api: &VectorStoresApi,
-    uploaded_file_ids: &[String],
-    basic_store: &openai_rust_sdk::models::vector_stores::VectorStore,
-    expiring_store: &openai_rust_sdk::models::vector_stores::VectorStore,
-    advanced_store: &openai_rust_sdk::models::vector_stores::VectorStore,
-) -> Result<()> {
-    let store_ids = vec![
-        basic_store.id.as_str(),
-        expiring_store.id.as_str(),
-        advanced_store.id.as_str(),
-    ];
-    demo_cleanup(files_api, vector_stores_api, uploaded_file_ids, &store_ids).await
 }
 
 #[cfg(test)]

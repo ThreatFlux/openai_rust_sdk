@@ -3,6 +3,8 @@
 //! This module contains all methods related to managing files attached to messages
 //! within threads, including listing and retrieving file operations.
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use super::{
     client::ThreadsApi,
     types::{ListMessageFilesResponse, MessageFile},

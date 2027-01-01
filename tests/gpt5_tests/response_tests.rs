@@ -63,8 +63,8 @@ mod response_request_tests {
 
     #[test]
     fn test_response_request_new_text() {
-        let request = ResponseRequest::new_text("gpt-5", "Hello world");
-        assert_eq!(request.model, "gpt-5");
+        let request = ResponseRequest::new_text("gpt-6.2-sol", "Hello world");
+        assert_eq!(request.model, "gpt-6.2-sol");
         match request.input {
             ResponseInput::Text(text) => assert_eq!(text, "Hello world"),
             _ => panic!("Expected Text input"),
@@ -77,8 +77,8 @@ mod response_request_tests {
             role: MessageRole::User,
             content: MessageContentInput::Text("Hello".to_string()),
         }];
-        let request = ResponseRequest::new_messages("gpt-5", messages);
-        assert_eq!(request.model, "gpt-5");
+        let request = ResponseRequest::new_messages("gpt-6.2-sol", messages);
+        assert_eq!(request.model, "gpt-6.2-sol");
         match request.input {
             ResponseInput::Messages(msgs) => assert_eq!(msgs.len(), 1),
             _ => panic!("Expected Messages input"),
@@ -87,20 +87,21 @@ mod response_request_tests {
 
     #[test]
     fn test_response_request_with_streaming() {
-        let request = ResponseRequest::new_text("gpt-5", "test").with_streaming(true);
+        let request = ResponseRequest::new_text("gpt-6.2-sol", "test").with_streaming(true);
         assert_eq!(request.stream, Some(true));
     }
 
     #[test]
     fn test_response_request_with_instructions() {
-        let request = ResponseRequest::new_text("gpt-5", "test").with_instructions("Be helpful");
+        let request =
+            ResponseRequest::new_text("gpt-6.2-sol", "test").with_instructions("Be helpful");
         assert_eq!(request.instructions, Some("Be helpful".to_string()));
     }
 
     #[test]
     fn test_response_request_default() {
         let request = ResponseRequest {
-            model: "gpt-5".to_string(),
+            model: "gpt-6.2-sol".to_string(),
             input: ResponseInput::Text("test".to_string()),
             ..Default::default()
         };

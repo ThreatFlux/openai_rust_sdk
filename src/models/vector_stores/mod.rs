@@ -7,7 +7,7 @@
 //!
 //! Vector stores are used to store file data in a format optimized for retrieval-augmented generation (RAG).
 //! They automatically process uploaded files, chunk the content, and create embeddings that can be
-//! searched efficiently. Vector stores integrate seamlessly with the Assistants API.
+//! searched efficiently. The `file_search` tool of the Responses API searches them too.
 //!
 //! ## Key Features
 //!
@@ -29,6 +29,7 @@
 //! - `batch_types` - Batch operations for multiple files
 //! - `request_types` - Request parameter builders for API operations
 //! - `response_types` - Response types and list operations
+//! - `search_types` - Search requests, their results and the content of files
 //!
 //! ## Examples
 //!
@@ -47,6 +48,8 @@ pub mod common_types;
 pub mod file_types;
 pub mod request_types;
 pub mod response_types;
+/// Search and file content
+pub mod search_types;
 pub mod status_types;
 pub mod store_types;
 
@@ -55,7 +58,7 @@ pub use batch_types::*;
 // Export everything except utils from common_types to avoid conflict
 pub use common_types::utils as common_utils;
 pub use common_types::{
-    ChunkingStrategy, ExpirationPolicy, FileCounts, FileIdBuilder, MetadataBuilder,
+    ChunkingStrategy, ExpirationPolicy, FileAttributes, FileCounts, FileIdBuilder, MetadataBuilder,
     QueryParamBuilder, StatusChecker, VectorStoreFileError,
 };
 pub use file_types::*;
@@ -66,6 +69,7 @@ pub use request_types::{ListVectorStoreFilesParams, ListVectorStoresParams};
 pub use response_types::{
     ListVectorStoreFilesResponse, ListVectorStoresResponse, VectorStoreDeleteResponse,
 };
+pub use search_types::*;
 pub use status_types::*;
 pub use store_types::*;
 
@@ -209,6 +213,7 @@ mod tests {
             object: "vector_store".to_string(),
             created_at: 1_640_995_200,
             name: Some("Test Store".to_string()),
+            description: None,
             usage_bytes: 1024,
             file_counts: FileCounts::new(),
             status: VectorStoreStatus::Completed,
@@ -244,6 +249,7 @@ mod tests {
                 object: "vector_store".to_string(),
                 created_at: 1_640_995_200,
                 name: Some("Store 1".to_string()),
+                description: None,
                 usage_bytes: 500,
                 file_counts: FileCounts::new(),
                 status: VectorStoreStatus::Completed,
@@ -257,6 +263,7 @@ mod tests {
                 object: "vector_store".to_string(),
                 created_at: 1_640_995_300,
                 name: Some("Store 2".to_string()),
+                description: None,
                 usage_bytes: 1500,
                 file_counts: FileCounts::new(),
                 status: VectorStoreStatus::InProgress,

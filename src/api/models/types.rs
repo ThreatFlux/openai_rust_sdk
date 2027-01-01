@@ -9,7 +9,7 @@ use std::collections::HashMap;
 pub struct ModelStatistics {
     /// Total number of models
     pub total_models: usize,
-    /// Number of available (non-deprecated) models
+    /// Number of available models, which OpenAI hasn't shut down
     pub available_models: usize,
     /// Number of deprecated models
     pub deprecated_models: usize,

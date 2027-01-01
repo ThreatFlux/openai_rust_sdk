@@ -1,5 +1,6 @@
 //! Files API test module
 
+use crate::common::page_note;
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, files::FilesApi},
     error::Result,
@@ -63,7 +64,7 @@ async fn test_file_upload(api: &FilesApi, file_bytes: Vec<u8>) -> Result<Option<
             Ok(Some(file.id))
         }
         Err(e) => {
-            println!("   ❌ File upload failed: {e}");
+            crate::common::print_problem(format_args!("   ❌ File upload failed: {e}"));
             Ok(None)
         }
     }
@@ -73,9 +74,10 @@ async fn test_file_listing(api: &FilesApi) -> Result<()> {
     println!("   📋 Listing files...");
     match api.list_files(None).await {
         Ok(files) => {
-            println!("   ✅ Found {} files", files.data.len());
+            let note = page_note(files.has_more);
+            println!("   ✅ Found {} files{note}", files.data.len());
         }
-        Err(e) => println!("   ❌ List files failed: {e}"),
+        Err(e) => crate::common::print_problem(format_args!("   ❌ List files failed: {e}")),
     }
     Ok(())
 }
@@ -84,9 +86,13 @@ async fn test_file_retrieval(api: &FilesApi, file_id: &str) -> Result<()> {
     println!("   🔍 Retrieving file info...");
     match api.retrieve_file(file_id).await {
         Ok(retrieved) => {
-            println!("   ✅ File retrieved: {} bytes", retrieved.bytes);
+            let size = retrieved.bytes.map_or_else(
+                || "size not reported".to_string(),
+                |bytes| format!("{bytes} bytes"),
+            );
+            println!("   ✅ File retrieved: {size}");
         }
-        Err(e) => println!("   ❌ Retrieve file failed: {e}"),
+        Err(e) => crate::common::print_problem(format_args!("   ❌ Retrieve file failed: {e}")),
     }
     Ok(())
 }
@@ -94,10 +100,9 @@ async fn test_file_retrieval(api: &FilesApi, file_id: &str) -> Result<()> {
 async fn test_file_deletion(api: &FilesApi, file_id: &str) -> Result<()> {
     println!("   🗑️ Deleting file...");
     match api.delete_file(file_id).await {
-        Ok(_) => {
-            println!("   ✅ File deleted successfully");
-        }
-        Err(e) => println!("   ❌ Delete file failed: {e}"),
+        Ok(reply) if reply.deleted => println!("   ✅ File deleted successfully"),
+        Ok(_) => crate::common::print_problem("   ❌ The API didn't delete the file"),
+        Err(e) => crate::common::print_problem(format_args!("   ❌ Delete file failed: {e}")),
     }
     Ok(())
 }

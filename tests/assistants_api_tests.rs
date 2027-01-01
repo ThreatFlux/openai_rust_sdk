@@ -8,6 +8,8 @@
 //! - Error handling and validation
 //! - Pagination and filtering
 
+#![allow(deprecated)] // Closed APIs keep their wire tests until they are removed.
+
 use openai_rust_sdk::api::{assistants::AssistantsApi, common::ApiClientConstructors};
 use openai_rust_sdk::models::assistants::{
     Assistant, AssistantRequest, AssistantTool, DeletionStatus, ListAssistantsParams,

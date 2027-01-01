@@ -13,11 +13,11 @@ async fn test_gpt5_request_builder() {
         .input("Test prompt")
         .reasoning(ReasoningEffort::Low)
         .verbosity(Verbosity::Medium)
-        .gpt5_mini();
+        .gpt6_terra();
 
     let request = builder.build().unwrap();
 
-    assert_eq!(request.model, models::GPT_5_MINI);
+    assert_eq!(request.model, models::GPT_6_1_TERRA);
     assert!(matches!(request.input, ResponseInput::Text(_)));
     assert!(request.reasoning.is_some());
     assert!(request.text.is_some());
@@ -35,11 +35,11 @@ async fn test_gpt5_request_builder_with_messages() {
         .input(messages.clone())
         .high_reasoning()
         .high_verbosity()
-        .gpt5();
+        .gpt6_sol();
 
     let request = builder.build().unwrap();
 
-    assert_eq!(request.model, models::GPT_5);
+    assert_eq!(request.model, models::GPT_6_2_SOL);
     assert!(matches!(request.input, ResponseInput::Messages(_)));
     assert!(request.reasoning.is_some());
     assert!(request.text.is_some());
@@ -67,10 +67,10 @@ async fn test_gpt5_request_builder_with_conversation() {
 
 #[test]
 fn test_gpt5_model_constants() {
-    assert_eq!(models::GPT_5, "gpt-5");
-    assert_eq!(models::GPT_5_MINI, "gpt-5-mini");
-    assert_eq!(models::GPT_5_NANO, "gpt-5-nano");
-    assert_eq!(models::GPT_5_CHAT_LATEST, "gpt-5-chat-latest");
+    assert_eq!(models::GPT_6_2_SOL, "gpt-6.2-sol");
+    assert_eq!(models::GPT_6_1_TERRA, "gpt-6.1-terra");
+    assert_eq!(models::GPT_6_LUNA, "gpt-6-luna");
+    assert_eq!(models::GPT_5_6_SOL, "gpt-5.6-sol");
 }
 
 #[test]
@@ -109,13 +109,13 @@ async fn test_gpt5_api_creation() {
 fn test_default_gpt5_request_builder() {
     let builder = GPT5RequestBuilder::default();
     let request = builder.input("test").build().unwrap();
-    assert_eq!(request.model, models::GPT_5);
+    assert_eq!(request.model, models::GPT_6_2_SOL);
 }
 
 #[test]
 fn test_gpt5_request_builder_fluent_api() {
     let builder = GPT5RequestBuilder::new()
-        .gpt5_nano()
+        .gpt6_luna()
         .input("Test input")
         .instructions("Be helpful")
         .minimal_reasoning()
@@ -125,7 +125,7 @@ fn test_gpt5_request_builder_fluent_api() {
 
     let request = builder.build().unwrap();
 
-    assert_eq!(request.model, models::GPT_5_NANO);
+    assert_eq!(request.model, models::GPT_6_LUNA);
     assert_eq!(request.instructions, Some("Be helpful".to_string()));
     assert_eq!(request.temperature, Some(0.8));
     assert_eq!(request.max_tokens, Some(500));

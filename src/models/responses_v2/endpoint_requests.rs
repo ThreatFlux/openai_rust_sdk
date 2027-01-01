@@ -1,11 +1,13 @@
 //! Dedicated compaction models and a documented token-count projection.
 
 use super::{
-    CreateResponseRequest, Instructions, PromptCacheRetention, ResponseInput, ResponseItem,
+    CreateResponseRequest, Instructions, PromptCacheRetention, ReasoningConfig,
+    ResponseCreateOptions, ResponseImageOptions, ResponseInclude, ResponseInput, ResponseItem,
     ServiceTier,
 };
 use crate::error::{OpenAIError, Result};
-use crate::models::gpt5::PromptCacheOptions;
+use crate::models::gpt5::{PromptCacheOptions, PromptCacheTtl};
+use crate::models::shapes::{Unmodeled, setters};
 use crate::{De, Ser};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,9 +36,30 @@ pub struct CompactResponseRequest {
     /// Cache retention where supported by the selected model.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_cache_retention: Option<PromptCacheRetention>,
-    /// Serving tier.
+    /// Serving tier. `Scale` and `Ultrafast` are for response creation only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub service_tier: Option<ServiceTier>,
+    /// Stable, anonymous identifier of your end user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety_identifier: Option<String>,
+    /// Tool definitions of the conversation, as sent to response creation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Unmodeled<Vec<Value>>>,
+    /// Reasoning configuration of the conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<ReasoningConfig>,
+    /// Image options.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ResponseImageOptions>,
+}
+
+setters! {
+    CompactResponseRequest {
+        with_safety_identifier(safety_identifier: into String);
+        with_tools(tools: into Unmodeled<Vec<Value>>);
+        with_reasoning(reasoning: ReasoningConfig);
+        with_image(image: ResponseImageOptions);
+    }
 }
 
 impl CompactResponseRequest {
@@ -67,22 +90,82 @@ impl CompactResponseRequest {
 impl TryFrom<&CreateResponseRequest> for CompactResponseRequest {
     type Error = OpenAIError;
 
+    #[allow(deprecated)] // Rejects `prompt` until the field is removed.
     fn try_from(request: &CreateResponseRequest) -> Result<Self> {
         if request.conversation.is_some() || request.prompt.is_some() {
             return Err(OpenAIError::invalid_request(
                 "Compaction accepts explicit input or previous_response_id; conversation and prompt are unsupported",
             ));
         }
+        let tools = match request
+            .to_payload()
+            .map_err(OpenAIError::Json)?
+            .get_mut("tools")
+            .map(Value::take)
+        {
+            Some(Value::Array(tools)) => Some(tools.into()),
+            _ => None,
+        };
+        // Compaction doesn't have the options that only concern the creation of a response.
+        let prompt_cache_options = request.prompt_cache_options.as_ref();
+        let prompt_cache_options = prompt_cache_options.map(|options| PromptCacheOptions {
+            ttl: options
+                .ttl
+                .filter(|ttl| *ttl != PromptCacheTtl::TwelveHours),
+            prewarm: None,
+            comparison_response_id: None,
+            ..options.clone()
+        });
         Ok(Self {
             model: request.model.clone(),
             input: Some(request.input.clone()),
             instructions: plain_instructions(request.instructions.as_ref())?,
             previous_response_id: request.previous_response_id.clone(),
             prompt_cache_key: request.prompt_cache_key.clone(),
-            prompt_cache_options: request.prompt_cache_options.clone(),
-            service_tier: request.service_tier,
+            prompt_cache_options,
+            service_tier: request
+                .service_tier
+                .filter(|tier| !matches!(tier, ServiceTier::Scale | ServiceTier::Ultrafast)),
             prompt_cache_retention: None,
+            safety_identifier: request.safety_identifier.clone(),
+            tools,
+            reasoning: request.reasoning.clone(),
+            image: None,
         })
+    }
+}
+
+/// What to read back with a stored response, and where to resume its stream.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct RetrieveResponseOptions {
+    /// Extra data to include
+    pub include: Vec<ResponseInclude>,
+    /// Resume the stream after the event with this sequence number. Streams only.
+    pub starting_after: Option<u64>,
+    /// Whether stream events are padded to hide their length. Streams only.
+    pub include_obfuscation: Option<bool>,
+}
+
+impl RetrieveResponseOptions {
+    /// Start empty; every field is optional
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Choose the extra data to include
+    #[must_use]
+    pub fn with_include(mut self, include: Vec<ResponseInclude>) -> Self {
+        self.include = include;
+        self
+    }
+}
+
+setters! {
+    RetrieveResponseOptions {
+        with_starting_after(starting_after: u64);
+        with_include_obfuscation(include_obfuscation: bool);
     }
 }
 
@@ -101,7 +184,7 @@ pub struct CompactedResponse {
     pub usage: CompactionUsage,
     /// Additional server fields.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Token accounting including cache-write metrics absent from legacy usage.
@@ -119,7 +202,7 @@ pub struct CompactionUsage {
     pub output_tokens_details: CompactionTokenDetails,
     /// Additional server fields.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 /// Input cache or output reasoning token details.
@@ -136,7 +219,7 @@ pub struct CompactionTokenDetails {
     pub reasoning_tokens: Option<u64>,
     /// Additional token metrics.
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: Unmodeled<HashMap<String, Value>>,
 }
 
 impl CreateResponseRequest {
@@ -146,13 +229,24 @@ impl CreateResponseRequest {
     /// excluded. Prompt-template expansion is unsupported by the count endpoint
     /// and is rejected rather than silently counting different input.
     pub fn to_input_token_payload(&self) -> Result<Value> {
+        self.to_input_token_payload_with_options(&ResponseCreateOptions::default())
+    }
+
+    /// Project the request and the options that affect counting, such as
+    /// `access_programs`, onto the input-token-count schema.
+    #[allow(deprecated)] // Rejects `prompt` until the field is removed.
+    pub fn to_input_token_payload_with_options(
+        &self,
+        options: &ResponseCreateOptions,
+    ) -> Result<Value> {
         if self.prompt.is_some() {
             return Err(OpenAIError::invalid_request(
                 "Input token counting does not accept prompt templates",
             ));
         }
         plain_instructions(self.instructions.as_ref())?;
-        let Value::Object(mut payload) = self.to_payload()? else {
+        let Value::Object(mut payload) = options.to_payload(self).map_err(OpenAIError::Json)?
+        else {
             unreachable!()
         };
         payload.retain(|key, _| is_count_field(key));
@@ -165,6 +259,7 @@ fn is_count_field(key: &str) -> bool {
     matches!(
         key,
         "model"
+            | "access_programs"
             | "input"
             | "instructions"
             | "conversation"

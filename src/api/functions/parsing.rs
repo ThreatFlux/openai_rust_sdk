@@ -1,115 +1,146 @@
+use crate::api::common::ApiClientConstructors;
+use crate::api::legacy_responses::{
+    ensure_answered, reject_error_reply, reject_streaming, to_modern_request,
+};
+use crate::api::responses::ResponsesApi;
 use crate::constants::endpoints;
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, read_value};
+use crate::models::functions::{FunctionCallOutput, Tool};
+use crate::models::gpt5::{gpt5_minor_version, is_gpt6_model};
+use crate::models::models::classification::base_model;
+use crate::models::responses::ResponseRequest;
+use crate::models::responses_v2::{ResponseInput as ItemInput, ResponseObject, to_legacy_response};
 use serde_json::{Value, json};
 
 use super::client::{FunctionConfig, FunctionsApi};
 use super::extraction::parse_tool_calls;
 use super::helpers::FunctionResponseResult;
+use super::turns::{Turn, chat_outputs, response_outputs};
+
+/// Name parts of the models that OpenAI offers only through `/v1/responses`
+const RESPONSES_ONLY: &[&str] = &["codex", "pro", "cyber", "daybreak", "rosalind", "research"];
+
+/// Whether a model has to call functions through `/v1/responses`.
+///
+/// Chat Completions refuses functions for GPT-6 Astra, GPT-6.1 Sol and GPT-6.1 Terra. For GPT-6
+/// Sol and Luna, and for GPT-5.4 and later, it takes them only without reasoning. Pro, Codex
+/// and similar variants aren't available there at all.
+pub(crate) fn needs_responses(model: &str) -> bool {
+    let model = base_model(model.trim_start());
+    let minor = gpt5_minor_version(model);
+    // Other vendors' models behind a compatible server may only have Chat Completions.
+    let is_openai = ["gpt-", "o1", "o3", "o4"]
+        .iter()
+        .any(|prefix| model.starts_with(prefix));
+    is_gpt6_model(model)
+        || minor.is_some_and(|minor| minor >= 4)
+        || is_openai && model.split('-').any(|part| RESPONSES_ONLY.contains(&part))
+}
 
 impl FunctionsApi {
-    /// Build the API request payload
-    pub(crate) fn build_payload(
+    /// Send a request, or the results of an earlier turn's calls, to the model's endpoint
+    pub(crate) async fn ask(
         &self,
-        request: &crate::models::responses::ResponseRequest,
-    ) -> Result<Value> {
-        let mut payload = json!({
-            "model": request.model,
-            "messages": self.convert_input_to_messages(&request.input)?,
-        });
-
-        if let Some(temp) = request.temperature {
-            payload["temperature"] = json!(temp);
-        }
-        if let Some(max_tokens) = request.max_tokens {
-            payload["max_tokens"] = json!(max_tokens);
-        }
-        if let Some(stream) = request.stream {
-            payload["stream"] = json!(stream);
-        }
-
-        Ok(payload)
-    }
-
-    /// Add function calling configuration to the payload
-    pub(crate) fn add_function_config(
-        &self,
-        payload: &mut Value,
+        request: &ResponseRequest,
         config: &FunctionConfig,
-    ) -> Result<()> {
-        if !config.tools.is_empty() {
-            payload["tools"] = json!(self.serialize_tools(&config.tools)?);
-        }
-
-        if let Some(ref tool_choice) = config.tool_choice {
-            payload["tool_choice"] = json!(tool_choice);
-        }
-
-        if let Some(parallel) = config.parallel_function_calls {
-            payload["parallel_tool_calls"] = json!(parallel);
-        }
-
-        Ok(())
-    }
-
-    /// Convert input to messages format
-    #[allow(clippy::unused_self)]
-    #[allow(clippy::unnecessary_wraps)]
-    #[allow(clippy::match_same_arms)]
-    pub(crate) fn convert_input_to_messages(
-        &self,
-        input: &crate::models::responses::ResponseInput,
-    ) -> Result<Vec<Value>> {
-        match input {
-            crate::models::responses::ResponseInput::Text(text) => Ok(vec![json!({
-                "role": "user",
-                "content": text
-            })]),
-            crate::models::responses::ResponseInput::Messages(messages) => Ok(messages
+        answer: Option<(&Turn, &[FunctionCallOutput])>,
+    ) -> Result<(FunctionResponseResult, Turn)> {
+        let messages = match answer {
+            Some((Turn::Response { id, custom_calls }, results)) => {
+                let outputs = response_outputs(results, custom_calls);
+                return self
+                    .ask_responses(request, config, Some((id, outputs)))
+                    .await;
+            }
+            Some((Turn::Chat { messages }, results)) => messages
                 .iter()
-                .map(|msg| {
-                    json!({
-                        "role": match msg.role {
-                            crate::models::responses::MessageRole::User => "user",
-                            crate::models::responses::MessageRole::Assistant => "assistant",
-                            crate::models::responses::MessageRole::Developer => "system",
-                            crate::models::responses::MessageRole::System => "system",
-                        },
-                        "content": msg.content
-                    })
-                })
-                .collect()),
-        }
+                .cloned()
+                .chain(chat_outputs(results))
+                .collect(),
+            None if needs_responses(&request.model) => {
+                return self.ask_responses(request, config, None).await;
+            }
+            None => self.chat_messages(request)?,
+        };
+        self.ask_chat(request, config, messages).await
     }
 
-    /// Send the API request
-    pub(crate) async fn send_request(&self, payload: &Value) -> Result<Value> {
-        let url = format!("{}{}", self.base_url, endpoints::CHAT_COMPLETIONS);
-
-        let response = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Content-Type", "application/json")
-            .json(payload)
-            .send()
-            .await
-            .map_err(crate::network_err!("Request failed: {}"))?;
-
-        if !response.status().is_success() {
-            let status_code = response.status().as_u16();
-            let error_text = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unknown error".to_string());
-            return Err(OpenAIError::api_error(status_code, &error_text));
+    /// Ask through `/v1/responses`, going on from an earlier response if given
+    async fn ask_responses(
+        &self,
+        request: &ResponseRequest,
+        config: &FunctionConfig,
+        previous: Option<(&String, Value)>,
+    ) -> Result<(FunctionResponseResult, Turn)> {
+        reject_streaming(request, "ResponsesApiV2::stream_response")?;
+        let mut modern = to_modern_request(request);
+        if let Some((id, outputs)) = previous {
+            modern.previous_response_id = Some(id.clone());
+            modern.input = ItemInput::Raw(outputs);
         }
+        // Unlike Chat Completions, this endpoint may apply strict mode when `strict` is absent.
+        modern.tools = tools(request, config, Some(false));
+        modern.tool_choice = config.tool_choice.clone().or(modern.tool_choice);
+        modern.parallel_tool_calls = config
+            .parallel_function_calls
+            .or(modern.parallel_tool_calls);
 
-        let json_response: Value = response
-            .json()
-            .await
-            .map_err(crate::parsing_err!("Failed to parse response: {}"))?;
+        let raw: Value = self
+            .http_client
+            .post(
+                "/v1/responses",
+                &modern.to_payload().map_err(OpenAIError::Json)?,
+            )
+            .await?;
+        let response: ResponseObject = read_value(&raw).map_err(OpenAIError::Json)?;
+        ensure_answered(&response)?;
+        let turn = Turn::from_response(&raw)?;
+        let message = to_legacy_response(&response).choices.remove(0).message;
+        let result = FunctionResponseResult {
+            content: message.content,
+            refusal: message.refusal,
+            function_calls: message.function_calls.unwrap_or_default(),
+            response: raw,
+        };
+        Ok((result, turn))
+    }
 
-        Ok(json_response)
+    /// Ask through Chat Completions
+    async fn ask_chat(
+        &self,
+        request: &ResponseRequest,
+        config: &FunctionConfig,
+        messages: Vec<Value>,
+    ) -> Result<(FunctionResponseResult, Turn)> {
+        reject_streaming(request, "StreamingApi::create_function_stream")?;
+        let mut request = request.clone();
+        request.tools = tools(&request, config, None);
+        request.tool_choice = config.tool_choice.clone().or(request.tool_choice);
+        request.parallel_tool_calls = config
+            .parallel_function_calls
+            .or(request.parallel_tool_calls);
+        let mut payload = self.chat_payload(&request)?;
+        payload["messages"] = json!(messages);
+        let raw = self
+            .http_client
+            .post(endpoints::CHAT_COMPLETIONS, &payload)
+            .await?;
+        let result = self.parse_function_response(raw)?;
+        let turn = Turn::from_chat(messages, &result.response);
+        Ok((result, turn))
+    }
+
+    /// The request in the Chat Completions format
+    fn chat_payload(&self, request: &ResponseRequest) -> Result<Value> {
+        ResponsesApi::from_http_client(self.http_client.clone()).to_openai_format(request)
+    }
+
+    /// The conversation that a request sends to Chat Completions, starting with its instructions
+    pub(crate) fn chat_messages(&self, request: &ResponseRequest) -> Result<Vec<Value>> {
+        Ok(match self.chat_payload(request)?["messages"].take() {
+            Value::Array(messages) => messages,
+            _ => Vec::new(),
+        })
     }
 
     /// Parse the function response from the API
@@ -117,6 +148,7 @@ impl FunctionsApi {
         &self,
         response: Value,
     ) -> Result<FunctionResponseResult> {
+        reject_error_reply(&response)?;
         let choices = response
             .get("choices")
             .and_then(|v| v.as_array())
@@ -130,22 +162,67 @@ impl FunctionsApi {
             .get("message")
             .ok_or_else(|| OpenAIError::parsing("No message in choice"))?;
 
-        let content = message
-            .get("content")
-            .and_then(|v| v.as_str())
-            .map(std::string::ToString::to_string);
+        let text = |field: &str| {
+            message
+                .get(field)
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+        };
 
-        let tool_calls = message
-            .get("tool_calls")
-            .and_then(|v| v.as_array())
-            .map(|calls| parse_tool_calls(calls))
-            .transpose()?
-            .unwrap_or_default();
+        let function_calls = parse_tool_calls(first_choice)?;
 
         Ok(FunctionResponseResult {
-            content,
-            function_calls: tool_calls,
+            content: text("content"),
+            refusal: text("refusal"),
+            function_calls,
             response,
         })
+    }
+}
+
+/// The tools of a call, from the configuration or else the request, with strict mode filled in
+pub(crate) fn tools(
+    request: &ResponseRequest,
+    config: &FunctionConfig,
+    default_strict: Option<bool>,
+) -> Option<Vec<Tool>> {
+    let mut tools = if config.tools.is_empty() {
+        request.tools.clone()?
+    } else {
+        config.tools.clone()
+    };
+    for tool in &mut tools {
+        if let Tool::Function { function } = tool {
+            function.strict = function.strict.or(config.strict_mode).or(default_strict);
+        }
+    }
+    (!tools.is_empty()).then_some(tools)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn models_that_need_the_responses_endpoint_are_recognised() {
+        for model in [
+            "gpt-6-luna",
+            "gpt-5.4-nano",
+            "gpt-5.3-codex",
+            "gpt-5.2-pro-2025-12-11",
+            "o3-pro",
+            "ft:gpt-5.4-nano:org::id",
+        ] {
+            assert!(needs_responses(model), "{model}");
+        }
+        for model in [
+            "gpt-5.2",
+            "gpt-5",
+            "o3",
+            "ft:gpt-4.1:pro::id",
+            "gemini-2.5-pro",
+        ] {
+            assert!(!needs_responses(model), "{model}");
+        }
     }
 }

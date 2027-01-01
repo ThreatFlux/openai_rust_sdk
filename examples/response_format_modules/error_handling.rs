@@ -21,7 +21,7 @@ pub fn create_user_validation_schema() -> Value {
 pub fn create_validation_test_cases() -> Vec<(&'static str, Value)> {
     vec![
         (
-            "Invalid email format",
+            "Invalid email format, which the local check ignores",
             json!({"email": "not-an-email", "age": 25, "category": "student"}),
         ),
         (
@@ -65,7 +65,11 @@ pub fn test_valid_case(spec: &JsonSchemaSpec) {
     });
 
     let validation = spec.validate(&valid_data);
-    println!("✅ Valid case: {} (no errors)", validation.is_valid);
+    if validation.is_valid {
+        println!("✅ Valid case: true (no errors)");
+    } else {
+        crate::common::print_problem(format_args!("❌ Valid case: {:?}", validation.errors));
+    }
 }
 
 /// Demonstrate error handling and validation failures

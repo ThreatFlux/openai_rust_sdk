@@ -1,3 +1,4 @@
+use crate::error::{read_json, read_value};
 use crate::models::functions::FunctionCall;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
@@ -13,6 +14,9 @@ pub struct ResponseOutput {
     /// The generated text content
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// Why the model refused to answer
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
     /// Tool calls made by the model
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<ToolCall>>,
@@ -61,6 +65,13 @@ pub struct ResponseResult {
     pub usage: Option<Usage>,
 }
 
+/// Whether an answer with this finish reason is partial.
+///
+/// A missing reason, or one that this crate doesn't know, must not look like a complete answer.
+pub(crate) fn ended_early(finish_reason: Option<&str>) -> bool {
+    !matches!(finish_reason, Some("stop" | "tool_calls" | "function_call"))
+}
+
 impl ResponseResult {
     /// Get the text output from the first choice
     #[must_use]
@@ -71,7 +82,20 @@ impl ResponseResult {
             .unwrap_or_default()
     }
 
-    /// Get structured data from the first choice
+    /// Whether the first choice ended early, for example at a token limit or a content filter,
+    /// or has no finish reason.
+    ///
+    /// Its text and function calls may be partial then. `finish_reason` holds the reason.
+    #[must_use]
+    pub fn is_incomplete(&self) -> bool {
+        let choice = self.choices.first();
+        ended_early(choice.and_then(|choice| choice.finish_reason.as_deref()))
+    }
+
+    /// Get structured data from the first choice.
+    ///
+    /// It is there even if it doesn't fit the schema of the request: see
+    /// [`has_valid_structured_data`](Self::has_valid_structured_data).
     #[must_use]
     pub fn structured_data(&self) -> Option<&serde_json::Value> {
         self.choices
@@ -79,17 +103,19 @@ impl ResponseResult {
             .and_then(|choice| choice.message.structured_data.as_ref())
     }
 
-    /// Get parsed structured data as a specific type
+    /// Get parsed structured data as a specific type.
+    ///
+    /// Only the type is checked. Whether the data fits the schema of the request, for example
+    /// a minimum, is told by [`has_valid_structured_data`](Self::has_valid_structured_data).
     pub fn parse_structured_data<T>(&self) -> Result<T, serde_json::Error>
     where
         T: serde::de::DeserializeOwned,
     {
         if let Some(data) = self.structured_data() {
-            serde_json::from_value(data.clone())
+            read_value(data)
         } else {
             // Try parsing from text content if no structured data
-            let text = self.output_text();
-            serde_json::from_str(&text)
+            read_json(&self.output_text())
         }
     }
 
@@ -127,7 +153,8 @@ impl ResponseResult {
         self.usage
             .as_ref()
             .and_then(|u| u.prompt_tokens_details.as_ref())
-            .map_or(0, |d| d.cached_tokens)
+            .and_then(|details| details.cached_tokens)
+            .unwrap_or_default()
     }
 
     /// Calculate the cache hit rate as a percentage
@@ -167,7 +194,7 @@ mod tests {
                 completion_tokens: 0,
                 total_tokens: prompt_tokens,
                 prompt_tokens_details: Some(PromptTokenDetails {
-                    cached_tokens,
+                    cached_tokens: Some(cached_tokens),
                     audio_tokens: None,
                 }),
                 completion_tokens_details: None,

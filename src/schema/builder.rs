@@ -297,7 +297,7 @@ impl SchemaBuilder {
         let mut builder = Self::new();
         builder.schema.insert(
             "$ref".to_string(),
-            Value::String(format!("#/definitions/{}", def_name.into())),
+            Value::String(super::definition_pointer(&def_name.into())),
         );
         builder
     }

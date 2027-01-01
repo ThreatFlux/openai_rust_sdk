@@ -293,6 +293,6 @@ pub trait StructuredOutput: serde::Serialize + serde::de::DeserializeOwned {
     fn from_json_value(value: &serde_json::Value) -> Result<Self, String> {
         let schema = JsonSchema::new(Self::json_schema());
         schema.validate(value).map_err(|e| e.to_string())?;
-        serde_json::from_value(value.clone()).map_err(|e| e.to_string())
+        crate::error::read_value(value).map_err(|e| e.to_string())
     }
 }

@@ -37,10 +37,14 @@ pub struct WebRtcStats {
     /// Audio packets sent
     pub audio_packets_sent: u64,
 
-    /// Audio packets received
+    /// Audio packets received, repeated ones included
     pub audio_packets_received: u64,
 
-    /// Audio packets lost
+    /// Audio packets that the model has sent since the first one received, going by their
+    /// sequence numbers
+    pub audio_packets_expected: u64,
+
+    /// Audio packets from the model that were lost on the way
     pub audio_packets_lost: u64,
 
     /// Round trip time in milliseconds
@@ -56,13 +60,13 @@ pub struct WebRtcStats {
 /// Voice activity detection result
 #[derive(Debug, Clone)]
 pub struct VoiceActivityResult {
-    /// Whether voice activity is detected
+    /// Whether someone is speaking, also in a short pause
     pub is_speech: bool,
 
-    /// Confidence score (0.0 to 1.0)
+    /// How clearly the buffer itself holds speech: 0.0 without any, and 0.5 to 1.0 with it
     pub confidence: f32,
 
-    /// Audio energy level
+    /// Energy of the buffer, as in [`AudioBuffer::rms_energy`]
     pub energy: f32,
 
     /// Timestamp of the detection
@@ -92,14 +96,13 @@ impl WebRtcStats {
         Self::default()
     }
 
-    /// Calculate packet loss percentage
+    /// Percentage of the model's audio packets that were lost on the way
     #[must_use]
     pub fn packet_loss_percentage(&self) -> f64 {
-        let total_sent = self.audio_packets_sent;
-        if total_sent == 0 {
+        if self.audio_packets_expected == 0 {
             return 0.0;
         }
-        (self.audio_packets_lost as f64 / total_sent as f64) * 100.0
+        (self.audio_packets_lost as f64 / self.audio_packets_expected as f64) * 100.0
     }
 
     /// Calculate total audio data sent in MB
@@ -120,7 +123,8 @@ impl WebRtcStats {
         self.connection_state == WebRtcConnectionState::Connected
     }
 
-    /// Get connection duration in seconds if connected
+    /// Seconds since the first connection. It goes on after the connection has ended, so check
+    /// [`is_connected`](Self::is_connected) too.
     #[must_use]
     pub fn connection_duration_seconds(&self) -> Option<i64> {
         self.connected_at
@@ -136,6 +140,7 @@ impl Default for WebRtcStats {
             audio_bytes_received: 0,
             audio_packets_sent: 0,
             audio_packets_received: 0,
+            audio_packets_expected: 0,
             audio_packets_lost: 0,
             round_trip_time_ms: None,
             jitter_ms: None,
@@ -182,17 +187,17 @@ impl AudioBuffer {
     /// Get the number of frames in the buffer
     #[must_use]
     pub fn frame_count(&self) -> usize {
-        self.samples.len() / self.channels as usize
+        self.samples.len() / usize::from(self.channels).max(1)
     }
 
-    /// Convert to mono if stereo
+    /// Convert to mono if stereo. Without a channel count the samples count as mono.
     #[must_use]
     pub fn to_mono(&self) -> Vec<i16> {
         if self.channels == 1 {
             self.samples.clone()
         } else {
             self.samples
-                .chunks(self.channels as usize)
+                .chunks(usize::from(self.channels).max(1))
                 .map(|frame| {
                     let sum: i32 = frame.iter().map(|&s| i32::from(s)).sum();
                     (sum / frame.len() as i32) as i16
@@ -215,7 +220,11 @@ impl AudioBuffer {
     /// Get peak amplitude
     #[must_use]
     pub fn peak_amplitude(&self) -> i16 {
-        self.samples.iter().map(|&s| s.abs()).max().unwrap_or(0)
+        self.samples
+            .iter()
+            .map(|sample| sample.saturating_abs())
+            .max()
+            .unwrap_or(0)
     }
 
     /// Check if buffer is empty
@@ -317,7 +326,7 @@ mod tests {
     #[test]
     fn test_webrtc_stats_calculations() {
         let stats = WebRtcStats {
-            audio_packets_sent: 100,
+            audio_packets_expected: 100,
             audio_packets_lost: 10,
             audio_bytes_sent: 1024 * 1024, // 1 MB
             ..Default::default()
@@ -375,6 +384,10 @@ mod tests {
         let buffer = AudioBuffer::new(vec![-300, 100, -500, 200], 44100, 1);
 
         assert_eq!(buffer.peak_amplitude(), 500);
+
+        // The lowest sample has no positive counterpart.
+        let buffer = AudioBuffer::new(vec![i16::MIN, 100], 44100, 1);
+        assert_eq!(buffer.peak_amplitude(), i16::MAX);
     }
 
     #[test]

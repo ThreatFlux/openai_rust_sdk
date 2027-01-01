@@ -15,7 +15,7 @@ mod gpt5_request_builder_tests {
 
         assert!(result.is_ok());
         let request = result.unwrap();
-        assert_eq!(request.model, models::GPT_5);
+        assert_eq!(request.model, models::GPT_6_2_SOL);
     }
 
     #[test]
@@ -27,29 +27,29 @@ mod gpt5_request_builder_tests {
 
     fn test_gpt5_model() {
         let request = GPT5RequestBuilder::new()
-            .gpt5()
+            .gpt6_sol()
             .input("test")
             .build()
             .unwrap();
-        assert_eq!(request.model, models::GPT_5);
+        assert_eq!(request.model, models::GPT_6_2_SOL);
     }
 
     fn test_gpt5_mini_model() {
         let request = GPT5RequestBuilder::new()
-            .gpt5_mini()
+            .gpt6_terra()
             .input("test")
             .build()
             .unwrap();
-        assert_eq!(request.model, models::GPT_5_MINI);
+        assert_eq!(request.model, models::GPT_6_1_TERRA);
     }
 
     fn test_gpt5_nano_model() {
         let request = GPT5RequestBuilder::new()
-            .gpt5_nano()
+            .gpt6_luna()
             .input("test")
             .build()
             .unwrap();
-        assert_eq!(request.model, models::GPT_5_NANO);
+        assert_eq!(request.model, models::GPT_6_LUNA);
     }
 
     #[test]
@@ -195,7 +195,7 @@ mod gpt5_request_builder_tests {
     #[test]
     fn test_builder_fluent_chaining() {
         let request = GPT5RequestBuilder::new()
-            .gpt5_mini()
+            .gpt6_terra()
             .input("Complex reasoning task")
             .instructions("Think step by step")
             .high_reasoning()
@@ -205,7 +205,7 @@ mod gpt5_request_builder_tests {
             .build()
             .unwrap();
 
-        assert_eq!(request.model, models::GPT_5_MINI);
+        assert_eq!(request.model, models::GPT_6_1_TERRA);
         assert!(request.instructions.is_some());
         assert!(request.reasoning.is_some());
         assert!(request.text.is_some());

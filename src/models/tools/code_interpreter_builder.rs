@@ -1,102 +1,67 @@
-//! Builder for code interpreter tool configurations
+//! Builder for the code interpreter tool
 
-use super::{CodeInterpreterConfig, EnhancedTool};
+use super::{
+    AllowedToolCaller, AutoContainer, CodeInterpreterConfig, CodeInterpreterContainer, EnhancedTool,
+};
+use crate::models::containers::{ContainerMemoryLimit, ContainerNetworkPolicy};
 
-/// Builder for code interpreter tools
+/// Builder for the code interpreter tool. Without further settings the API manages the container.
+#[derive(Debug, Clone, Default)]
 pub struct CodeInterpreterBuilder {
-    /// The code interpreter configuration being built
+    /// The settings being built
     config: CodeInterpreterConfig,
 }
 
-impl Default for CodeInterpreterBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl CodeInterpreterBuilder {
-    /// Create a new CodeInterpreterBuilder
+    /// Start with a container that the API manages
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            config: CodeInterpreterConfig {
-                container_mode: None,
-                container_id: None,
-                container_config: None,
-                language: None,
-                max_execution_time_ms: None,
-                libraries: None,
-                file_ids: None,
-                persist_container: None,
-                include_citations: None,
-            },
-        }
+        Self::default()
     }
 
-    /// Set the container mode for code execution
+    /// Run in an existing container. This replaces the settings of a managed container.
     #[must_use]
-    pub fn container_mode(mut self, mode: crate::models::containers::ContainerMode) -> Self {
-        self.config.container_mode = Some(mode);
-        self
-    }
-
-    /// Set the container ID for explicit container mode
     pub fn container_id(mut self, id: impl Into<String>) -> Self {
-        self.config.container_id = Some(id.into());
-        self.config.container_mode = Some(crate::models::containers::ContainerMode::Explicit);
+        self.config.container = CodeInterpreterContainer::Id(id.into());
         self
     }
 
-    /// Set the container configuration for auto mode
+    /// Change the managed container, going back to one if a container ID was set
+    fn auto(mut self, change: impl FnOnce(AutoContainer) -> AutoContainer) -> Self {
+        let container = match self.config.container {
+            CodeInterpreterContainer::Auto(container) => container,
+            CodeInterpreterContainer::Id(_) => AutoContainer::new(),
+        };
+        self.config.container = change(container).into();
+        self
+    }
+
+    /// Give a managed container these uploaded files. This replaces a container ID.
     #[must_use]
-    pub fn container_config(mut self, config: crate::models::containers::ContainerConfig) -> Self {
-        self.config.container_config = Some(config);
-        self.config.container_mode = Some(crate::models::containers::ContainerMode::Auto);
-        self
+    pub fn file_ids(self, ids: Vec<String>) -> Self {
+        self.auto(|container| container.with_file_ids(ids))
     }
 
-    /// Set the programming language to use
-    pub fn language(mut self, lang: impl Into<String>) -> Self {
-        self.config.language = Some(lang.into());
-        self
-    }
-
-    /// Set the maximum execution time in milliseconds
+    /// Set the memory limit of a managed container. This replaces a container ID.
     #[must_use]
-    pub fn max_execution_time_ms(mut self, ms: u32) -> Self {
-        self.config.max_execution_time_ms = Some(ms);
-        self
+    pub fn memory_limit(self, limit: ContainerMemoryLimit) -> Self {
+        self.auto(|container| container.with_memory_limit(limit))
     }
 
-    /// Set the libraries to make available in the code interpreter
+    /// Set the network access of a managed container. This replaces a container ID.
     #[must_use]
-    pub fn libraries(mut self, libs: Vec<String>) -> Self {
-        self.config.libraries = Some(libs);
-        self
+    pub fn network_policy(self, policy: ContainerNetworkPolicy) -> Self {
+        self.auto(|container| container.with_network_policy(policy))
     }
 
-    /// Set the file IDs to make available to the code interpreter
+    /// Choose who may call the tool
     #[must_use]
-    pub fn file_ids(mut self, ids: Vec<String>) -> Self {
-        self.config.file_ids = Some(ids);
+    pub fn allowed_callers(mut self, callers: Vec<AllowedToolCaller>) -> Self {
+        self.config.allowed_callers = Some(callers);
         self
     }
 
-    /// Enable or disable container persistence between executions
-    #[must_use]
-    pub fn persist_container(mut self, persist: bool) -> Self {
-        self.config.persist_container = Some(persist);
-        self
-    }
-
-    /// Enable or disable citation inclusion in outputs
-    #[must_use]
-    pub fn include_citations(mut self, include: bool) -> Self {
-        self.config.include_citations = Some(include);
-        self
-    }
-
-    /// Build the configured code interpreter tool
+    /// Finish the tool
     #[must_use]
     pub fn build(self) -> EnhancedTool {
         EnhancedTool::CodeInterpreter(self.config)

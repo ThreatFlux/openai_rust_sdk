@@ -9,6 +9,8 @@ use openai_rust_sdk::{
     ImageDetail, ImageFormat, ImageUtils, Message, OpenAIClient, ResponseRequest, from_env,
 };
 
+mod common;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = initialize_client()?;
@@ -20,7 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_compatibility_examples(&client).await?;
 
     print_completion_message();
-    Ok(())
+    Ok(common::finish()?)
 }
 
 /// Initialize the OpenAI client
@@ -69,7 +71,10 @@ async fn run_compatibility_examples(
 
 /// Print completion message
 fn print_completion_message() {
-    println!("\n=== All vision examples completed! ===");
+    match common::problems() {
+        0 => println!("\n=== All vision examples completed! ==="),
+        problems => println!("\n=== {problems} calls failed or gave no whole answer ==="),
+    }
 }
 
 /// Example 1: Simple image analysis with URL
@@ -86,26 +91,16 @@ async fn simple_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std:
     );
 
     let request =
-        ResponseRequest::new_messages("gpt-4-vision-preview", vec![message]).with_max_tokens(500);
+        ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(2000);
 
     match client.create_response(&request).await {
         Ok(response) => {
             println!("Image URL: {image_url}");
-            if let Some(choice) = response.choices.first() {
-                println!(
-                    "Analysis: {}",
-                    choice.message.content.as_deref().unwrap_or("No content")
-                );
-                if let Some(usage) = &response.usage {
-                    println!(
-                        "Tokens used: {} (prompt: {}, completion: {})",
-                        usage.total_tokens, usage.prompt_tokens, usage.completion_tokens
-                    );
-                }
-            }
+            common::print_answer("Analysis", &response);
+            println!("Tokens used: {}", common::show_usage(&response));
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -139,20 +134,15 @@ async fn image_detail_levels(client: &OpenAIClient) -> Result<(), Box<dyn std::e
         let estimated_tokens = message.estimate_tokens();
         println!("Estimated tokens for this message: {estimated_tokens}");
 
-        let request = ResponseRequest::new_messages("gpt-4-vision-preview", vec![message])
-            .with_max_tokens(200);
+        let request =
+            ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(2000);
 
         match client.create_response(&request).await {
             Ok(response) => {
-                if let Some(choice) = response.choices.first() {
-                    println!(
-                        "Response: {}",
-                        choice.message.content.as_deref().unwrap_or("No content")
-                    );
-                }
+                common::print_answer("Response", &response);
             }
             Err(e) => {
-                println!("Error (expected in demo mode): {e}");
+                common::print_demo_error(&e);
             }
         }
         println!();
@@ -185,19 +175,14 @@ async fn multi_image_analysis(client: &OpenAIClient) -> Result<(), Box<dyn std::
     println!("Text content only: {}", message.text_content());
 
     let request =
-        ResponseRequest::new_messages("gpt-4-vision-preview", vec![message]).with_max_tokens(600);
+        ResponseRequest::new_messages("gpt-6.1-terra", vec![message]).with_max_tokens(2000);
 
     match client.create_response(&request).await {
         Ok(response) => {
-            if let Some(choice) = response.choices.first() {
-                println!(
-                    "Comparison: {}",
-                    choice.message.content.as_deref().unwrap_or("No content")
-                );
-            }
+            common::print_answer("Comparison", &response);
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 
@@ -234,7 +219,7 @@ async fn base64_image_processing(_client: &OpenAIClient) -> Result<(), Box<dyn s
             );
         }
         Err(e) => {
-            println!("Format validation error: {e}");
+            common::print_problem(format_args!("Format validation error: {e}"));
         }
     }
 
@@ -245,7 +230,7 @@ async fn base64_image_processing(_client: &OpenAIClient) -> Result<(), Box<dyn s
             println!("Original data matches: {}", decoded_data == png_data);
         }
         Err(e) => {
-            println!("Decode error: {e}");
+            common::print_problem(format_args!("Decode error: {e}"));
         }
     }
 
@@ -359,19 +344,14 @@ async fn backward_compatibility(client: &OpenAIClient) -> Result<(), Box<dyn std
     println!("Image URLs: {:?}", text_message.image_urls());
 
     let request =
-        ResponseRequest::new_messages("gpt-3.5-turbo", vec![text_message]).with_max_tokens(100);
+        ResponseRequest::new_messages("gpt-6-luna", vec![text_message]).with_max_tokens(2000);
 
     match client.create_response(&request).await {
         Ok(response) => {
-            if let Some(choice) = response.choices.first() {
-                println!(
-                    "Response: {}",
-                    choice.message.content.as_deref().unwrap_or("No content")
-                );
-            }
+            common::print_answer("Response", &response);
         }
         Err(e) => {
-            println!("Error (expected in demo mode): {e}");
+            common::print_demo_error(&e);
         }
     }
 

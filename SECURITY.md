@@ -29,7 +29,10 @@ This project uses automated security scanning:
 
 - **Dependabot** for dependency vulnerability alerts
 - **CodeQL** for static analysis
-- **Trivy** and **Grype** for container image scanning
-- **cargo audit** for Rust advisory database checks
+- **Trivy** for container image scanning
+- **cargo audit** and **cargo deny** for Rust advisory database and license checks
+- **OWASP Dependency-Check** for known vulnerable components
 - **Semgrep** for security pattern matching
+- **TruffleHog** for leaked secrets
+- **libFuzzer** for response and structured JSON parsing
 - **OSSF Scorecard** for supply chain security scoring

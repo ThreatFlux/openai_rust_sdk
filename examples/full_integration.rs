@@ -11,18 +11,22 @@ use openai_rust_sdk::testing::{batch_generator::BatchJobGenerator, yara_validato
 use std::fs;
 
 #[cfg(feature = "yara")]
-fn main() {
+fn main() -> Result<(), &'static str> {
     print_header();
 
-    let batch_file = generate_batch_job();
+    // Deleted at the end, together with the batch file in it
+    let directory = tempfile::tempdir().map_err(|_| "no temporary directory")?;
+    let batch_file = generate_batch_job(directory.path());
 
     if has_api_key() {
-        run_production_flow(&batch_file);
-    } else {
-        run_demo_flow();
+        print_production_flow(&batch_file);
+    }
+    if !run_demo_flow() {
+        return Err("the sample rule isn't valid");
     }
 
     print_completion_message();
+    Ok(())
 }
 
 #[cfg(feature = "yara")]
@@ -34,27 +38,29 @@ fn print_header() {
 
 #[cfg(feature = "yara")]
 /// Generate batch job for yara-x questions
-fn generate_batch_job() -> std::path::PathBuf {
+fn generate_batch_job(directory: &std::path::Path) -> std::path::PathBuf {
     println!("Step 1: Generating batch job with yara-x questions...");
-    let generator = BatchJobGenerator::new(Some("gpt-5-nano".to_string()));
-    let batch_file = std::path::Path::new("test_batch.jsonl");
-    generator.generate_test_suite(batch_file, "basic").unwrap();
-    println!("✓ Generated batch file: {}", batch_file.display());
-    batch_file.to_path_buf()
+    let generator = BatchJobGenerator::new(Some("gpt-6-luna".to_string()));
+    let batch_file = directory.join("test_batch.jsonl");
+    generator.generate_test_suite(&batch_file, "basic").unwrap();
+    println!(
+        "✓ Generated batch file: {} (temporary, deleted when this example ends)",
+        batch_file.display()
+    );
+    batch_file
 }
 
 #[cfg(feature = "yara")]
 /// Check if API key is available
 fn has_api_key() -> bool {
-    std::env::var("OPENAI_API_KEY").is_ok()
+    std::env::var("OPENAI_API_KEY").is_ok_and(|key| !key.trim().is_empty())
 }
 
 #[cfg(feature = "yara")]
-/// Run production flow with API key
-fn run_production_flow(batch_file: &std::path::Path) {
-    println!("\nStep 2: Simulating OpenAI batch response...");
-    println!("✓ OPENAI_API_KEY found. In production, you would:");
-    println!("  1. Upload the batch file using OpenAI Files API");
+/// Say what to do with an API key
+fn print_production_flow(batch_file: &std::path::Path) {
+    println!("\n✓ OPENAI_API_KEY found. In production, you would:");
+    println!("  1. Save the batch file elsewhere and upload it using OpenAI Files API");
     println!("  2. Create batch job with the file ID");
     println!("  3. Wait for batch completion (up to 24 hours)");
     println!("  4. Download results and validate with yara-x");
@@ -67,13 +73,13 @@ fn run_production_flow(batch_file: &std::path::Path) {
 }
 
 #[cfg(feature = "yara")]
-/// Run demo flow without API key
-fn run_demo_flow() {
+/// Validate a sample rule, without any API call. Returns whether the rule is valid.
+fn run_demo_flow() -> bool {
     println!("\nStep 2: Simulating OpenAI batch response...");
-    println!("⚠️  OPENAI_API_KEY not set. Using sample rule for validation...");
+    println!("Using a sample rule for validation...");
 
     let sample_rule = get_sample_yara_rule();
-    validate_sample_rule(sample_rule);
+    validate_sample_rule(sample_rule)
 }
 
 #[cfg(feature = "yara")]
@@ -99,8 +105,8 @@ rule DetectPE_UPX {
 }
 
 #[cfg(feature = "yara")]
-/// Validate sample YARA rule
-fn validate_sample_rule(sample_rule: &str) {
+/// Validate sample YARA rule. Returns whether it's valid.
+fn validate_sample_rule(sample_rule: &str) -> bool {
     println!("\nStep 3: Validating generated YARA rule with yara-x...");
     let validator = YaraValidator::new();
     let result = validator.validate_rule(sample_rule).unwrap();
@@ -108,6 +114,7 @@ fn validate_sample_rule(sample_rule: &str) {
     print_validation_results(&result);
     print_feature_analysis(&result);
     print_performance_metrics(&result);
+    result.is_valid
 }
 
 #[cfg(feature = "yara")]
@@ -115,10 +122,11 @@ fn validate_sample_rule(sample_rule: &str) {
 fn print_validation_results(result: &openai_rust_sdk::testing::yara_validator::ValidationResult) {
     println!("\nValidation Results:");
     println!("==================");
-    println!(
-        "✓ Validity: {}",
-        if result.is_valid { "VALID" } else { "INVALID" }
-    );
+    if result.is_valid {
+        println!("✓ Validity: VALID");
+    } else {
+        println!("✗ Validity: INVALID");
+    }
 
     if let Some(name) = &result.rule_name {
         println!("✓ Rule Name: {name}");

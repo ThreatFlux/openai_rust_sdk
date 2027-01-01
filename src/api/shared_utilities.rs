@@ -4,7 +4,8 @@
 //! with a focus on eliminating code duplication while maintaining type safety and readability.
 
 use crate::api::base::HttpClient;
-use crate::error::{OpenAIError, Result};
+use crate::api::base::response_handlers::{body_error, is_media_type};
+use crate::error::{OpenAIError, Result, read_json};
 use reqwest::multipart::{Form, Part};
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
@@ -200,7 +201,11 @@ impl FormBuilder {
         }
     }
 
-    /// Build form for audio transcription with all fields
+    /// Build a transcription form with the options that `whisper-1` takes
+    #[deprecated(
+        since = "4.0.0",
+        note = "lacks the current options; use AudioApi::create_transcription"
+    )]
     pub fn build_transcription_form(
         file_data: Vec<u8>,
         filename: String,
@@ -266,25 +271,12 @@ impl MultipartRequestExecutor {
         let url = format!("{}{}", http_client.base_url(), endpoint);
         let headers = http_client.build_auth_headers()?;
 
-        let response = http_client
-            .client()
-            .post(&url)
-            .headers(headers)
-            .multipart(form)
-            .send()
-            .await
-            .map_err(crate::request_err!(to_string))?;
+        let request = http_client.client().post(&url).headers(headers);
+        let response = http_client.send_managed(request.multipart(form)).await?;
 
         let status = response.status();
         if !status.is_success() {
-            let error_text = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unknown error".to_string());
-            return Err(OpenAIError::ApiError {
-                status: status.as_u16(),
-                message: error_text,
-            });
+            return http_client.handle_error_response(response, status).await;
         }
 
         Ok(response)
@@ -309,16 +301,11 @@ impl AudioResponseHandler {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("application/json");
 
-        if content_type.contains("application/json") {
-            response
-                .json::<T>()
-                .await
-                .map_err(crate::parse_err!(to_string))
+        let is_json = is_media_type(content_type, "application/json");
+        let text = response.text().await.map_err(body_error)?;
+        if is_json {
+            read_json(&text).map_err(crate::parse_err!(to_string))
         } else {
-            let text = response
-                .text()
-                .await
-                .map_err(crate::parse_err!(to_string))?;
             Ok(fallback_parser(text))
         }
     }

@@ -1,7 +1,7 @@
 #![allow(clippy::pedantic, clippy::nursery)]
 //! Test GPT-5 API capabilities (simplified)
 //!
-//! This example tests the actual GPT-5 API methods
+//! This example calls the `GPT5Api` methods with GPT-6 models
 
 use openai_rust_sdk::{
     api::gpt5::GPT5Api,
@@ -11,10 +11,11 @@ use openai_rust_sdk::{
         responses::{Message, MessageContentInput, MessageRole, ResponseInput},
     },
 };
-use std::env;
+
+mod common;
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let api_key = setup_environment()?;
     let gpt5_api = initialize_api(api_key)?;
 
@@ -23,15 +24,11 @@ async fn main() -> Result<()> {
     run_all_tests(&gpt5_api).await;
     print_summary();
 
-    Ok(())
+    Ok(common::finish()?)
 }
 
 fn setup_environment() -> Result<String> {
-    env::var("OPENAI_API_KEY").map_err(|_| {
-        openai_rust_sdk::error::OpenAIError::authentication(
-            "Please set OPENAI_API_KEY environment variable",
-        )
-    })
+    common::try_get_api_key().map_err(openai_rust_sdk::error::OpenAIError::Authentication)
 }
 
 fn initialize_api(api_key: String) -> Result<GPT5Api> {
@@ -61,20 +58,16 @@ async fn test_minimal_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
     println!("{}", "-".repeat(60));
 
     match gpt5_api
-        .create_minimal_response("gpt-5", input.clone())
+        .create_minimal_response("gpt-6.2-sol", input.clone())
         .await
     {
         Ok(response) => {
-            println!("✅ Minimal response successful!");
-            if let Some(choice) = response.choices.first()
-                && let Some(content) = &choice.message.content
-            {
-                println!("   Response: {content}");
-            }
+            common::print_outcome("Minimal response", &response);
+            println!("   Response: {}", common::answer(&response));
             println!("   Model: {}", response.model);
         }
         Err(e) => {
-            println!("❌ Minimal response failed: {e}");
+            common::print_failure("Minimal response", &e);
             check_error(&e);
         }
     }
@@ -85,17 +78,15 @@ async fn test_fast_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
     println!("{}", "-".repeat(60));
 
     match gpt5_api
-        .create_fast_response("gpt-5-nano", input.clone(), Verbosity::Low)
+        .create_fast_response("gpt-6-luna", input.clone(), Verbosity::Low)
         .await
     {
         Ok(response) => {
-            println!("✅ Fast response successful!");
-            if let Some(usage) = &response.usage {
-                println!("   Tokens used: {}", usage.total_tokens);
-            }
+            common::print_outcome("Fast response", &response);
+            println!("   Tokens used: {}", common::show_usage(&response));
         }
         Err(e) => {
-            println!("❌ Fast response failed: {e}");
+            common::print_failure("Fast response", &e);
         }
     }
 }
@@ -106,7 +97,7 @@ async fn test_reasoned_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
 
     match gpt5_api
         .create_reasoned_response(
-            "gpt-5-nano",
+            "gpt-6-luna",
             input.clone(),
             ReasoningEffort::Medium,
             Verbosity::Medium,
@@ -114,11 +105,11 @@ async fn test_reasoned_response(gpt5_api: &GPT5Api, input: &ResponseInput) {
         .await
     {
         Ok(response) => {
-            println!("✅ Reasoned response successful!");
+            common::print_outcome("Reasoned response", &response);
             println!("   Model: {}", response.model);
         }
         Err(e) => {
-            println!("❌ Reasoned response failed: {e}");
+            common::print_failure("Reasoned response", &e);
         }
     }
 }
@@ -137,15 +128,13 @@ async fn test_complex_response(gpt5_api: &GPT5Api) {
         .await
     {
         Ok(response) => {
-            println!("✅ Complex response successful!");
-            if let Some(choice) = response.choices.first()
-                && choice.message.content.is_some()
-            {
+            common::print_outcome("Complex response", &response);
+            if common::is_whole(&response) {
                 println!("   Response received (verbose mode)");
             }
         }
         Err(e) => {
-            println!("❌ Complex response failed: {e}");
+            common::print_failure("Complex response", &e);
         }
     }
 }
@@ -162,7 +151,7 @@ async fn test_coding_response(gpt5_api: &GPT5Api) {
         .await
     {
         Ok(response) => {
-            println!("✅ Coding response successful!");
+            common::print_outcome("Coding response", &response);
             if let Some(choice) = response.choices.first()
                 && let Some(content) = &choice.message.content
                 && (content.contains("def") || content.contains("python"))
@@ -171,7 +160,7 @@ async fn test_coding_response(gpt5_api: &GPT5Api) {
             }
         }
         Err(e) => {
-            println!("❌ Coding response failed: {e}");
+            common::print_failure("Coding response", &e);
         }
     }
 }
@@ -194,18 +183,18 @@ async fn test_multi_turn_conversation(gpt5_api: &GPT5Api) {
     let messages_input = ResponseInput::Messages(messages);
 
     match gpt5_api
-        .create_minimal_response("gpt-5", messages_input)
+        .create_minimal_response("gpt-6.2-sol", messages_input)
         .await
     {
         Ok(response) => {
-            println!("✅ Multi-turn conversation successful!");
+            common::print_outcome("Multi-turn conversation", &response);
             if let Some(id) = &response.id {
                 println!("   Response ID: {id}");
                 println!("   Can use for continued conversation");
             }
         }
         Err(e) => {
-            println!("❌ Multi-turn conversation failed: {e}");
+            common::print_failure("Multi-turn conversation", &e);
         }
     }
 }
@@ -213,20 +202,20 @@ async fn test_multi_turn_conversation(gpt5_api: &GPT5Api) {
 fn print_summary() {
     println!("\n");
     println!("{}", "=".repeat(60));
-    println!("🎉 GPT-5 API Testing Complete!");
+    match common::problems() {
+        0 => println!("🎉 GPT-5 API Testing Complete!"),
+        problems => println!("⚠️ {problems} calls failed or gave no whole answer."),
+    }
     println!("{}", "=".repeat(60));
 
     println!("\n📈 Summary:");
-    println!("   All GPT-5 API methods are properly structured.");
-    println!("   The API will work when GPT-5 models are available.");
-    println!("\n   Current status: GPT-5 not yet released");
-    println!("   Expected: 404 or model not found errors");
+    println!("   Five `GPT5Api` helpers were called, with GPT-6 models.");
 }
 
 fn check_error(e: &openai_rust_sdk::error::OpenAIError) {
     if e.to_string().contains("401") {
         println!("   Note: Invalid API key");
     } else if e.to_string().contains("404") || e.to_string().contains("model") {
-        println!("   Note: GPT-5 model not available yet (expected)");
+        println!("   Note: Your project may not have access to this model");
     }
 }

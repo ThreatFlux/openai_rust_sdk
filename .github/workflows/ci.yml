@@ -66,6 +66,9 @@ jobs:
       - name: Check container publication ordering
         run: python3 -m unittest discover -s scripts -p test_container_publish_policy.py
 
+      - name: Check image scan gate
+        run: python3 -m unittest discover -s scripts -p test_scan_image_platforms.py
+
       - name: Check formatting
         run: cargo fmt --all -- --check
       
@@ -169,6 +172,11 @@ jobs:
         env:
           RUST_TEST_THREADS: 2
       
+      # `cargo test` builds the examples but runs none of their tests.
+      - name: Run example tests
+        if: matrix.rust == 'stable'
+        run: cargo test --locked --examples
+
       - name: Run doc tests (split for disk space)
         run: |
           # Run doc tests in smaller batches to reduce disk usage
@@ -215,7 +223,7 @@ jobs:
           sudo apt-get install -y libssl-dev pkg-config
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-llvm-cov@0.9.4
 
@@ -227,7 +235,7 @@ jobs:
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
-          version: v11.3.2
+          version: v11.4.0
           files: lcov.info
           fail_ci_if_error: false
           verbose: true

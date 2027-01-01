@@ -27,42 +27,24 @@
 //! cargo run --example vector_stores_demo
 //! ```
 
+mod common;
 mod vector_stores_modules;
 
 use openai_rust_sdk::error::{OpenAIError, Result};
-use std::env;
-use vector_stores_modules::{
-    file_operations::demo_file_upload,
-    utilities::{cleanup_resources, create_demo_stores, initialize_apis, run_demo_workflow},
+use vector_stores_modules::utilities::{
+    Created, demo_cleanup, initialize_apis, print_summary, run_demo_workflow,
 };
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
-        OpenAIError::Authentication("Please set OPENAI_API_KEY environment variable".to_string())
-    })?;
+    let api_key = common::try_get_api_key().map_err(OpenAIError::Authentication)?;
 
     let (vector_stores_api, files_api) = initialize_apis(&api_key).await?;
-    let (basic_store, expiring_store) = create_demo_stores(&vector_stores_api).await?;
-    let uploaded_file_ids = demo_file_upload(&files_api).await?;
+    let mut created = Created::default();
+    let workflow = run_demo_workflow(&vector_stores_api, &files_api, &mut created).await;
+    common::check_part("The demo", workflow);
+    demo_cleanup(&files_api, &vector_stores_api, &created).await;
 
-    let advanced_store = run_demo_workflow(
-        &vector_stores_api,
-        &files_api,
-        &basic_store,
-        &uploaded_file_ids,
-    )
-    .await?;
-
-    cleanup_resources(
-        &files_api,
-        &vector_stores_api,
-        &uploaded_file_ids,
-        &basic_store,
-        &expiring_store,
-        &advanced_store,
-    )
-    .await?;
-
-    Ok(())
+    print_summary();
+    common::finish().map_err(OpenAIError::Unknown)
 }

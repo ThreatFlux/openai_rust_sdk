@@ -1,126 +1,170 @@
 //! # Administration API Models
 //!
-//! This module provides data structures for OpenAI's Administration APIs,
-//! which allow organization owners and administrators to manage users,
-//! invites, projects, service accounts, API keys, rate limits, audit logs,
-//! and usage across their organization.
+//! Data structures of OpenAI's Administration APIs, which organization owners
+//! use to manage users, projects, keys, limits, alerts, and more.
 //!
-//! ## API Areas
-//!
-//! - **Audit Logs**: Query audit log events for the organization
-//! - **Invites**: Manage pending invitations to the organization
-//! - **Users**: Manage organization members and their roles
-//! - **Projects**: Create and manage projects with users, service accounts,
-//!   API keys, and rate limits
-//! - **Usage**: Query usage data across the organization
+//! This module holds users, invites, projects, API keys, rate limits, audit
+//! logs and usage. The submodules hold the other resources, and everything is
+//! re-exported here.
 
+use crate::models::shapes::{Secret, Unmodeled};
+use crate::models::wire::reply;
 use crate::{De, Ser};
 use serde_json::Value;
 
-/// A paginated administration resource. The API may add fields to individual
-/// resources over time, so the resource payload remains extensible JSON.
-#[allow(missing_docs)]
-#[derive(Debug, Clone, Ser, De)]
-pub struct AdminResourceList {
-    pub object: String,
-    pub data: Vec<Value>,
-    #[serde(default)]
-    pub has_more: bool,
-    #[serde(default)]
-    pub next: Option<String>,
-    #[serde(default)]
-    pub first_id: Option<String>,
-    #[serde(default)]
-    pub last_id: Option<String>,
+/// Groups, roles and role assignments
+mod access;
+/// Mutual TLS certificates
+mod certificates;
+/// List parameters and pages
+mod common;
+/// Customer-managed keys and storage
+mod external;
+/// Health alerts and their rules
+mod health;
+/// Safety cases and alerts
+mod safety;
+/// Profile and settings
+mod settings;
+/// Spend limits and alerts
+mod spend;
+/// Costs and Decisions usage
+mod usage;
+/// Webhook endpoints
+mod webhook_endpoints;
+/// Workload identity federation
+mod workload_identity;
+
+pub use access::*;
+pub use certificates::*;
+pub use common::*;
+pub use external::*;
+pub use health::*;
+pub use safety::*;
+pub use settings::*;
+pub use spend::*;
+pub use usage::*;
+pub use webhook_endpoints::*;
+pub use workload_identity::*;
+
+/// Acknowledges that the resource with this ID was deleted
+macro_rules! delete_reply {
+    ($($(#[$meta:meta])* $name:ident,)+) => {$(
+        $(#[$meta])*
+        #[derive(Debug, Clone, Ser, De)]
+        pub struct $name {
+            /// The object type, ending in `.deleted`
+            pub object: String,
+            /// ID of the deleted resource
+            pub id: String,
+            /// Whether the resource was deleted
+            pub deleted: bool,
+        }
+    )+};
 }
 
-/// An organization administration API key.
-#[allow(missing_docs)]
-#[derive(Debug, Clone, Ser, De)]
-pub struct AdminApiKey {
-    pub object: String,
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub redacted_value: Option<String>,
-    #[serde(default)]
-    pub value: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<u64>,
-    #[serde(default)]
-    pub expires_at: Option<u64>,
-    #[serde(default)]
-    pub last_used_at: Option<u64>,
-    #[serde(default)]
-    pub owner: Option<Value>,
+delete_reply! {
+    /// Response returned when an invite is deleted.
+    InviteDeleteResponse,
+    /// Response returned when a user is deleted from the organization.
+    UserDeleteResponse,
+    /// Response returned when a user is removed from a project.
+    ProjectUserDeleteResponse,
+    /// Response returned when a service account is deleted from a project.
+    ProjectServiceAccountDeleteResponse,
+    /// Response returned when an API key is deleted.
+    ProjectApiKeyDeleteResponse,
+}
+
+/// Paginated list of audit log entries.
+pub type AuditLogList = AdminList<AuditLog>;
+/// Paginated list of invites.
+pub type InviteList = AdminList<Invite>;
+/// Paginated list of users.
+pub type UserList = AdminList<User>;
+/// Paginated list of projects.
+pub type ProjectList = AdminList<Project>;
+/// Paginated list of project users.
+pub type ProjectUserList = AdminList<ProjectUser>;
+/// Paginated list of project service accounts.
+pub type ProjectServiceAccountList = AdminList<ProjectServiceAccount>;
+/// Paginated list of project API keys.
+pub type ProjectApiKeyList = AdminList<ProjectApiKey>;
+/// Paginated list of project rate limits.
+pub type ProjectRateLimitList = AdminList<ProjectRateLimit>;
+
+// ─── Admin API keys ──────────────────────────────────────────────────────────
+
+reply! {
+    /// An organization administration API key.
+    AdminApiKey {
+        /// Always `organization.admin_api_key`
+        object: String,
+        /// Key ID
+        id: String,
+        /// Name
+        name: Option<String>,
+        /// The key with its middle left out
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        redacted_value: Option<String>,
+        /// The secret. Only in the reply to the create call.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<Secret>,
+        /// Unix time in seconds when the key was created
+        #[serde(default)]
+        created_at: Option<u64>,
+        /// Unix time in seconds when the key expires
+        #[serde(default)]
+        expires_at: Option<u64>,
+        /// Unix time in seconds when the key was last used
+        #[serde(default)]
+        last_used_at: Option<u64>,
+        /// The user who owns the key
+        #[serde(default)]
+        owner: Option<Value>,
+    }
 }
 
 /// Request to create an organization administration API key.
-#[allow(missing_docs)]
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct CreateAdminApiKeyRequest {
+    /// Name
     pub name: String,
+    /// Seconds until the key expires. Left out, it doesn't expire.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_in_seconds: Option<u64>,
 }
 
-// ─── Common ──────────────────────────────────────────────────────────────────
-
-/// Common pagination parameters for admin list endpoints.
-#[derive(Debug, Clone, Default, Ser, De)]
-pub struct ListAdminParams {
-    /// Maximum number of items to return.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub limit: Option<u32>,
-    /// Cursor for pagination – return items after this ID.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<String>,
-    /// Cursor for pagination – return items before this ID.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<String>,
-}
-
 // ─── Audit Logs ──────────────────────────────────────────────────────────────
 
-/// A single audit log entry.
-#[derive(Debug, Clone, Ser, De)]
-pub struct AuditLog {
-    /// Unique identifier for the audit log event.
-    pub id: String,
-    /// The event type.
-    #[serde(rename = "type")]
-    pub type_field: String,
-    /// The ISO-8601 timestamp at which the event became effective.
-    pub effective_at: String,
-    /// The project associated with the event, if applicable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project: Option<Value>,
-    /// The actor who performed the action.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub actor: Option<Value>,
-    /// The API key associated with the event, if applicable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub api_key: Option<Value>,
-    /// Additional details about the event.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub details: Option<Value>,
+reply! {
+    /// A single audit log entry.
+    ///
+    /// The details of the event are in a field named after its type, which
+    /// [`Self::event_details`] reads.
+    AuditLog {
+        /// Unique identifier for the audit log event.
+        id: String,
+        /// The event type, such as `project.archived`.
+        #[serde(rename = "type")]
+        type_field: String,
+        /// Unix time in seconds of the event.
+        effective_at: u64,
+        /// The project associated with the event, if applicable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<Value>,
+        /// The actor who performed the action.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        actor: Option<Value>,
+    }
 }
 
-/// Paginated list of audit log entries.
-#[derive(Debug, Clone, Ser, De)]
-pub struct AuditLogList {
-    /// The object type, always `"list"`.
-    pub object: String,
-    /// The list of audit log entries.
-    pub data: Vec<AuditLog>,
-    /// The ID of the first item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-    /// The ID of the last item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-    /// Whether there are more results available after this page.
-    pub has_more: bool,
+impl AuditLog {
+    /// The details of the event
+    #[must_use]
+    pub fn event_details(&self) -> Option<&Value> {
+        self.extra.get(&self.type_field)
+    }
 }
 
 /// Query parameters for listing audit logs.
@@ -135,7 +179,8 @@ pub struct ListAuditLogsParams {
     /// Cursor for pagination – return entries before this ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
-    /// Filter by effective timestamp (e.g., `{"gte": "...", "lte": "..."}`).
+    /// Filter by time: an object with any of `gt`, `gte`, `lt` and `lte`, each a
+    /// Unix time in seconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective_at: Option<Value>,
     /// Filter by project IDs.
@@ -150,217 +195,302 @@ pub struct ListAuditLogsParams {
     /// Filter by actor email addresses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor_emails: Option<Vec<String>>,
+    /// Filter by the IDs of the affected resources.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_ids: Option<Vec<String>>,
+    /// Return only events of the tenant the organization belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_only: Option<bool>,
 }
 
 // ─── Invites ─────────────────────────────────────────────────────────────────
 
-/// An organization invite.
-#[derive(Debug, Clone, Ser, De)]
-pub struct Invite {
-    /// The object type, always `"organization.invite"`.
-    pub object: String,
-    /// Unique identifier for the invite.
+/// Membership in a project, granted when an invite is accepted
+#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
+pub struct InviteProject {
+    /// Project ID
     pub id: String,
-    /// The email address the invite was sent to.
-    pub email: String,
-    /// The role assigned to the invited user.
+    /// Role in the project, `member` or `owner`
     pub role: String,
-    /// The status of the invite (e.g., `"pending"`, `"accepted"`, `"expired"`).
-    pub status: String,
-    /// Unix timestamp (in seconds) when the invite was created.
-    pub invited_at: u64,
-    /// Unix timestamp (in seconds) when the invite expires.
-    pub expires_at: u64,
-    /// Unix timestamp (in seconds) when the invite was accepted, if applicable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub accepted_at: Option<u64>,
 }
 
-/// Paginated list of invites.
-#[derive(Debug, Clone, Ser, De)]
-pub struct InviteList {
-    /// The object type, always `"list"`.
-    pub object: String,
-    /// The list of invites.
-    pub data: Vec<Invite>,
-    /// The ID of the first item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-    /// The ID of the last item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-    /// Whether there are more results available after this page.
-    pub has_more: bool,
+reply! {
+    /// An organization invite.
+    Invite {
+        /// The object type, always `"organization.invite"`.
+        object: String,
+        /// Unique identifier for the invite.
+        id: String,
+        /// The email address the invite was sent to.
+        email: String,
+        /// The role assigned to the invited user.
+        role: String,
+        /// The status of the invite (e.g., `"pending"`, `"accepted"`, `"expired"`).
+        status: String,
+        /// Unix timestamp (in seconds) when the invite was created.
+        created_at: u64,
+        /// Unix timestamp (in seconds) when the invite expires.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expires_at: Option<u64>,
+        /// Unix timestamp (in seconds) when the invite was accepted, if applicable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        accepted_at: Option<u64>,
+        /// Projects the user joins by accepting the invite.
+        #[serde(default)]
+        projects: Vec<InviteProject>,
+    }
 }
 
 /// Request body for creating a new invite.
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct CreateInviteRequest {
     /// The email address to invite.
     pub email: String,
     /// The role to assign to the invited user (e.g., `"owner"`, `"reader"`).
     pub role: String,
+    /// Projects the user joins by accepting the invite.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<InviteProject>,
 }
 
-/// Response returned when an invite is deleted.
-#[derive(Debug, Clone, Ser, De)]
-pub struct InviteDeleteResponse {
-    /// The object type, always `"organization.invite.deleted"`.
-    pub object: String,
-    /// The ID of the deleted invite.
-    pub id: String,
-    /// Whether the invite was successfully deleted.
-    pub deleted: bool,
+impl CreateInviteRequest {
+    /// Invite an email address with an organization role
+    #[must_use]
+    pub fn new(email: impl Into<String>, role: impl Into<String>) -> Self {
+        Self {
+            email: email.into(),
+            role: role.into(),
+            projects: Vec::new(),
+        }
+    }
+
+    /// Add a project the user joins, with the role `member` or `owner`
+    #[must_use]
+    pub fn with_project(mut self, id: impl Into<String>, role: impl Into<String>) -> Self {
+        self.projects.push(InviteProject {
+            id: id.into(),
+            role: role.into(),
+        });
+        self
+    }
 }
 
 // ─── Users ───────────────────────────────────────────────────────────────────
 
-/// An organization user (member).
-#[derive(Debug, Clone, Ser, De)]
-pub struct User {
-    /// The object type, always `"organization.user"`.
-    pub object: String,
-    /// Unique identifier for the user.
-    pub id: String,
-    /// The user's display name.
-    pub name: String,
-    /// The user's email address.
-    pub email: String,
-    /// The user's role in the organization.
-    pub role: String,
-    /// Unix timestamp (in seconds) when the user was added.
-    pub added_at: u64,
+reply! {
+    /// An organization user (member). Further details are in `extra`.
+    User {
+        /// The object type, always `"organization.user"`.
+        object: String,
+        /// Unique identifier for the user.
+        id: String,
+        /// The user's display name.
+        name: Option<String>,
+        /// The user's email address.
+        email: Option<String>,
+        /// The user's role in the organization.
+        role: Option<String>,
+        /// Unix timestamp (in seconds) when the user was added.
+        added_at: u64,
+        /// Whether this is a service account.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        is_service_account: Option<bool>,
+        /// Whether the user is managed through SCIM.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        is_scim_managed: Option<bool>,
+        /// Unix timestamp (in seconds) when the user last used an API key.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        api_key_last_used_at: Option<u64>,
+    }
 }
 
-/// Paginated list of users.
-#[derive(Debug, Clone, Ser, De)]
-pub struct UserList {
-    /// The object type, always `"list"`.
-    pub object: String,
-    /// The list of users.
-    pub data: Vec<User>,
-    /// The ID of the first item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-    /// The ID of the last item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-    /// Whether there are more results available after this page.
-    pub has_more: bool,
-}
-
-/// Request body for updating a user's role.
-#[derive(Debug, Clone, Ser, De)]
+/// Request body for changing a user. Set at least one field.
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct UpdateUserRequest {
-    /// The new role for the user.
-    pub role: String,
+    /// The new role for the user, `owner` or `reader`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// ID of a role to assign to the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_id: Option<String>,
+    /// Technical level of the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub technical_level: Option<String>,
+    /// Developer persona of the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub developer_persona: Option<String>,
 }
 
-/// Response returned when a user is deleted from the organization.
-#[derive(Debug, Clone, Ser, De)]
-pub struct UserDeleteResponse {
-    /// The object type, always `"organization.user.deleted"`.
-    pub object: String,
-    /// The ID of the deleted user.
-    pub id: String,
-    /// Whether the user was successfully deleted.
-    pub deleted: bool,
+impl UpdateUserRequest {
+    /// Change the user's role, `owner` or `reader`
+    #[must_use]
+    pub fn new(role: impl Into<String>) -> Self {
+        Self {
+            role: Some(role.into()),
+            ..Self::default()
+        }
+    }
 }
 
 // ─── Projects ────────────────────────────────────────────────────────────────
 
-/// An organization project.
-#[derive(Debug, Clone, Ser, De)]
-pub struct Project {
-    /// The object type, always `"organization.project"`.
-    pub object: String,
-    /// Unique identifier for the project.
-    pub id: String,
-    /// The project name.
-    pub name: String,
-    /// Unix timestamp (in seconds) when the project was created.
-    pub created_at: u64,
-    /// Unix timestamp (in seconds) when the project was archived, if applicable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub archived_at: Option<u64>,
-    /// The project status (e.g., `"active"`, `"archived"`).
-    pub status: String,
+reply! {
+    /// An organization project.
+    Project {
+        /// The object type, always `"organization.project"`.
+        object: String,
+        /// Unique identifier for the project.
+        id: String,
+        /// The project name.
+        name: Option<String>,
+        /// Unix timestamp (in seconds) when the project was created.
+        created_at: u64,
+        /// Unix timestamp (in seconds) when the project was archived, if applicable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archived_at: Option<u64>,
+        /// The project status (e.g., `"active"`, `"archived"`).
+        status: Option<String>,
+        /// The external key the project uses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        external_key_id: Option<String>,
+        /// Data residency, such as `GLOBAL` or `EU_STORAGE_PROCESSING`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        residency: Option<String>,
+        /// Saved access program settings.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        access_programs: Option<ProjectAccessPrograms>,
+    }
 }
 
-/// Paginated list of projects.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectList {
-    /// The object type, always `"list"`.
-    pub object: String,
-    /// The list of projects.
-    pub data: Vec<Project>,
-    /// The ID of the first item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-    /// The ID of the last item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-    /// Whether there are more results available after this page.
-    pub has_more: bool,
+/// Access programs of a project
+#[derive(Debug, Clone, Default, PartialEq, Eq, Ser, De)]
+pub struct ProjectAccessPrograms {
+    /// Cyber access. Reads as `standard`, `daybreak_blue`, `daybreak_red` or
+    /// `organization_managed`; the API lets you set the first two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cyber: Option<String>,
 }
 
 /// Request body for creating a new project.
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct CreateProjectRequest {
     /// The name of the project to create.
     pub name: String,
+    /// Data residency, such as `EU_STORAGE_PROCESSING`. The organization needs
+    /// access to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residency: Option<String>,
+    /// Data residency region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geography: Option<String>,
+    /// The external key the project uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_key_id: Option<String>,
 }
 
-/// Request body for updating a project.
-#[derive(Debug, Clone, Ser, De)]
+impl CreateProjectRequest {
+    /// Create a project with this name
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Set the data residency, such as `EU_STORAGE_PROCESSING`
+    #[must_use]
+    pub fn with_residency(mut self, residency: impl Into<String>) -> Self {
+        self.residency = Some(residency.into());
+        self
+    }
+
+    /// Set the external key the project uses
+    #[must_use]
+    pub fn with_external_key_id(mut self, id: impl Into<String>) -> Self {
+        self.external_key_id = Some(id.into());
+        self
+    }
+}
+
+/// Request body for updating a project. Fields left out keep their value.
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct UpdateProjectRequest {
     /// The new name for the project.
-    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The external key the project uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_key_id: Option<String>,
+    /// Access programs to change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_programs: Option<ProjectAccessPrograms>,
+}
+
+impl UpdateProjectRequest {
+    /// Rename the project
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..Self::default()
+        }
+    }
 }
 
 // ─── Project Users ───────────────────────────────────────────────────────────
 
-/// A user within a project.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectUser {
-    /// The object type, always `"organization.project.user"`.
-    pub object: String,
-    /// Unique identifier for the user.
-    pub id: String,
-    /// The user's display name.
-    pub name: String,
-    /// The user's email address.
-    pub email: String,
-    /// The user's role in the project.
-    pub role: String,
-    /// Unix timestamp (in seconds) when the user was added to the project.
-    pub added_at: u64,
+reply! {
+    /// A user within a project.
+    ProjectUser {
+        /// The object type, always `"organization.project.user"`.
+        object: String,
+        /// Unique identifier for the user.
+        id: String,
+        /// The user's display name.
+        name: Option<String>,
+        /// The user's email address.
+        email: Option<String>,
+        /// The user's role in the project.
+        role: String,
+        /// Unix timestamp (in seconds) when the user was added to the project.
+        added_at: u64,
+    }
 }
 
-/// Paginated list of project users.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectUserList {
-    /// The object type, always `"list"`.
-    pub object: String,
-    /// The list of project users.
-    pub data: Vec<ProjectUser>,
-    /// The ID of the first item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-    /// The ID of the last item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-    /// Whether there are more results available after this page.
-    pub has_more: bool,
-}
-
-/// Request body for adding a user to a project.
-#[derive(Debug, Clone, Ser, De)]
+/// Request body for adding a user to a project, by ID or by email address.
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct CreateProjectUserRequest {
     /// The ID of the user to add.
-    pub user_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    /// The email address of the user to add.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
     /// The role to assign to the user in the project.
     pub role: String,
+}
+
+impl CreateProjectUserRequest {
+    /// Add the user with this ID, with the role `member` or `owner`
+    #[must_use]
+    pub fn new(user_id: impl Into<String>, role: impl Into<String>) -> Self {
+        Self {
+            user_id: Some(user_id.into()),
+            email: None,
+            role: role.into(),
+        }
+    }
+
+    /// Add the user with this email address, with the role `member` or `owner`
+    #[must_use]
+    pub fn by_email(email: impl Into<String>, role: impl Into<String>) -> Self {
+        Self {
+            user_id: None,
+            email: Some(email.into()),
+            role: role.into(),
+        }
+    }
 }
 
 /// Request body for updating a project user's role.
@@ -368,17 +498,6 @@ pub struct CreateProjectUserRequest {
 pub struct UpdateProjectUserRequest {
     /// The new role for the user in the project.
     pub role: String,
-}
-
-/// Response returned when a user is removed from a project.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectUserDeleteResponse {
-    /// The object type, always `"organization.project.user.deleted"`.
-    pub object: String,
-    /// The ID of the removed user.
-    pub id: String,
-    /// Whether the user was successfully removed.
-    pub deleted: bool,
 }
 
 // ─── Project Service Accounts ────────────────────────────────────────────────
@@ -398,32 +517,35 @@ pub struct ProjectServiceAccount {
     pub created_at: u64,
 }
 
-/// Paginated list of project service accounts.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectServiceAccountList {
-    /// The object type, always `"list"`.
-    pub object: String,
-    /// The list of project service accounts.
-    pub data: Vec<ProjectServiceAccount>,
-    /// The ID of the first item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-    /// The ID of the last item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-    /// Whether there are more results available after this page.
-    pub has_more: bool,
-}
-
 /// Request body for creating a new service account in a project.
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct CreateProjectServiceAccountRequest {
     /// The name of the service account to create.
     pub name: String,
+    /// Create the account without an API key and without a project role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create_service_account_only: Option<bool>,
+    /// Seconds until the first API key expires. Left out, it doesn't expire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_seconds: Option<u64>,
+    /// Hard monthly spend limit of the first API key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_limit: Option<MonthlySpend>,
+}
+
+impl CreateProjectServiceAccountRequest {
+    /// Create a service account with this name
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Self::default()
+        }
+    }
 }
 
 /// Response returned when a service account is created, including the API key.
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Clone, Ser, De)]
 pub struct ProjectServiceAccountCreateResponse {
     /// The object type, always `"organization.project.service_account"`.
     pub object: String,
@@ -435,117 +557,95 @@ pub struct ProjectServiceAccountCreateResponse {
     pub role: String,
     /// Unix timestamp (in seconds) when the service account was created.
     pub created_at: u64,
-    /// The API key created for the service account (only returned at creation time).
+    /// The API key created for the service account (only returned at creation
+    /// time), or `null` if the account was created without one.
+    #[serde(default)]
     pub api_key: Value,
 }
 
-/// Response returned when a service account is deleted from a project.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectServiceAccountDeleteResponse {
-    /// The object type, always `"organization.project.service_account.deleted"`.
-    pub object: String,
-    /// The ID of the deleted service account.
-    pub id: String,
-    /// Whether the service account was successfully deleted.
-    pub deleted: bool,
+impl std::fmt::Debug for ProjectServiceAccountCreateResponse {
+    /// Leaves out the API key, so that it doesn't end up in logs
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProjectServiceAccountCreateResponse")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("role", &self.role)
+            .field("created_at", &self.created_at)
+            .finish_non_exhaustive()
+    }
 }
 
 // ─── Project API Keys ────────────────────────────────────────────────────────
 
-/// An API key within a project.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectApiKey {
-    /// The object type, always `"organization.project.api_key"`.
-    pub object: String,
-    /// The redacted value of the API key.
-    pub redacted_value: String,
-    /// The name of the API key, if set.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// Unix timestamp (in seconds) when the API key was created.
-    pub created_at: u64,
-    /// Unique identifier for the API key.
-    pub id: String,
-    /// The owner of the API key (user or service account).
-    pub owner: Value,
-}
-
-/// Paginated list of project API keys.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectApiKeyList {
-    /// The object type, always `"list"`.
-    pub object: String,
-    /// The list of project API keys.
-    pub data: Vec<ProjectApiKey>,
-    /// The ID of the first item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-    /// The ID of the last item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-    /// Whether there are more results available after this page.
-    pub has_more: bool,
-}
-
-/// Response returned when an API key is deleted.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectApiKeyDeleteResponse {
-    /// The object type, always `"organization.project.api_key.deleted"`.
-    pub object: String,
-    /// The ID of the deleted API key.
-    pub id: String,
-    /// Whether the API key was successfully deleted.
-    pub deleted: bool,
+reply! {
+    /// An API key within a project.
+    ProjectApiKey {
+        /// The object type, always `"organization.project.api_key"`.
+        object: String,
+        /// The redacted value of the API key.
+        redacted_value: String,
+        /// The name of the API key, if set.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Unix timestamp (in seconds) when the API key was created.
+        created_at: u64,
+        /// Unique identifier for the API key.
+        id: String,
+        /// The owner of the API key (user or service account).
+        owner: Value,
+        /// `active` or `inactive`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<String>,
+        /// Whether the owner has access to the project now: `active` or `inactive`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_project_access: Option<String>,
+        /// Unix timestamp (in seconds) when the API key was last used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        last_used_at: Option<u64>,
+        /// Unix timestamp (in seconds) when the API key expires.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expires_at: Option<u64>,
+        /// Unix timestamp (in seconds) when the API key was deleted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deleted_at: Option<u64>,
+        /// Hard monthly spend limit of the key.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spend_limit: Option<SpendLimit>,
+    }
 }
 
 // ─── Project Rate Limits ─────────────────────────────────────────────────────
 
-/// A rate limit configuration for a model within a project.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectRateLimit {
-    /// The object type, always `"project.rate_limit"`.
-    pub object: String,
-    /// Unique identifier for the rate limit.
-    pub id: String,
-    /// The model this rate limit applies to.
-    pub model: String,
-    /// Maximum number of requests per minute.
-    pub max_requests_per_1_minute: u64,
-    /// Maximum number of tokens per minute.
-    pub max_tokens_per_1_minute: u64,
-    /// Maximum number of images per minute, if applicable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_images_per_1_minute: Option<u64>,
-    /// Maximum audio megabytes per minute, if applicable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_audio_megabytes_per_1_minute: Option<f64>,
-    /// Maximum number of requests per day, if applicable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_requests_per_1_day: Option<u64>,
-    /// Batch-specific rate limit configuration, if applicable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub batch: Option<Value>,
-}
-
-/// Paginated list of project rate limits.
-#[derive(Debug, Clone, Ser, De)]
-pub struct ProjectRateLimitList {
-    /// The object type, always `"list"`.
-    pub object: String,
-    /// The list of rate limits.
-    pub data: Vec<ProjectRateLimit>,
-    /// The ID of the first item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_id: Option<String>,
-    /// The ID of the last item in this page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_id: Option<String>,
-    /// Whether there are more results available after this page.
-    pub has_more: bool,
+reply! {
+    /// A rate limit configuration for a model within a project.
+    ProjectRateLimit {
+        /// The object type, always `"project.rate_limit"`.
+        object: String,
+        /// Unique identifier for the rate limit.
+        id: String,
+        /// The model this rate limit applies to.
+        model: String,
+        /// Maximum number of requests per minute.
+        max_requests_per_1_minute: u64,
+        /// Maximum number of tokens per minute.
+        max_tokens_per_1_minute: u64,
+        /// Maximum number of images per minute, if applicable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_images_per_1_minute: Option<u64>,
+        /// Maximum audio megabytes per minute, if applicable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_audio_megabytes_per_1_minute: Option<f64>,
+        /// Maximum number of requests per day, if applicable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_requests_per_1_day: Option<u64>,
+        /// Maximum number of batch input tokens per day, if applicable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        batch_1_day_max_input_tokens: Option<u64>,
+    }
 }
 
 /// Request body for updating a project rate limit.
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct UpdateProjectRateLimitRequest {
     /// New maximum number of requests per minute.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -562,6 +662,9 @@ pub struct UpdateProjectRateLimitRequest {
     /// New maximum number of requests per day.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_requests_per_1_day: Option<u64>,
+    /// New maximum number of batch input tokens per day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_1_day_max_input_tokens: Option<u64>,
 }
 
 // ─── Usage ───────────────────────────────────────────────────────────────────
@@ -602,7 +705,7 @@ mod tests {
         let json = r#"{
             "id": "audit-log-123",
             "type": "api_key.created",
-            "effective_at": "2024-01-01T00:00:00Z",
+            "effective_at": 1704067200,
             "project": null,
             "actor": {"type": "user", "id": "user-1"},
             "api_key": null,
@@ -611,7 +714,7 @@ mod tests {
         let log: AuditLog = serde_json::from_str(json).unwrap();
         assert_eq!(log.id, "audit-log-123");
         assert_eq!(log.type_field, "api_key.created");
-        assert_eq!(log.effective_at, "2024-01-01T00:00:00Z");
+        assert_eq!(log.effective_at, 1_704_067_200);
     }
 
     #[test]
@@ -625,7 +728,7 @@ mod tests {
         }"#;
         let list: AuditLogList = serde_json::from_str(json).unwrap();
         assert_eq!(list.object, "list");
-        assert!(list.data.is_empty());
+        assert_eq!(list.data.len(), 0);
         assert!(!list.has_more);
     }
 
@@ -637,9 +740,11 @@ mod tests {
             email: "user@example.com".to_string(),
             role: "reader".to_string(),
             status: "pending".to_string(),
-            invited_at: 1_700_000_000,
-            expires_at: 1_700_086_400,
+            created_at: 1_700_000_000,
+            expires_at: Some(1_700_086_400),
             accepted_at: None,
+            projects: Vec::new(),
+            extra: Unmodeled::default(),
         };
         let json = serde_json::to_string(&invite).unwrap();
         let deserialized: Invite = serde_json::from_str(&json).unwrap();
@@ -650,10 +755,7 @@ mod tests {
 
     #[test]
     fn test_create_invite_request_serialize() {
-        let req = CreateInviteRequest {
-            email: "new@example.com".to_string(),
-            role: "owner".to_string(),
-        };
+        let req = CreateInviteRequest::new("new@example.com", "owner");
         let json = serde_json::to_value(&req).unwrap();
         assert_eq!(json["email"], "new@example.com");
         assert_eq!(json["role"], "owner");
@@ -671,8 +773,8 @@ mod tests {
         }"#;
         let user: User = serde_json::from_str(json).unwrap();
         assert_eq!(user.id, "user-abc");
-        assert_eq!(user.name, "Test User");
-        assert_eq!(user.role, "owner");
+        assert_eq!(user.name.as_deref(), Some("Test User"));
+        assert_eq!(user.role.as_deref(), Some("owner"));
     }
 
     #[test]
@@ -680,16 +782,20 @@ mod tests {
         let project = Project {
             object: "organization.project".to_string(),
             id: "proj-123".to_string(),
-            name: "My Project".to_string(),
+            name: Some("My Project".to_string()),
             created_at: 1_700_000_000,
             archived_at: None,
-            status: "active".to_string(),
+            status: Some("active".to_string()),
+            external_key_id: None,
+            residency: None,
+            access_programs: None,
+            extra: Unmodeled::default(),
         };
         let json = serde_json::to_string(&project).unwrap();
         assert!(!json.contains("archived_at"));
         let deserialized: Project = serde_json::from_str(&json).unwrap();
-        assert_eq!(deserialized.name, "My Project");
-        assert_eq!(deserialized.status, "active");
+        assert_eq!(deserialized.name.as_deref(), Some("My Project"));
+        assert_eq!(deserialized.status.as_deref(), Some("active"));
     }
 
     #[test]
@@ -752,10 +858,8 @@ mod tests {
     fn test_update_project_rate_limit_partial() {
         let req = UpdateProjectRateLimitRequest {
             max_requests_per_1_minute: Some(1000),
-            max_tokens_per_1_minute: None,
-            max_images_per_1_minute: None,
             max_audio_megabytes_per_1_minute: Some(25.5),
-            max_requests_per_1_day: None,
+            ..UpdateProjectRateLimitRequest::default()
         };
         let json = serde_json::to_value(&req).unwrap();
         assert_eq!(json["max_requests_per_1_minute"], 1000);

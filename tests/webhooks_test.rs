@@ -330,3 +330,22 @@ fn debug_redacts_keys_and_supplied_signatures() {
     assert!(debug.contains("[REDACTED]"));
     assert!(!format!("{:?}", headers(&fixture.signature)).contains(&fixture.signature));
 }
+
+// OpenAI's API description doesn't list `object` as required for most events
+#[test]
+fn a_delivery_without_an_object_is_accepted() {
+    let verifier = WebhookVerifier::new("synthetic-key").unwrap();
+    let body =
+        br#"{"id": "evt_1", "type": "batch.completed", "created_at": 1, "data": {"id": "b"}}"#;
+    let fixture = Fixture {
+        key: "synthetic-key".to_string(),
+        signature: String::new(),
+        binary_signature: String::new(),
+    };
+    let signature = fixture.sign(body);
+    let event = verifier
+        .unwrap_at(body, headers(&signature), now(SENT))
+        .unwrap();
+    assert_eq!(event.object, "event");
+    assert_eq!(event.resource_id(), Some("b"));
+}

@@ -1,9 +1,9 @@
 //! Utility functions for streaming operations
 
-use crate::error::{OpenAIError, Result};
-use crate::models::responses::{
-    ResponseChoice, ResponseOutput, ResponseResult, StreamChunk, Usage,
-};
+use crate::api::legacy_responses::error_text;
+use crate::api::sse::SseEvent;
+use crate::error::{OpenAIError, Result, read_value};
+use crate::models::responses::{ResponseChoice, ResponseOutput, ResponseResult, StreamChunk};
 use serde::Serialize;
 
 use super::types::{ResponseStream, StreamEventType};
@@ -51,30 +51,32 @@ pub fn to_streaming_json<T: Serialize>(request: &T) -> Result<serde_json::Value>
 }
 
 /// Process individual stream events
-pub fn process_stream_event(
-    event_result: std::result::Result<
-        eventsource_stream::Event,
-        eventsource_stream::EventStreamError<reqwest::Error>,
-    >,
-) -> Option<Result<StreamChunk>> {
+pub fn process_stream_event(event_result: Result<SseEvent>) -> Option<Result<StreamChunk>> {
     match event_result {
         Ok(event) => {
             if event.data == "[DONE]" {
                 return None; // End of stream
             }
 
-            match serde_json::from_str::<StreamChunk>(&event.data) {
-                Ok(chunk) => Some(Ok(chunk)),
-                Err(e) => Some(Err(OpenAIError::streaming(format!(
-                    "Failed to parse chunk: {e}"
-                )))),
+            // An answer that fails on the way ends with an error object, or a chunk that holds one.
+            let chunk = serde_json::from_str::<serde_json::Value>(&event.data);
+            if let Some(message) = chunk.as_ref().ok().and_then(error_text) {
+                return Some(Err(OpenAIError::streaming(message)));
             }
+            Some(
+                chunk.and_then(|chunk| read_value(&chunk)).map_err(|error| {
+                    OpenAIError::streaming(format!("Failed to parse chunk: {error}"))
+                }),
+            )
         }
         Err(e) => Some(Err(OpenAIError::streaming(format!("Stream error: {e}")))),
     }
 }
 
-/// Convert stream chunks to events
+/// Convert stream chunks to events.
+///
+/// The response of a `Completed` event holds the finish reason, but no text or refusal: these come
+/// in the `Delta` and `Refusal` events before it.
 #[must_use]
 pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
     let mut events = Vec::new();
@@ -83,10 +85,11 @@ pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
         if let Some(content) = choice.delta.content {
             events.push(StreamEventType::Delta { content });
         }
+        if let Some(refusal) = choice.delta.refusal {
+            events.push(StreamEventType::Refusal { refusal });
+        }
 
         if choice.finish_reason.is_some() {
-            // This is a simplified completion event
-            // In a real implementation, you'd construct the full ResponseResult
             events.push(StreamEventType::Completed {
                 response: ResponseResult {
                     id: Some(chunk.id.clone()),
@@ -96,7 +99,8 @@ pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
                     choices: vec![ResponseChoice {
                         index: choice.index,
                         message: ResponseOutput {
-                            content: Some(String::new()), // Would need to accumulate
+                            content: None,
+                            refusal: None,
                             tool_calls: None,
                             function_calls: None,
                             structured_data: None,
@@ -104,13 +108,7 @@ pub fn chunk_to_events(chunk: StreamChunk) -> Vec<StreamEventType> {
                         },
                         finish_reason: choice.finish_reason.clone(),
                     }],
-                    usage: Some(Usage {
-                        prompt_tokens: 0, // Would need actual values
-                        completion_tokens: 0,
-                        total_tokens: 0,
-                        prompt_tokens_details: None,
-                        completion_tokens_details: None,
-                    }),
+                    usage: None, // The stream doesn't report it unless asked to
                 },
             });
         }

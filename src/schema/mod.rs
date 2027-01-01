@@ -10,6 +10,7 @@ use crate::{
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::fmt::Write;
 
 pub use builder::SchemaBuilder as EnhancedSchemaBuilder;
 
@@ -27,12 +28,19 @@ impl JsonSchema {
         Self { schema }
     }
 
-    /// Validate data against this schema
+    /// Validate data against this schema. An error names the place and the rule, but doesn't repeat
+    /// the value.
     pub fn validate(&self, data: &Value) -> Result<()> {
         let validator = jsonschema::validator_for(&self.schema)
             .map_err(|e| OpenAIError::invalid_request(format!("Failed to compile schema: {e}")))?;
 
-        let errors: Vec<String> = validator.iter_errors(data).map(|e| e.to_string()).collect();
+        let errors: Vec<String> = validator
+            .iter_errors(data)
+            .map(|e| match e.instance_path().as_str() {
+                "" => e.masked().to_string(),
+                path => format!("{} at {path}", e.masked()),
+            })
+            .collect();
         if !errors.is_empty() {
             return Err(OpenAIError::invalid_request(format!(
                 "Schema validation failed: {}",
@@ -91,12 +99,28 @@ pub struct SchemaBuilder {
     default: Option<Value>,
     /// Schema definitions for references
     definitions: Option<IndexMap<String, Value>>,
+    /// Path of the definition that stands for this schema
+    reference: Option<String>,
 }
 
 impl Default for SchemaBuilder {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The reference to a definition: its name as a token of a JSON Pointer, in the fragment of a URI
+fn definition_pointer(name: &str) -> String {
+    let token = name.replace('~', "~0").replace('/', "~1");
+    let mut pointer = "#/definitions/".to_string();
+    for byte in token.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@?".contains(&byte) {
+            pointer.push(char::from(byte));
+        } else {
+            let _ = write!(pointer, "%{byte:02X}");
+        }
+    }
+    pointer
 }
 
 impl SchemaBuilder {
@@ -123,6 +147,7 @@ impl SchemaBuilder {
             title: None,
             default: None,
             definitions: None,
+            reference: None,
         }
     }
 
@@ -339,32 +364,13 @@ impl SchemaBuilder {
         self
     }
 
-    /// Create a reference to a schema definition
+    /// Create a reference to a schema that [`definition`](Self::definition) adds to the outermost
+    /// schema
     #[must_use]
     pub fn reference(name: &str) -> Self {
-        let mut schema = IndexMap::new();
-        schema.insert("$ref".to_string(), json!(format!("#/definitions/{}", name)));
-
         Self {
-            schema_type: None,
-            properties: None,
-            items: None,
-            required: None,
-            enum_values: None,
-            any_of: None,
-            pattern: None,
-            format: None,
-            minimum: None,
-            maximum: None,
-            min_length: None,
-            max_length: None,
-            min_items: None,
-            max_items: None,
-            additional_properties: None,
-            description: None,
-            title: None,
-            default: None,
-            definitions: None,
+            reference: Some(definition_pointer(name)),
+            ..Self::new()
         }
     }
 
@@ -388,6 +394,10 @@ impl SchemaBuilder {
     fn add_basic_properties(&self, schema: &mut IndexMap<String, Value>) {
         if let Some(ref schema_type) = self.schema_type {
             schema.insert("type".to_string(), json!(schema_type));
+        }
+
+        if let Some(ref reference) = self.reference {
+            schema.insert("$ref".to_string(), json!(reference));
         }
 
         if let Some(ref enum_values) = self.enum_values {
@@ -508,6 +518,31 @@ mod tests {
     }
 
     #[test]
+    fn errors_name_the_place_but_not_the_value() {
+        let schema = SchemaBuilder::object()
+            .property(
+                "tags",
+                SchemaBuilder::array().items(SchemaBuilder::integer()),
+            )
+            .required(&["tags"])
+            .build();
+        let error = schema
+            .validate(&json!({"tags": [1, "MARKER"]}))
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            r#"Invalid request: Schema validation failed: value is not of type "integer" at /tags/1"#
+        );
+        let error = schema.validate(&json!({"other": "MARKER"})).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(r#""tags" is a required property"#)
+        );
+        assert!(!error.to_string().contains("MARKER"), "{error}");
+    }
+
+    #[test]
     fn test_array_schema() {
         let schema = SchemaBuilder::array()
             .items(SchemaBuilder::string())
@@ -530,5 +565,41 @@ mod tests {
 
         let invalid_data = json!("yellow");
         assert!(schema.validate(&invalid_data).is_err());
+    }
+
+    #[test]
+    fn a_reference_points_to_a_definition() {
+        let schema = SchemaBuilder::object()
+            .property("owner", SchemaBuilder::reference("User"))
+            .definition("User", SchemaBuilder::string())
+            .build();
+        let expected = json!({"type": "object", "definitions": {"User": {"type": "string"}},
+            "properties": {"owner": {"$ref": "#/definitions/User"}}});
+        assert_eq!(schema.to_value(), expected);
+        assert!(schema.validate(&json!({"owner": "Ada"})).is_ok());
+        assert!(schema.validate(&json!({"owner": 1})).is_err());
+    }
+
+    #[test]
+    fn a_reference_finds_a_definition_with_special_characters() {
+        for (name, pointer) in [
+            ("A/B", "#/definitions/A~1B"),
+            ("A~B", "#/definitions/A~0B"),
+            ("~1/", "#/definitions/~01~1"),
+            ("List<A> 100%", "#/definitions/List%3CA%3E%20100%25"),
+            ("Größe", "#/definitions/Gr%C3%B6%C3%9Fe"),
+        ] {
+            let schema = SchemaBuilder::object()
+                .property("owner", SchemaBuilder::reference(name))
+                .definition(name, SchemaBuilder::string())
+                .build();
+            let value = schema.to_value();
+            assert_eq!(value["properties"]["owner"]["$ref"], pointer);
+            assert_eq!(value["definitions"][name]["type"], "string");
+            assert!(schema.validate(&json!({"owner": "Ada"})).is_ok(), "{name}");
+            assert!(schema.validate(&json!({"owner": 1})).is_err(), "{name}");
+            let other = builder::SchemaBuilder::reference(name).build().unwrap();
+            assert_eq!(other["$ref"], pointer);
+        }
     }
 }

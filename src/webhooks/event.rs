@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{WebhookError, WebhookResult};
+use crate::models::shapes::Unmodeled;
 
 /// An event envelope, with extensible event type and data fields.
 ///
@@ -18,7 +19,8 @@ use super::{WebhookError, WebhookResult};
 pub struct WebhookEvent {
     /// The provider event identifier.
     pub id: String,
-    /// The object discriminator, `event`.
+    /// The object discriminator, `event`. Deliveries may leave it out.
+    #[serde(default = "event_object")]
     pub object: String,
     #[serde(rename = "type")]
     /// The event type, including future provider types.
@@ -26,10 +28,15 @@ pub struct WebhookEvent {
     /// Event creation time in Unix seconds.
     pub created_at: u64,
     /// Resource-specific data and nested extension fields.
-    pub data: Map<String, Value>,
+    pub data: Unmodeled<Map<String, Value>>,
     #[serde(flatten)]
     /// Additional event envelope fields.
-    pub extra: BTreeMap<String, Value>,
+    pub extra: Unmodeled<BTreeMap<String, Value>>,
+}
+
+/// The only object discriminator of a delivery
+fn event_object() -> String {
+    "event".to_string()
 }
 
 impl WebhookEvent {

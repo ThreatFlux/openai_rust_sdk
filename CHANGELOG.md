@@ -2,6 +2,300 @@
 
 ## [Unreleased]
 
+Brings the crate in line with OpenAI's API description 2.3.0. Read the
+[4.0 migration guide](docs/migration-4.0.md) before you upgrade.
+
+### Breaking
+
+- Calls that name no model use current ones: GPT Image 2.6 instead of DALL-E,
+  GPT-6 instead of GPT-5 for `GPT5Api` and `GPT5RequestBuilder`, `gpt-transcribe`
+  instead of `whisper-1`, and `gpt-6-luna` instead of `gpt-4` for
+  `BatchJobGenerator::new(None)`.
+- `GPT5Api` calls `POST /v1/responses`. `FunctionsApi` does so for GPT-6, for
+  GPT-5.4 and later, and for models such as `o3-pro` and `gpt-5.3-codex`, which take
+  function calls in Chat Completions only without reasoning, or not at all.
+- Realtime types follow the GA API and live in `models::realtime`. A WebRTC
+  session is prepared with `create_session` and connected with `connect_webrtc`.
+- Container, conversation item, skill, hosted tool, admin, vector store, file,
+  Batch, moderation, model, image and audio types match the published API. Many
+  are `#[non_exhaustive]`, and enums keep values that the crate doesn't know.
+- Skills are uploaded as files or a zip bundle, and their content is returned as
+  zip bytes.
+- Failed and cancelled responses are errors in `GPT5Api` and
+  `OpenAIClient::create_response`, and in the methods that return only text. Every
+  `create_response` refuses `stream: true`.
+- `ResponsesApi` and `StreamingApi` refuse settings that Chat Completions doesn't
+  have, such as `previous_response_id` and `enhanced_tools`, instead of ignoring them.
+- `ResponseOutput` and `StreamDelta` have a new field, `refusal`, and `ToolCallDelta`
+  has `custom`.
+- `FunctionsApi::get_pending_calls` returns the calls themselves instead of references,
+  because clones of a client share them.
+- `AdminApiKey.value` is a `Secret`, and `BatchApi::wait_for_completion` returns
+  `Timeout` at its deadline.
+
+### Added
+
+- `RealtimeSpeech`: text to speech with `gpt-realtime-2.1-mini`, the replacement
+  for the `/v1/audio/speech` models that stop on January 6, 2027.
+- `RealtimeApi`: Realtime, transcription, translation and call sessions over a
+  WebSocket, client secrets, WebRTC calls, and SIP call control. All GA events are
+  typed.
+- `LiveApi`: GPT-Live voice sessions over WebRTC and WebSocket, phone calls over
+  SIP, forks, and recordings.
+- `AgentsApi`, `VaultsApi` and `ChatKitApi` (beta), with typed session streams.
+- `DecisionsApi`, `ContentProvenanceApi`, `StoredChatCompletionsApi`, and
+  `CompletionsApi` (legacy).
+- `ResponsesWebSocketApi` with lanes and steering, `BetaResponsesApi` for the
+  multi-agent beta, and `resume_response_stream` for background responses.
+- Responses: moderation, background, access program, image and storage routing
+  options; the `fast`, `ultrafast` and `scale` service tiers; prompt cache prewarm
+  and 12-hour retention; typed events for every tool; and cache-write token counts.
+- Tools: `computer`, `clock`, `video_read`, async functions, output schemas, MCP
+  connectors and tunnels, search filters, and raw tools.
+- Images: current quality levels, custom sizes, output options, edits of several
+  images by file, URL or file ID, streaming, and token usage.
+- Audio: transcription languages, keywords, speaker labels, log probabilities and
+  streaming, all built-in voices, custom voices, and voice consents.
+- Administration: typed calls for every documented operation, among them webhook
+  endpoints, text watermarking, service tiers, API key policy, health alerts,
+  workload identity, external keys and storage, spend limits, and safety cases.
+- Files, Batch and uploads: expiry, usage, and current purposes. Vector stores:
+  file attributes, filters and ranking options. Moderations: image input. Models:
+  shutdown dates.
+- Containers: skills, network policy, and files by ID. Conversations: several
+  items in one call.
+- `HttpClient::builder`: opt-in retries that honor `Retry-After`, a timeout,
+  organization and project headers, a token provider for short-lived credentials,
+  and your own `reqwest::Client`. `HttpClient::request` reaches any endpoint and
+  returns the status, headers and request ID.
+- A JSON WebSocket transport, `api::websocket`.
+- Constants for the GPT-6 family, GPT-5.5, GPT Image 2.5 and 2.6,
+  `gpt-transcribe`, GPT Realtime 2.1, and the omni moderation models.
+
+### Changed
+
+- File uploads may have up to 512 MB, and 200 MB for Batch input.
+- Built-in prices are given only where they are known. The old ones were out of
+  date.
+- `include` is sent as one query parameter per value.
+- `reqwest` is at least 0.13.6, `serde_json` 1.0.158 and `thiserror` 2.0.28.
+- Container images are signed and get their version tag only after every platform has
+  passed the vulnerability scan. The `+` of a version's build metadata becomes `_` in
+  the tag, no longer `-`.
+
+### Fixed
+
+- `connect_webrtc` exchanges SDP with the API. It only marked the session as
+  connected before, and sent raw PCM labeled as Opus.
+- Streamed function calls no longer fail on
+  `response.function_call_arguments.done`.
+- Containers, conversation items, invites, audit logs, users without a name, and
+  vector store files with static chunking decode.
+- Creating a conversation item, code interpreter tools, and default MCP tools sent
+  bodies that the API refuses.
+- `GPT5Api` dropped reasoning, verbosity, tools, tool choice and
+  `previous_response_id`, and hid truncated replies and custom tool calls.
+- `OpenAIClient::function_conversation` answered the calls of the first reply only,
+  and then asked the original question again.
+- `ResponsesApi` and `StreamingApi` dropped tools, tool choice, reasoning effort,
+  verbosity, the prompt cache key, and instructions next to messages. Chat
+  completions with tool calls decode.
+- Function streams never sent the tools, hid errors, shuffled calls, and reported
+  calls that were cut off as complete. They work with models that call functions only
+  through the Responses API, such as GPT-6 and `o3-pro`.
+- Custom tools keep their grammar and input in Chat Completions.
+- `ResponseObject::output_text` no longer includes reasoning.
+- `create_structured_response` checks the answer against the schema.
+- Sampling settings keep their digits: 0.7 was sent as 0.699999988079071.
+- Compaction leaves out prompt cache options that only response creation has.
+- Voice and consent IDs are escaped in paths, and speech without a content type has
+  the requested one.
+- `FunctionsApi` sent function results as user messages and tool choices as `null`.
+- Send GPT image models only the parameters they accept: no `response_format`, and
+  `standard`/`hd` quality as `medium`/`high`.
+- Chat Completions requests to reasoning models send `max_completion_tokens`,
+  because these models reject `max_tokens`.
+- `file_exists`, `vector_store_exists` and `is_model_available` return `false` for
+  a missing item instead of an error.
+- Debug output no longer shows the API key of the HTTP client or Realtime client
+  secrets. Keys and webhook secrets in the API's error messages are masked.
+- `WebRtcStats::packet_loss_percentage` compares lost packets with the ones that the
+  model has sent, which the new field `audio_packets_expected` counts, instead of the
+  ones that the user has sent.
+- `AudioBuffer::peak_amplitude` and the noise gate of `AudioProcessor` handle the
+  lowest 16-bit sample, which made debug builds panic.
+- Replace `eventsource-stream`, which panics when a stream starts with a byte order
+  mark ([RUSTSEC-2026-0733](https://rustsec.org/advisories/RUSTSEC-2026-0733)), with
+  a parser of the crate's own.
+- Debug output of administration replies no longer shows new API keys and signing
+  secrets. Events, variants and fields that the crate doesn't know are kept whole, but print
+  only the names of their fields. So do webhook data, the JSON of an event envelope, and requests
+  kept as JSON. Setup commands and inline files of agent environments aren't shown at all.
+- Vector store requests with `ChunkingStrategy::Other`, which is only in replies, are errors
+  before they are sent.
+- Builder methods no longer leave two settings in a request that the API doesn't take together:
+  `previous_response_id` and `conversation`, the `server_url`, `connector_id` and `tunnel_id`
+  of an MCP tool, `language` and `languages` of a Realtime transcription, the two ways to name
+  the agent of an automation, the two domain lists of a network policy, and `environment_id`
+  and the other settings of a hosted environment. The last one set counts. Another server for an
+  MCP tool also clears `authorization` and `headers`, so that it doesn't get the credentials of
+  the previous one.
+- Methods that ask for timestamps of a transcription set the `verbose_json` format that they need.
+  Timestamps with another format are an error before the request is sent.
+- IDs are escaped in the paths of files, uploads, Batch, vector stores, containers,
+  models and administration, and an empty ID, `.` or `..` is refused. Before,
+  `delete_project_user("..", user)` removed the user from the organization.
+- `wait_for_vector_store_ready` returns when the store was cancelled or has expired.
+- `get_file_usage_stats`, `bulk_delete_files_by_purpose` and `get_usage_statistics`
+  read every page of the list.
+- `upload_files_parallel` with a limit of 0 waited for ever.
+- Dropping the future of `upload_files_parallel` ends the uploads.
+- Batch reports counted each successful line as an error too, and left out replies
+  without text, such as embeddings, and the error code of refused requests.
+- `process_yara_results` wrote outside the output directory if a custom ID in the
+  results named another path, and saved rules from failed replies.
+- `generate_and_save_images` writes no file when an image of the reply is unusable,
+  and `download_image` follows the client's timeout and retry policy.
+- `find_suitable_models` accepts every kind of model when the requirements name no
+  completion type, and leaves out models without a known limit when they set
+  `min_max_tokens`.
+- `function_conversation` doesn't run the calls of an answer that was cut off, and
+  `FunctionsApi` doesn't count them as pending.
+  `is_incomplete` of `FunctionResponseResult` and `ResponseResult` tells whether one
+  was, also at the end of a function stream.
+- A vector store file batch with both `file_ids` and `files`, with neither, or with `files` and
+  settings for the whole batch, which the API ignores then, is an error before it is sent.
+- `submit_function_results` and `submit_function_results_to` refuse results that don't answer
+  every call of the reply, each once, before they send anything. They settle only the reply
+  that they answer, even if another one has calls with the same IDs.
+- Clones of `FunctionsApi` agree on the calls that wait for results: once one of them has sent
+  the results, the others no longer list the calls. `clear_state` clears them for all.
+- `WebhookVerifier::unwrap` accepts deliveries without `object`.
+- Partial and failed results no longer pass for good ones:
+  - A response that isn't finished has the finish reason `length` at the token limit, the
+    reason of the API such as `content_filter`, or else `incomplete`, but never `tool_calls`.
+    `is_incomplete()` covers them all.
+  - An answer with a message that was cut off counts as cut off, in batch results and function
+    calls as well, even if its response is complete otherwise.
+    `ResponseObject::has_partial_message` tells. `is_completed` is only about the response.
+  - Batch reports count answers that were refused or cut off, and lines that can't be
+    read or have no answer, as errors, also when a cut-off response has no output at all.
+    No YARA rule is taken from such answers, nor from text or a code block without a
+    complete rule. The word `condition` in a string or comment doesn't make one.
+  - `get_batch_errors` returns the errors of a batch that failed as a whole.
+    `download_all_batch_files` writes them to the errors file, and batch reports count them.
+  - `embed_texts` keeps the order of the texts. It and `moderate_texts` return an error
+    unless each text has a result, and an empty embedding is an error too.
+  - `is_safe_with_threshold` is false when a violated category has no score, or when a
+    flagged result names no violated category, even if all its scores are low. The fields of
+    `CategoryScores` are `None` for a missing score.
+  - `cached_tokens` in `PromptTokenDetails` is `None` when the reply leaves it out.
+  - Deleting a container or its file is an error when the API says that it wasn't deleted.
+  - Helpers that read a whole list return an error when the list breaks off or starts over.
+  - Waiting for a vector store or file batch goes on at a status that the crate doesn't
+    know, and a new batch without counted files isn't complete.
+  - `RealtimeSpeech` needs the response to say that it completed.
+  - `generate_and_save_images` returns an error for a reply without images.
+  - Parsing input that doesn't match a regex grammar, or for a tool that isn't
+    registered, is an error.
+  - Flagged content without a named category has the violation `other`. Categories that the
+    crate doesn't know count too.
+  - An answer without a finish reason, or with one that the crate doesn't know, isn't
+    complete, so its calls aren't run.
+  - `size_human_readable` of a file says `unknown` when the API doesn't tell the size.
+  - `monitor_fine_tuning_job` reports every event once, oldest first, also the last ones.
+  - `YaraValidator` doesn't accept a source without rules. The name and the number of patterns
+    come from the compiled rules. The command line tool exits with an error for an invalid rule
+    or a failed test.
+  - Tool calls that can't be answered are errors: without an ID, a name or arguments, with the ID
+    of another call, or cut off in a response that is complete otherwise. So is an answer that
+    ends with tool calls but has none.
+  - `ResponsesApi` and `FunctionsApi` return an error for a reply that holds one but has the
+    status 200, and for one without choices. Chat streams do so for a chunk with an error.
+  - Chat streams with several answers give the first one instead of a mix.
+  - The methods that return only text give an error for a response that isn't finished, or has
+    neither text nor a refusal.
+  - A rule whose custom ID an earlier line has too is an error in `process_yara_results`, which
+    overwrote the first. Batch reports count the second line with an ID as `duplicate`, a reply without an
+    ID as `unreadable`, and one with tool calls that can't be answered as `invalid_tool_calls`.
+  - `get_batch_errors` returns an error for a batch that failed without saying why.
+  - `find_most_similar` and `embed_with_dimensions` return an error for embeddings that can't be
+    compared or have another length.
+  - `is_safe_with_threshold` is false without any score, and `is_safe` when a category is violated.
+  - Empty images and speech are errors and aren't saved. `create_speech_stream` returns an error
+    for a reply that holds JSON instead, and refuses the `sse` format.
+  - A function stream reports each call once. A second one with the same ID is an error.
+  - Embeddings without numbers count as errors in batch reports.
+  - Extracted YARA rules keep their imports, also with a comment in between, and the rules that
+    follow them. A block marked as `yara` comes before others. Divisions, paths such as `src/*`
+    and backticks in a rule no longer cut it off. A rule in a string or comment of a rule that is
+    cut off isn't taken, nor is a rule that ends after its code block.
+- `create_batch` and `create_automation` are never sent twice, whatever the retry policy is.
+- `upload_batch_file` checks the file, and `modify_vector_store` the settings, before sending.
+- `OpenAIError::parsing` creates a `ParseError` instead of an `InvalidRequest`. Replies that
+  can't be used, such as one without choices or with broken tool calls, have that error now.
+- `VoiceActivityDetector` detects speech from the first buffer on and for as long as it lasts, and
+  measures pauses in audio instead of the time between calls. Its default threshold is 300, in the
+  unit of `AudioBuffer::rms_energy`.
+- `compact_response` reports a compaction as completed, and leaves out the twelve-hour cache
+  retention, which compaction doesn't have.
+- `SchemaBuilder::reference` creates a reference instead of an empty schema, and escapes special
+  characters in the name.
+- `extract_base_model_name` removes versions only from the end of a name, and knows more of them.
+- `GPT5ModelSelector::migration_from` maps a fine-tuned model like the one it is based on.
+- `YaraValidator` finds sections, patterns, imports and keywords anywhere in a line, and not in
+  comments and strings. It tells hex and regular expression patterns by how they start.
+- Smaller fixes: the image format of a URL with a query, upper case `.JSONL` files, admin paths
+  that start with `v1/`, escaping in `build_query_string` and in XML attributes, the rates of PCM,
+  WAV and FLAC in `estimate_duration_from_size`, and vision support of GPT-4 Turbo. Files are
+  estimated about seven times as long as before for FLAC, and 3.7 times for PCM and WAV.
+- `impl_vec_setters!`, `impl_map_setters!` and `impl_fluent_setters!` expand. They have no
+  `set_all_`, `set_` and `add_` methods. `impl_comprehensive_test_suite!`, which never expanded,
+  is gone.
+- Limits, estimates and prices per character count characters instead of bytes: in
+  `estimate_tts_cost`, `Message::estimate_tokens`, `impl_validation!`, and the checks of
+  assistants, threads and messages.
+- `mean_embedding` and `weighted_mean_embedding` don't panic for embeddings of different lengths.
+- `created_at_formatted` returns a UTC time such as `2026-12-29T14:00:00Z` instead of
+  debug output, and no longer panics for a time beyond the range of the system clock.
+- Errors about JSON that doesn't fit no longer repeat any of the reply. They say what kind of
+  problem it is, such as `missing field`, but no field, value or position, because those can
+  come from the reply. Text that isn't JSON at all has an error with the line and column.
+  `JsonSchema::validate` names the place in the data instead of the value.
+- The examples end with a nonzero exit status when a step failed or an answer isn't whole, and
+  they name `OPENAI_API_KEY` when it isn't set. `files_demo`, `vector_stores_demo` and
+  `code_interpreter_demo` first delete what they created at OpenAI, and say so if that fails.
+- No example overwrites or deletes a file of yours. `files_demo` and `full_integration` work in a
+  temporary directory, which they delete. The results of `images_demo` and `realtime_speech` and
+  the report that `code_interpreter_demo` downloads stay in the current directory, with a number
+  in the name if there is such a file already. `batch_processing_demo` and
+  `batch_file_processing` keep the files of each run in a new directory there, which stays too.
+- `enhanced_tools_demo` takes the ID of a vector store from `VECTOR_STORE_ID`. Without it, the two
+  steps that need one are skipped, which doesn't count as a failure.
+
+### Deprecated
+
+- The clients of APIs that OpenAI has closed: `AssistantsApi`, `ThreadsApi`,
+  `RunsApi`, `VideosApi`, `EvalsApi`, `FineTuningApi`, and image variations.
+- Text to speech through `/v1/audio/speech`, which ends on January 6, 2027, and
+  audio translation, which ends on February 26, 2027.
+- Stored prompts, which ended on November 30, 2026. Send their text as `instructions` or
+  input.
+- `list_responses`, which the API doesn't have.
+- Container helpers for code execution, keep-alive and updates, which call
+  endpoints that don't exist.
+- Most admin methods that return plain JSON, in favor of typed ones, and the cost
+  helpers for images and audio.
+- Constants and constructors for retired models. Each note names the shutdown
+  date and the replacement.
+
+## [3.0.1] to [3.0.5] - 2026-11-22 to 2026-12-29
+
+- Update dependencies, the Rust toolchain, container images and CI. The API
+  didn't change.
+
+## [3.0.0] - 2026-11-18
+
 ### Breaking
 
 - Replace public Realtime chrono timestamps with SDK-reexported Jiff 1.0.1

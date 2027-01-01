@@ -1,16 +1,42 @@
 //! # Conversations API
 //!
 //! Client for the OpenAI Conversations API, which manages conversations
-//! and their items (messages).
+//! and their items: messages, reasoning, tool calls and their outputs.
+//!
+//! ```rust,no_run
+//! use openai_rust_sdk::ConversationsApi;
+//! use openai_rust_sdk::api::common::ApiClientConstructors;
+//! use openai_rust_sdk::models::conversations::{
+//!     ConversationInputItem, CreateConversationWithItemsRequest,
+//! };
+//!
+//! # async fn run() -> openai_rust_sdk::Result<()> {
+//! let api = ConversationsApi::new("your-api-key")?;
+//! let first = vec![ConversationInputItem::message("user", "Hello!")];
+//! let conversation = api
+//!     .create_conversation_with_items(&CreateConversationWithItemsRequest::new(first))
+//!     .await?;
+//! let more = [ConversationInputItem::message("user", "How are you?")];
+//! let added = api
+//!     .create_conversation_items(&conversation.id, &more, &[])
+//!     .await?;
+//! assert_eq!(added.data.len(), 1);
+//! # Ok(())
+//! # }
+//! ```
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
-use crate::error::Result;
+use crate::api::rest::{Query, path};
+use crate::error::{OpenAIError, Result};
 use crate::models::conversations::{
-    Conversation, ConversationDeleteResponse, ConversationItem, ConversationItemList,
-    CreateConversationItemRequest, CreateConversationRequest, ListConversationItemsParams,
+    Conversation, ConversationDeleteResponse, ConversationInclude, ConversationInputItem,
+    ConversationItem, ConversationItemList, CreateConversationItemRequest,
+    CreateConversationRequest, CreateConversationWithItemsRequest, ListConversationItemsParams,
     UpdateConversationRequest,
 };
+use reqwest::Method;
+use serde_json::json;
 
 /// Conversations API client for managing conversations and items
 pub struct ConversationsApi {
@@ -26,6 +52,14 @@ impl ApiClientConstructors for ConversationsApi {
     }
 }
 
+/// Write `include` values as query parameters
+fn include_query(include: &[ConversationInclude]) -> Query {
+    include
+        .iter()
+        .map(|value| ("include".to_string(), value.as_str().to_string()))
+        .collect()
+}
+
 impl ConversationsApi {
     /// Create a new conversation
     pub async fn create_conversation(
@@ -35,12 +69,20 @@ impl ConversationsApi {
         self.client.post("/v1/conversations", request).await
     }
 
+    /// Create a conversation that starts with up to 20 items
+    pub async fn create_conversation_with_items(
+        &self,
+        request: &CreateConversationWithItemsRequest,
+    ) -> Result<Conversation> {
+        self.client.post("/v1/conversations", request).await
+    }
+
     /// Retrieve a conversation by ID
     pub async fn retrieve_conversation(
         &self,
         conversation_id: impl AsRef<str>,
     ) -> Result<Conversation> {
-        let path = format!("/v1/conversations/{}", conversation_id.as_ref());
+        let path = path(&["conversations", conversation_id.as_ref()])?;
         self.client.get(&path).await
     }
 
@@ -50,7 +92,7 @@ impl ConversationsApi {
         conversation_id: impl AsRef<str>,
         request: &UpdateConversationRequest,
     ) -> Result<Conversation> {
-        let path = format!("/v1/conversations/{}", conversation_id.as_ref());
+        let path = path(&["conversations", conversation_id.as_ref()])?;
         self.client.post(&path, request).await
     }
 
@@ -59,18 +101,42 @@ impl ConversationsApi {
         &self,
         conversation_id: impl AsRef<str>,
     ) -> Result<ConversationDeleteResponse> {
-        let path = format!("/v1/conversations/{}", conversation_id.as_ref());
+        let path = path(&["conversations", conversation_id.as_ref()])?;
         self.client.delete(&path).await
     }
 
-    /// Create an item in a conversation
+    /// Add up to 20 items to a conversation and return them as stored
+    pub async fn create_conversation_items(
+        &self,
+        conversation_id: impl AsRef<str>,
+        items: &[ConversationInputItem],
+        include: &[ConversationInclude],
+    ) -> Result<ConversationItemList> {
+        let path = path(&["conversations", conversation_id.as_ref(), "items"])?;
+        let request = self
+            .client
+            .request(Method::POST, path)
+            .query(include_query(include))
+            .json(&json!({ "items": items }))?;
+        Ok(request.send().await?.data)
+    }
+
+    /// Add one item to a conversation.
+    ///
+    /// [`Self::create_conversation_items`] adds several at once and takes every item type.
     pub async fn create_conversation_item(
         &self,
         conversation_id: impl AsRef<str>,
         request: &CreateConversationItemRequest,
     ) -> Result<ConversationItem> {
-        let path = format!("/v1/conversations/{}/items", conversation_id.as_ref());
-        self.client.post(&path, request).await
+        let item =
+            ConversationInputItem::Raw(serde_json::to_value(request).map_err(OpenAIError::Json)?);
+        self.create_conversation_items(conversation_id, &[item], &[])
+            .await?
+            .data
+            .into_iter()
+            .next()
+            .ok_or_else(|| OpenAIError::ParseError("The API returned no created item".to_string()))
     }
 
     /// Retrieve a specific item from a conversation
@@ -79,25 +145,40 @@ impl ConversationsApi {
         conversation_id: impl AsRef<str>,
         item_id: impl AsRef<str>,
     ) -> Result<ConversationItem> {
-        let path = format!(
-            "/v1/conversations/{}/items/{}",
-            conversation_id.as_ref(),
-            item_id.as_ref()
-        );
-        self.client.get(&path).await
+        self.retrieve_conversation_item_with(conversation_id, item_id, &[])
+            .await
     }
 
-    /// Delete a specific item from a conversation
+    /// Retrieve a specific item with extra data
+    pub async fn retrieve_conversation_item_with(
+        &self,
+        conversation_id: impl AsRef<str>,
+        item_id: impl AsRef<str>,
+        include: &[ConversationInclude],
+    ) -> Result<ConversationItem> {
+        let path = path(&[
+            "conversations",
+            conversation_id.as_ref(),
+            "items",
+            item_id.as_ref(),
+        ])?;
+        self.client
+            .get_with_query(&path, &include_query(include))
+            .await
+    }
+
+    /// Delete a specific item from a conversation and return the conversation
     pub async fn delete_conversation_item(
         &self,
         conversation_id: impl AsRef<str>,
         item_id: impl AsRef<str>,
-    ) -> Result<ConversationDeleteResponse> {
-        let path = format!(
-            "/v1/conversations/{}/items/{}",
+    ) -> Result<Conversation> {
+        let path = path(&[
+            "conversations",
             conversation_id.as_ref(),
-            item_id.as_ref()
-        );
+            "items",
+            item_id.as_ref(),
+        ])?;
         self.client.delete(&path).await
     }
 
@@ -107,26 +188,20 @@ impl ConversationsApi {
         conversation_id: impl AsRef<str>,
         params: Option<&ListConversationItemsParams>,
     ) -> Result<ConversationItemList> {
-        let path = format!("/v1/conversations/{}/items", conversation_id.as_ref());
-        match params {
-            Some(p) => {
-                let mut query = Vec::new();
-                if let Some(l) = p.limit {
-                    query.push(("limit".to_string(), l.to_string()));
-                }
-                if let Some(ref o) = p.order {
-                    query.push(("order".to_string(), o.clone()));
-                }
-                if let Some(ref a) = p.after {
-                    query.push(("after".to_string(), a.clone()));
-                }
-                if let Some(ref b) = p.before {
-                    query.push(("before".to_string(), b.clone()));
-                }
-                self.client.get_with_query(&path, &query).await
+        let path = path(&["conversations", conversation_id.as_ref(), "items"])?;
+        let mut query = Vec::new();
+        if let Some(params) = params {
+            let limit = params.limit.map(|limit| limit.to_string());
+            for (name, value) in [
+                ("limit", limit.as_ref()),
+                ("order", params.order.as_ref()),
+                ("after", params.after.as_ref()),
+            ] {
+                query.extend(value.map(|value| (name.to_string(), value.clone())));
             }
-            None => self.client.get(&path).await,
+            query.extend(include_query(&params.include));
         }
+        self.client.get_with_query(&path, &query).await
     }
 }
 
@@ -196,7 +271,7 @@ mod tests {
 
     #[test]
     fn test_conversation_delete_response() {
-        let json = r#"{"id": "conv-123", "object": "conversation", "deleted": true}"#;
+        let json = r#"{"id": "conv-123", "object": "conversation.deleted", "deleted": true}"#;
         let resp: ConversationDeleteResponse = serde_json::from_str(json).unwrap();
         assert!(resp.deleted);
         assert_eq!(resp.id, "conv-123");
@@ -206,15 +281,14 @@ mod tests {
     fn test_conversation_item_deserialization() {
         let json = r#"{
             "id": "item-1",
-            "object": "conversation.item",
-            "created_at": 1700000000,
             "type": "message",
             "role": "user",
-            "content": [{"type": "text", "text": "Hello"}],
+            "content": [{"type": "input_text", "text": "Hello"}],
             "status": "completed"
         }"#;
         let item: ConversationItem = serde_json::from_str(json).unwrap();
-        assert_eq!(item.id, "item-1");
+        assert_eq!(item.id.as_deref(), Some("item-1"));
+        assert_eq!(item.text(), "Hello");
         assert_eq!(item.type_field, "message");
         assert_eq!(item.role, Some("user".to_string()));
         assert_eq!(item.status, Some("completed".to_string()));
@@ -246,11 +320,11 @@ mod tests {
             limit: Some(10),
             order: Some("asc".to_string()),
             after: Some("item-0".to_string()),
-            before: None,
+            include: Vec::new(),
         };
         let json = serde_json::to_value(&params).unwrap();
         assert_eq!(json["limit"], 10);
         assert_eq!(json["order"], "asc");
-        assert!(json.get("before").is_none());
+        assert!(json.get("include").is_none());
     }
 }

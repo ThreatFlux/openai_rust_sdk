@@ -17,7 +17,7 @@
 
 use openai_rust_sdk::{
     api::{
-        batch::{BatchApi, BatchStatus},
+        batch::{BatchApi, BatchReport, BatchRequestCounts, BatchStatus},
         common::ApiClientConstructors,
     },
     testing::BatchJobGenerator,
@@ -25,12 +25,12 @@ use openai_rust_sdk::{
 use std::env;
 use tokio::time::{Duration, sleep};
 
+mod common;
+
 /// Initialize the batch processing environment and API
 fn initialize_batch_environment()
--> Result<(String, BatchJobGenerator, std::path::PathBuf), Box<dyn std::error::Error>> {
-    let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
-    })?;
+-> Result<(String, BatchJobGenerator, tempfile::TempDir), Box<dyn std::error::Error>> {
+    let api_key = common::try_get_api_key()?;
     let model = env::var("OPENAI_MODEL")
         .ok()
         .map(|value| value.trim().to_owned())
@@ -42,9 +42,8 @@ fn initialize_batch_environment()
 
     let batch_generator = BatchJobGenerator::with_model(model)?;
     let temp_dir = tempfile::tempdir()?;
-    let batch_file = temp_dir.path().join("yara_batch_demo.jsonl");
 
-    Ok((api_key, batch_generator, batch_file))
+    Ok((api_key, batch_generator, temp_dir))
 }
 
 /// Generate and upload the batch file to OpenAI
@@ -61,7 +60,7 @@ async fn generate_and_upload_batch_file(
     let file_upload = batch_api.upload_batch_file(batch_file).await?;
     println!("✅ File uploaded successfully:");
     println!("   File ID: {}", file_upload.id);
-    println!("   File size: {} bytes", file_upload.bytes);
+    println!("   File size: {}", common::show_bytes(file_upload.bytes));
 
     Ok(file_upload)
 }
@@ -78,10 +77,12 @@ async fn create_batch_job(
     println!("✅ Batch created successfully:");
     println!("   Batch ID: {}", batch.id);
     println!("   Status: {}", batch.status);
-    println!("   Total requests: {}", batch.request_counts.total);
+    println!(
+        "   Requests: {}",
+        common::show_counts(&batch.request_counts)
+    );
 
-    let expires_at = format!("Unix timestamp: {}", batch.expires_at);
-    println!("   Expires at: {expires_at}");
+    println!("   Expires at: {}", common::show_time(batch.expires_at));
 
     Ok(batch)
 }
@@ -90,11 +91,14 @@ async fn create_batch_job(
 async fn process_completed_batch(
     batch_api: &BatchApi,
     batch_id: &str,
+    counts: &BatchRequestCounts,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("🎉 Batch completed successfully!");
+    // A batch completes even if all its requests failed. The files tell how it went.
+    println!("🏁 Batch completed.");
     println!("\n📥 Step 5: Downloading and saving batch results...");
 
-    let output_dir = std::env::current_dir()?.join("batch_output");
+    // A new directory, which holds only the files of this run and stays when the example ends
+    let output_dir = common::new_dir(std::env::current_dir()?.join("batch_output"))?;
     let (result_count, error_count) = batch_api
         .download_all_batch_files(batch_id, &output_dir)
         .await?;
@@ -104,23 +108,41 @@ async fn process_completed_batch(
     println!("   📄 Result lines: {result_count}");
     println!("   ❌ Error lines: {error_count}");
 
-    extract_yara_rules_and_generate_report(batch_api, batch_id, &output_dir, error_count).await?;
-    Ok(())
+    generate_report_and_extract_yara_rules(batch_api, batch_id, &output_dir, error_count, counts)
+        .await
 }
 
-/// Extract YARA rules and generate comprehensive report
-async fn extract_yara_rules_and_generate_report(
+/// Generate a comprehensive report and extract the YARA rules
+async fn generate_report_and_extract_yara_rules(
     batch_api: &BatchApi,
     batch_id: &str,
     output_dir: &std::path::Path,
     error_count: usize,
+    counts: &BatchRequestCounts,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("\n🔧 Step 6: Processing YARA rules and generating report...");
+    println!("\n🔧 Step 6: Generating report and processing YARA rules...");
 
     let results_file = output_dir.join(format!("{batch_id}_results.jsonl"));
     let errors_file = output_dir.join(format!("{batch_id}_errors.jsonl"));
-    let yara_dir = output_dir.join("yara_rules");
-    let report_file = output_dir.join("batch_report.md");
+    let yara_dir = output_dir.join(format!("{batch_id}_yara_rules"));
+    let report_file = output_dir.join(format!("{batch_id}_report.md"));
+
+    // The report comes first, because it also shows why no rule can be extracted.
+    let error_file_path = if error_count > 0 {
+        Some(errors_file.as_path())
+    } else {
+        None
+    };
+    let report = batch_api
+        .generate_batch_report(&results_file, error_file_path, &report_file)
+        .await?;
+
+    println!(
+        "   📊 Generated comprehensive report: {}",
+        report_file.display()
+    );
+    display_batch_statistics(&report);
+    println!("\n{}", common::batch_outcome(&report, counts));
 
     // Extract YARA rules
     let yara_count = batch_api
@@ -131,26 +153,11 @@ async fn extract_yara_rules_and_generate_report(
         yara_count,
         yara_dir.display()
     );
-
-    // Generate comprehensive report
-    let error_file_path = if error_count > 0 {
-        Some(errors_file.as_path())
-    } else {
-        None
-    };
-    let report = batch_api
-        .generate_batch_report(&results_file, error_file_path, &report_file)
-        .await?;
-
-    display_batch_statistics(&report, yara_count);
-    display_yara_files(&yara_dir, yara_count)?;
-
-    Ok(())
+    display_yara_files(&yara_dir, yara_count)
 }
 
 /// Display batch processing statistics
-fn display_batch_statistics(report: &openai_rust_sdk::api::batch::BatchReport, _yara_count: usize) {
-    println!("   📊 Generated comprehensive report: batch_report.md");
+fn display_batch_statistics(report: &BatchReport) {
     println!("\n📈 Quick Statistics:");
     println!("   ✅ Total responses: {}", report.total_responses);
     println!(
@@ -158,6 +165,9 @@ fn display_batch_statistics(report: &openai_rust_sdk::api::batch::BatchReport, _
         report.successful_responses
     );
     println!("   ❌ Error responses: {}", report.error_responses);
+    for (error_type, count) in &report.error_types {
+        println!("      • {error_type}: {count}");
+    }
     println!("   🎯 Success rate: {:.1}%", report.success_rate());
     println!("   🔍 YARA rules found: {}", report.yara_rules_found);
     println!(
@@ -199,7 +209,7 @@ async fn handle_batch_status(
 ) -> Result<bool, Box<dyn std::error::Error>> {
     match status.status {
         BatchStatus::Completed => {
-            process_completed_batch(batch_api, batch_id).await?;
+            process_completed_batch(batch_api, batch_id, &status.request_counts).await?;
             Ok(true) // Signal completion
         }
         BatchStatus::Failed => {
@@ -211,21 +221,23 @@ async fn handle_batch_status(
         }
         BatchStatus::Expired => {
             println!("⏰ Batch expired!");
+            common::print_partial_files(status);
             Ok(true) // Signal completion
         }
         BatchStatus::Cancelled => {
             println!("🚫 Batch was cancelled!");
+            common::print_partial_files(status);
             Ok(true) // Signal completion
         }
         _ => Ok(false), // Continue polling
     }
 }
 
-/// Monitor batch progress with polling
+/// Monitor batch progress with polling. Returns whether the batch completed.
 async fn monitor_batch_progress(
     batch_api: &BatchApi,
     batch_id: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<bool, Box<dyn std::error::Error>> {
     println!("\n⏳ Step 4: Monitoring batch progress...");
     println!("   Polling every 10 seconds...");
 
@@ -237,15 +249,13 @@ async fn monitor_batch_progress(
         let status = batch_api.get_batch_status(batch_id).await?;
 
         println!(
-            "   Poll #{}: Status = {}, Completed = {}, Failed = {}",
-            poll_count,
+            "   Poll #{poll_count}: Status = {}, Requests = {}",
             status.status,
-            status.request_counts.completed,
-            status.request_counts.failed
+            common::show_counts(&status.request_counts)
         );
 
         if handle_batch_status(&status, batch_api, batch_id).await? {
-            break; // Processing completed or terminated
+            return Ok(status.status == BatchStatus::Completed);
         }
 
         // Check polling timeout
@@ -256,43 +266,47 @@ async fn monitor_batch_progress(
                 status.status
             );
             println!("   You can continue monitoring with: get_batch_status(\"{batch_id}\")");
-            break;
+            return Ok(false);
         }
 
         // Wait before next poll
         sleep(Duration::from_secs(10)).await;
     }
-
-    Ok(())
 }
 
 /// Display final completion message and key takeaways
-fn display_completion_summary() {
-    println!("\n✨ Batch processing demo completed!");
+fn display_completion_summary(completed: bool) {
+    if completed {
+        common::print_end("✨ Batch processing demo completed!");
+    } else {
+        common::print_problem("\n⚠️ The demo ended without a completed batch.");
+    }
     println!("💡 Key takeaways:");
     println!("   • Batch API offers 50% cost savings vs real-time API");
     println!("   • Higher rate limits for bulk processing");
-    println!("   • 24-hour completion guarantee");
+    println!("   • 24-hour completion window; unfinished batches expire");
     println!("   • Automatic file download and processing");
-    println!("   • YARA rule extraction and validation");
+    println!("   • YARA rule extraction");
     println!("   • Comprehensive reporting and analytics");
     println!("   • Perfect for large-scale cybersecurity workflows");
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (api_key, batch_generator, batch_file) = initialize_batch_environment()?;
+    // The directory is deleted when `temp_dir` is dropped.
+    let (api_key, batch_generator, temp_dir) = initialize_batch_environment()?;
+    let batch_file = temp_dir.path().join("yara_batch_demo.jsonl");
     let batch_api = BatchApi::new(api_key)?;
 
     let file_upload =
         generate_and_upload_batch_file(&batch_generator, &batch_file, &batch_api).await?;
     let batch = create_batch_job(&batch_api, &file_upload.id).await?;
 
-    monitor_batch_progress(&batch_api, &batch.id).await?;
+    let completed = monitor_batch_progress(&batch_api, &batch.id).await?;
 
     // Clean up
     let _ = std::fs::remove_file(&batch_file);
 
-    display_completion_summary();
-    Ok(())
+    display_completion_summary(completed);
+    Ok(common::finish()?)
 }

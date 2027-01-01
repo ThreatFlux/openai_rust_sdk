@@ -1,9 +1,9 @@
 //! Core HTTP client implementation for OpenAI API
 
 use crate::api::base::config::ClientConfig;
+use crate::api::base::options::{ClientOptions, HttpClientBuilder};
 use crate::error::{OpenAIError, Result};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
-use serde::de::DeserializeOwned;
 
 /// Common HTTP client for all OpenAI API operations
 #[derive(Debug, Clone)]
@@ -12,25 +12,42 @@ pub struct HttpClient {
     client: reqwest::Client,
     /// Client configuration
     config: ClientConfig,
+    /// Retries, timeouts and extra headers
+    options: ClientOptions,
 }
 
 impl HttpClient {
     /// Create a new HTTP client with the given API key
     pub fn new<S: Into<String>>(api_key: S) -> Result<Self> {
-        let config = ClientConfig::new(api_key)?;
-        Ok(Self {
-            client: reqwest::Client::new(),
-            config,
-        })
+        Self::builder(api_key).build()
     }
 
     /// Create a new HTTP client with custom base URL
     pub fn new_with_base_url<S: Into<String>>(api_key: S, base_url: S) -> Result<Self> {
-        let config = ClientConfig::new_with_base_url(api_key, base_url)?;
-        Ok(Self {
-            client: reqwest::Client::new(),
+        Self::builder(api_key).base_url(base_url).build()
+    }
+
+    /// Start building a client with retries, timeouts, extra headers or your own transport
+    pub fn builder(api_key: impl Into<String>) -> HttpClientBuilder {
+        HttpClientBuilder::new(api_key)
+    }
+
+    /// Assemble a client from validated parts
+    pub(super) const fn from_parts(
+        client: reqwest::Client,
+        config: ClientConfig,
+        options: ClientOptions,
+    ) -> Self {
+        Self {
+            client,
             config,
-        })
+            options,
+        }
+    }
+
+    /// Get the request settings
+    pub(super) const fn options(&self) -> &ClientOptions {
+        &self.options
     }
 
     /// Get the API key
@@ -52,23 +69,38 @@ impl HttpClient {
     }
 
     /// Build authorization header value
-    fn build_auth_header(&self) -> Result<HeaderValue> {
-        HeaderValue::from_str(&format!("Bearer {}", self.config.api_key()))
-            .map_err(crate::invalid_request_err!("Invalid API key format: {}"))
+    pub(super) fn build_auth_header(&self) -> Result<HeaderValue> {
+        let mut value = match &self.options.token_provider {
+            Some(provider) => HeaderValue::from_str(&format!("Bearer {}", provider()?)),
+            None => HeaderValue::from_str(&format!("Bearer {}", self.config.api_key())),
+        }
+        .map_err(crate::invalid_request_err!("Invalid API key format: {}"))?;
+        value.set_sensitive(true);
+        Ok(value)
     }
 
     /// Build standard headers for API requests
     pub fn build_headers(&self) -> Result<HeaderMap> {
-        let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, self.build_auth_header()?);
+        let mut headers = self.build_auth_headers()?;
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         Ok(headers)
     }
 
     /// Build headers without Content-Type (for multipart requests)
     pub fn build_auth_headers(&self) -> Result<HeaderMap> {
-        let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, self.build_auth_header()?);
+        self.headers_with(&HeaderMap::new())
+    }
+
+    /// The client's headers, with those of one request in their place.
+    ///
+    /// A request with an `Authorization` header of its own doesn't need the client's
+    /// credentials, so the token provider isn't asked for them.
+    pub(crate) fn headers_with(&self, own: &HeaderMap) -> Result<HeaderMap> {
+        let mut headers = self.options.headers.clone();
+        if !own.contains_key(AUTHORIZATION) {
+            headers.insert(AUTHORIZATION, self.build_auth_header()?);
+        }
+        headers.extend(own.clone());
         Ok(headers)
     }
 

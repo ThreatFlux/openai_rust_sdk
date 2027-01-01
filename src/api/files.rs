@@ -5,7 +5,7 @@
 //!
 //! ## Features
 //!
-//! - **File Upload**: Upload files with different purposes (fine-tuning, assistants, batch, etc.)
+//! - **File Upload**: Upload files with different purposes (batch input, file search, model input, etc.)
 //! - **File Management**: List, retrieve, and delete files
 //! - **File Content**: Download file content and metadata
 //! - **Purpose Filtering**: Filter files by their intended use
@@ -13,12 +13,10 @@
 //!
 //! ## Supported File Purposes
 //!
-//! - `fine-tune`: Training data for custom models
-//! - `assistants`: Documents for Assistants API retrieval
 //! - `batch`: Input files for Batch API processing
-//! - `user_data`: General purpose file storage
-//! - `responses`: API response storage
-//! - `vision`: Image files for analysis
+//! - `user_data`: Files for any use, such as model input
+//! - `assistants`: Documents for file search
+//! - `fine-tune`, `vision` and `evals`: Data for fine-tuning and evals, which OpenAI has closed
 //!
 //! ## Example
 //!
@@ -30,15 +28,15 @@
 //! # tokio_test::block_on(async {
 //! let api = FilesApi::new("your-api-key")?;
 //!
-//! // Upload a file for fine-tuning
+//! // Upload the input of a batch
 //! let upload_request = FileUploadRequest::from_file_path(
-//!     Path::new("training_data.jsonl"),
-//!     FilePurpose::FineTune
+//!     Path::new("batch_input.jsonl"),
+//!     FilePurpose::Batch
 //! ).await?;
 //! let file = api.upload_file(upload_request).await?;
 //! println!("Uploaded file: {}", file.id);
 //!
-//! // List all files
+//! // List files, up to 10,000 on a page
 //! let files = api.list_files(None).await?;
 //! println!("Found {} files", files.data.len());
 //!
@@ -55,13 +53,13 @@
 
 use crate::api::base::{HttpClient, validate_request};
 use crate::api::common::ApiClientConstructors;
+use crate::api::rest::{Cursors, path};
 use crate::api::shared_utilities::FormBuilder;
-use crate::constants::endpoints;
 use crate::error::{OpenAIError, Result};
-use crate::http_get;
 use crate::models::files::{
     File, FileDeleteResponse, FilePurpose, FileUploadRequest, ListFilesParams, ListFilesResponse,
 };
+use futures::StreamExt;
 use reqwest::multipart;
 use std::collections::HashMap;
 
@@ -131,8 +129,13 @@ impl FilesApi {
         let filename = request.filename.clone();
         let purpose = request.purpose.to_string();
 
-        let form =
+        let mut form =
             FormBuilder::create_file_upload_form(request.file, filename, purpose, Some(mime_type))?;
+        if let Some(expiry) = request.expires_after {
+            form = form
+                .text("expires_after[anchor]", expiry.anchor)
+                .text("expires_after[seconds]", expiry.seconds.to_string());
+        }
 
         self.http_client.post_multipart("/v1/files", form).await
     }
@@ -156,14 +159,14 @@ impl FilesApi {
     /// # tokio_test::block_on(async {
     /// let api = FilesApi::new("your-api-key")?;
     ///
-    /// // List all files
+    /// // List files, up to 10,000 on a page
     /// let all_files = api.list_files(None).await?;
     ///
     /// // List only fine-tuning files
     /// let params = ListFilesParams::new().with_purpose(FilePurpose::FineTune);
     /// let fine_tune_files = api.list_files(Some(params)).await?;
     ///
-    /// println!("Found {} total files, {} fine-tune files",
+    /// println!("Found {} files, {} fine-tune files",
     ///          all_files.data.len(), fine_tune_files.data.len());
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
@@ -180,7 +183,10 @@ impl FilesApi {
         }
     }
 
-    http_get!(retrieve_file, "/v1/files/{}", file_id: &str, File);
+    /// Makes a GET request to /v1/files/{file_id}
+    pub async fn retrieve_file(&self, file_id: &str) -> Result<File> {
+        self.http_client.get(&path(&["files", file_id])?).await
+    }
 
     /// Downloads the content of a file
     ///
@@ -200,13 +206,13 @@ impl FilesApi {
     /// # tokio_test::block_on(async {
     /// let api = FilesApi::new("your-api-key")?;
     /// let content = api.retrieve_file_content("file-abc123").await?;
-    /// println!("File content length: {} characters", content.len());
+    /// println!("File content length: {} characters", content.chars().count());
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
     /// ```
     pub async fn retrieve_file_content(&self, file_id: &str) -> Result<String> {
         self.http_client
-            .get_text(&endpoints::files::content(file_id))
+            .get_text(&path(&["files", file_id, "content"])?)
             .await
     }
 
@@ -236,7 +242,7 @@ impl FilesApi {
     /// ```
     pub async fn retrieve_file_bytes(&self, file_id: &str) -> Result<Vec<u8>> {
         self.http_client
-            .get_bytes(&endpoints::files::content(file_id))
+            .get_bytes(&path(&["files", file_id, "content"])?)
             .await
     }
 
@@ -301,9 +307,7 @@ impl FilesApi {
     /// # });
     /// ```
     pub async fn delete_file(&self, file_id: &str) -> Result<FileDeleteResponse> {
-        self.http_client
-            .delete(&endpoints::files::by_id(file_id))
-            .await
+        self.http_client.delete(&path(&["files", file_id])?).await
     }
 
     /// Lists files by purpose
@@ -344,13 +348,42 @@ impl FilesApi {
         self.list_files(Some(params)).await
     }
 
+    /// Read the list of files page by page, up to `most` files
+    async fn all_files(
+        &self,
+        purpose: Option<FilePurpose>,
+        most: Option<usize>,
+    ) -> Result<Vec<File>> {
+        let most = most.unwrap_or(usize::MAX);
+        let mut params = ListFilesParams {
+            purpose,
+            ..ListFilesParams::new()
+        };
+        let mut files = Vec::new();
+        let mut cursors = Cursors::default();
+        while files.len() < most {
+            let page = self.list_files(Some(params.clone())).await?;
+            let more = page.has_more;
+            let last = page.data.last().map(|file| file.id.clone());
+            files.extend(page.data);
+            if !more || files.len() >= most {
+                break;
+            }
+            let next = cursors.next(page.last_id.or(last))?;
+            params = params.with_after(next);
+        }
+        files.truncate(most);
+        Ok(files)
+    }
+
     /// Gets file usage statistics
     ///
     /// Returns statistics about files in the user's organization.
     ///
     /// # Returns
     ///
-    /// Returns a map of file purposes to their counts and total sizes
+    /// Returns a map of file purposes to their counts and total sizes. A file without a size in the
+    /// reply counts as empty.
     ///
     /// # Example
     ///
@@ -367,13 +400,13 @@ impl FilesApi {
     /// # });
     /// ```
     pub async fn get_file_usage_stats(&self) -> Result<HashMap<String, (usize, u64)>> {
-        let files = self.list_files(None).await?;
+        let files = self.all_files(None, None).await?;
         let mut stats: HashMap<String, (usize, u64)> = HashMap::new();
 
-        for file in files.data {
+        for file in files {
             let entry = stats.entry(file.purpose.clone()).or_insert((0, 0));
             entry.0 += 1; // count
-            entry.1 += file.bytes; // total size
+            entry.1 += file.bytes.unwrap_or_default(); // total size
         }
 
         Ok(stats)
@@ -410,11 +443,10 @@ impl FilesApi {
         purpose: FilePurpose,
         max_deletions: Option<usize>,
     ) -> Result<Vec<String>> {
-        let files = self.list_files_by_purpose(purpose, None).await?;
+        let files = self.all_files(Some(purpose), max_deletions).await?;
         let mut deleted_ids = Vec::new();
-        let limit = max_deletions.unwrap_or(files.data.len());
 
-        for file in files.data.iter().take(limit) {
+        for file in files {
             match self.delete_file(&file.id).await {
                 Ok(delete_response) if delete_response.deleted => {
                     deleted_ids.push(file.id.clone());
@@ -431,7 +463,7 @@ impl FilesApi {
         Ok(deleted_ids)
     }
 
-    /// Validates that a file exists and is accessible
+    /// Checks whether a file exists
     ///
     /// # Arguments
     ///
@@ -439,7 +471,8 @@ impl FilesApi {
     ///
     /// # Returns
     ///
-    /// Returns `true` if the file exists and is accessible, `false` otherwise
+    /// Returns `true` if the file exists, and `false` if the API doesn't find it. Every other failure,
+    /// such as a key without access, is an error.
     ///
     /// # Example
     ///
@@ -449,9 +482,9 @@ impl FilesApi {
     /// # tokio_test::block_on(async {
     /// let api = FilesApi::new("your-api-key")?;
     /// if api.file_exists("file-abc123").await? {
-    ///     println!("File exists and is accessible");
+    ///     println!("File exists");
     /// } else {
-    ///     println!("File does not exist or is not accessible");
+    ///     println!("File does not exist");
     /// }
     /// # Ok::<(), openai_rust_sdk::OpenAIError>(())
     /// # });
@@ -459,7 +492,12 @@ impl FilesApi {
     pub async fn file_exists(&self, file_id: &str) -> Result<bool> {
         match self.retrieve_file(file_id).await {
             Ok(_) => Ok(true),
-            Err(OpenAIError::ApiError { status: 404, .. }) => Ok(false),
+            Err(
+                OpenAIError::Api {
+                    status_code: 404, ..
+                }
+                | OpenAIError::ApiError { status: 404, .. },
+            ) => Ok(false),
             Err(e) => Err(e),
         }
     }
@@ -499,33 +537,15 @@ impl FilesApi {
         requests: Vec<FileUploadRequest>,
         max_concurrent: Option<usize>,
     ) -> Vec<Result<File>> {
-        let semaphore =
-            std::sync::Arc::new(tokio::sync::Semaphore::new(max_concurrent.unwrap_or(5)));
-        let api = std::sync::Arc::new(self.clone());
-
-        let handles: Vec<_> = requests
+        // Without a place no upload would ever start
+        let at_once = max_concurrent.unwrap_or(5).max(1);
+        let uploads = requests
             .into_iter()
-            .map(|request| {
-                let semaphore = semaphore.clone();
-                let api = api.clone();
-                tokio::spawn(async move {
-                    let _permit = semaphore.acquire().await;
-                    api.upload_file(request).await
-                })
-            })
-            .collect();
-
-        let mut results = Vec::new();
-        for handle in handles {
-            match handle.await {
-                Ok(result) => results.push(result),
-                Err(e) => results.push(Err(OpenAIError::RequestError(format!(
-                    "Task join error: {e}"
-                )))),
-            }
-        }
-
-        results
+            .map(|request| self.upload_file(request));
+        futures::stream::iter(uploads)
+            .buffered(at_once)
+            .collect()
+            .await
     }
 }
 
@@ -562,7 +582,7 @@ mod tests {
         assert!(empty_file_request.validate().is_err());
 
         let large_file_request = FileUploadRequest::new(
-            vec![0; 300 * 1024 * 1024], // 300MB
+            vec![0; 513 * 1024 * 1024], // 513MB
             "large.jsonl".to_string(),
             FilePurpose::FineTune,
         );

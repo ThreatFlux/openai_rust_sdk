@@ -29,25 +29,20 @@
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 
-use super::files::File;
+use super::files::{File, FileExpiration};
+use super::wire::open_enum;
 
-/// Status of an upload
-#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
-#[serde(rename_all = "snake_case")]
-pub enum UploadStatus {
-    /// Upload has been created and is awaiting parts
-    Pending,
-    /// All parts have been uploaded and the upload is complete
-    Completed,
-    /// The upload was cancelled before completion
-    Cancelled,
-}
-
-crate::impl_enum_display! {
+open_enum! {
+    /// Status of an upload
     UploadStatus {
+        /// The upload is waiting for parts or completion
         Pending => "pending",
+        /// The upload was completed and its file is ready
         Completed => "completed",
+        /// The upload was cancelled
         Cancelled => "cancelled",
+        /// The upload expired before it was completed
+        Expired => "expired",
     }
 }
 
@@ -139,6 +134,10 @@ pub struct CreateUploadRequest {
 
     /// The MIME type of the file (e.g., "application/jsonl", "text/plain")
     pub mime_type: String,
+
+    /// When the finished file expires
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_after: Option<FileExpiration>,
 }
 
 impl CreateUploadRequest {
@@ -154,7 +153,16 @@ impl CreateUploadRequest {
             purpose: purpose.into(),
             bytes,
             mime_type: mime_type.into(),
+            expires_after: None,
         }
+    }
+
+    /// Let the finished file expire this many seconds after it was created: 3600
+    /// (1 hour) to 2592000 (30 days)
+    #[must_use]
+    pub fn with_expiry(mut self, seconds: u64) -> Self {
+        self.expires_after = Some(FileExpiration::after(seconds));
+        self
     }
 
     /// Set the filename

@@ -15,9 +15,10 @@
 use std::env;
 use std::io::{self, Write};
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use futures::StreamExt;
 use openai_rust_sdk::{
+    api::responses_v2::ResponsesEventStream,
     client::OpenAIClient,
     models::{
         responses::message_types::{Message, MessageContentInput, MessageRole},
@@ -29,10 +30,11 @@ use serde_json::to_string_pretty;
 
 const DEFAULT_MCP_URL: &str = "http://localhost:8989";
 
+mod common;
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let api_key =
-        env::var("OPENAI_API_KEY").context("Set the OPENAI_API_KEY environment variable")?;
+    let api_key = common::try_get_api_key().map_err(anyhow::Error::msg)?;
     let (mcp_url, used_default_server) = match env::var("MCP_SERVER_URL") {
         Ok(url) if !url.trim().is_empty() => (url, false),
         Ok(_) | Err(env::VarError::NotPresent) => (DEFAULT_MCP_URL.to_string(), true),
@@ -55,7 +57,7 @@ async fn main() -> anyhow::Result<()> {
         "Run `cargo run --example responses_mcp_tool` to stream tool call events.".to_string(),
     );
     plan_steps.push(
-        "Watch for `tool_call` items to verify the MCP server handled the documentation lookup."
+        "Watch for `mcp_call` items to verify the MCP server handled the documentation lookup."
             .to_string(),
     );
     plan_steps.push("Review the assistant summary for the final response.".to_string());
@@ -66,9 +68,10 @@ async fn main() -> anyhow::Result<()> {
     }
     println!();
 
-    let mut builder = ToolBuilder::mcp(&mcp_label, &mcp_url)
-        .require_approval(McpApproval::Sensitive)
-        .timeout_ms(30_000);
+    // With `Always`, the response ends at an `mcp_approval_request` item, and the call runs only
+    // after a further request with an `mcp_approval_response`. Trust the server before you use
+    // `Never`.
+    let mut builder = ToolBuilder::mcp(&mcp_label, &mcp_url).require_approval(McpApproval::Never);
 
     if let Some(token) = mcp_token {
         builder = builder.header("Authorization", format!("Bearer {token}"));
@@ -88,62 +91,66 @@ async fn main() -> anyhow::Result<()> {
         "Using the docs MCP server, find the `make watch-run` workflow and summarize the steps.",
     );
 
-    let request = CreateResponseRequest::new_messages("gpt-5-chat-latest", vec![developer, user])
+    let request = CreateResponseRequest::new_messages("gpt-5.6-sol", vec![developer, user])
         .with_enhanced_tools(vec![mcp_tool])
         .with_enhanced_tool_choice(EnhancedToolChoice::Auto)
         .with_parallel_tool_calls(false)
         .with_streaming(true);
 
     let client = OpenAIClient::new(api_key)?;
-    let mut stream = client.stream_response_v2(&request).await?;
+    let stream = client.stream_response_v2(&request).await?;
 
     println!("Streaming response with MCP tool events:\n");
 
-    let mut assistant_text = String::new();
+    let summary = print_events(stream).await?;
+    println!("\nAssistant summary:\n{summary}");
 
+    Ok(())
+}
+
+/// Print the events of a stream and return the text of the answer.
+///
+/// An answer that failed, was refused or was cut off is an error.
+async fn print_events(mut stream: ResponsesEventStream) -> anyhow::Result<String> {
     while let Some(event) = stream.next().await {
-        match event? {
-            ResponseStreamEvent::OutputItemAdded { item, .. } => {
-                println!("→ Output item: {}", item.item_type);
-                if item.item_type == "tool_call" {
-                    let payload = to_string_pretty(&item)?;
-                    println!("  MCP call payload:\n{payload}");
-                }
+        let event = event.inspect_err(|_| println!())?;
+        print_event(&event)?;
+        if let Some(answer) = common::stream_end(event) {
+            let response = answer.map_err(anyhow::Error::msg)?;
+            println!("\nFinal status: {:?}", response.status);
+            if let Some(usage) = &response.usage {
+                println!(
+                    "Token usage => input: {}, output: {}, total: {}",
+                    common::show_tokens(usage.input_tokens),
+                    common::show_tokens(usage.output_tokens),
+                    common::show_tokens(usage.total_tokens)
+                );
+            } else {
+                println!("Token usage: not reported");
             }
-            ResponseStreamEvent::OutputTextDelta { delta, .. } => {
-                print!("{delta}");
-                assistant_text.push_str(&delta);
-                io::stdout().flush().ok();
-            }
-            ResponseStreamEvent::OutputTextDone { text, .. } => {
-                assistant_text = text;
-                println!("\n");
-            }
-            ResponseStreamEvent::ResponseCompleted { response, .. } => {
-                println!("\nFinal status: {:?}", response.status);
-                if let Some(usage) = response.usage {
-                    println!(
-                        "Token usage => input: {}, output: {}, total: {}",
-                        usage.input_tokens, usage.output_tokens, usage.total_tokens
-                    );
-                }
-                break;
-            }
-            ResponseStreamEvent::ResponseFailed { response, .. } => {
-                eprintln!("\nResponse failed: {:?}", response.error);
-                break;
-            }
-            ResponseStreamEvent::StreamError { error, .. } => {
-                eprintln!("\nStream error: {:?}", error.message);
-                break;
-            }
-            _ => {}
+            return Ok(response.output_text());
         }
     }
+    println!();
+    bail!("the stream ended before the answer did")
+}
 
-    if !assistant_text.is_empty() {
-        println!("\nAssistant summary:\n{assistant_text}");
+/// Print the text and the tool calls of a stream
+fn print_event(event: &ResponseStreamEvent) -> anyhow::Result<()> {
+    match event {
+        ResponseStreamEvent::OutputItemAdded { item, .. } => {
+            println!("→ Output item: {}", item.item_type);
+        }
+        // The arguments and the output are complete only now.
+        ResponseStreamEvent::OutputItemDone { item, .. } if item.item_type == "mcp_call" => {
+            println!("  MCP call payload:\n{}", to_string_pretty(item)?);
+        }
+        ResponseStreamEvent::OutputTextDelta { delta, .. } => {
+            print!("{delta}");
+            io::stdout().flush().ok();
+        }
+        ResponseStreamEvent::OutputTextDone { .. } => println!("\n"),
+        _ => {}
     }
-
     Ok(())
 }

@@ -3,6 +3,8 @@
 //! Builder patterns for creating image generation, editing, and variation requests
 //! with fluent APIs and method chaining.
 
+#![allow(deprecated)] // The DALL-E constructors stay available until they are removed.
+
 use super::common::ImageRequestCommon;
 use super::requests::{ImageEditRequest, ImageGenerationRequest, ImageVariationRequest};
 use super::types::{ImageModels, ImageQuality, ImageResponseFormat, ImageSize, ImageStyle};
@@ -26,12 +28,30 @@ impl ImageGenerationBuilder {
         }
     }
 
+    /// Use GPT Image 2.6 Sunburst, best for fine detail
+    pub fn gpt_image_sunburst(prompt: impl Into<String>) -> Self {
+        Self::new(ImageModels::GPT_IMAGE_2_6_SUNBURST, prompt)
+    }
+
+    /// Use GPT Image 2.6 Flare, best for quick iterations
+    pub fn gpt_image_flare(prompt: impl Into<String>) -> Self {
+        Self::new(ImageModels::GPT_IMAGE_2_6_FLARE, prompt)
+    }
+
     /// Use DALL-E 3 model
+    #[deprecated(
+        since = "4.0.0",
+        note = "dall-e-3 shut down on 2026-05-12; use gpt_image_sunburst"
+    )]
     pub fn dall_e_3(prompt: impl Into<String>) -> Self {
         Self::new(ImageModels::DALL_E_3, prompt)
     }
 
     /// Use DALL-E 2 model
+    #[deprecated(
+        since = "4.0.0",
+        note = "dall-e-2 shut down on 2026-05-12; use gpt_image_flare"
+    )]
     pub fn dall_e_2(prompt: impl Into<String>) -> Self {
         Self::new(ImageModels::DALL_E_2, prompt)
     }
@@ -126,7 +146,21 @@ impl ImageEditBuilder {
         }
     }
 
+    /// Use GPT Image 2.6 Sunburst, best for fine detail
+    pub fn gpt_image_sunburst(image: impl Into<String>, prompt: impl Into<String>) -> Self {
+        Self::new(ImageModels::GPT_IMAGE_2_6_SUNBURST, image, prompt)
+    }
+
+    /// Use GPT Image 2.6 Flare, best for quick iterations
+    pub fn gpt_image_flare(image: impl Into<String>, prompt: impl Into<String>) -> Self {
+        Self::new(ImageModels::GPT_IMAGE_2_6_FLARE, image, prompt)
+    }
+
     /// Use DALL-E 2 model
+    #[deprecated(
+        since = "4.0.0",
+        note = "dall-e-2 shut down on 2026-05-12; use gpt_image_flare"
+    )]
     pub fn dall_e_2(image: impl Into<String>, prompt: impl Into<String>) -> Self {
         Self::new(ImageModels::DALL_E_2, image, prompt)
     }
@@ -194,6 +228,10 @@ impl ImageVariationBuilder {
     }
 
     /// Use DALL-E 2 model
+    #[deprecated(
+        since = "4.0.0",
+        note = "image variations closed on 2026-05-12; use ImageEditBuilder"
+    )]
     pub fn dall_e_2(image: impl Into<String>) -> Self {
         Self::new(ImageModels::DALL_E_2, image)
     }

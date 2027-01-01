@@ -16,7 +16,7 @@ fn test_file_purpose_display() {
     assert_eq!(FilePurpose::Assistants.to_string(), "assistants");
     assert_eq!(FilePurpose::Batch.to_string(), "batch");
     assert_eq!(FilePurpose::UserData.to_string(), "user_data");
-    assert_eq!(FilePurpose::Responses.to_string(), "responses");
+    assert_eq!(FilePurpose::Evals.to_string(), "evals");
     assert_eq!(FilePurpose::Vision.to_string(), "vision");
     assert_eq!(
         FilePurpose::FineTuneResults.to_string(),
@@ -43,10 +43,7 @@ fn test_file_purpose_from_str() {
         FilePurpose::from_str("user_data"),
         Ok(FilePurpose::UserData)
     );
-    assert_eq!(
-        FilePurpose::from_str("responses"),
-        Ok(FilePurpose::Responses)
-    );
+    assert_eq!(FilePurpose::from_str("evals"), Ok(FilePurpose::Evals));
     assert_eq!(FilePurpose::from_str("vision"), Ok(FilePurpose::Vision));
     assert_eq!(
         FilePurpose::from_str("fine-tune-results"),
@@ -62,12 +59,13 @@ fn test_file_purpose_from_str() {
 #[test]
 fn test_file_purpose_all() {
     let all_purposes = FilePurpose::all();
-    assert_eq!(all_purposes.len(), 8);
+    assert_eq!(all_purposes.len(), 9);
     assert!(all_purposes.contains(&FilePurpose::FineTune));
     assert!(all_purposes.contains(&FilePurpose::Assistants));
     assert!(all_purposes.contains(&FilePurpose::Batch));
     assert!(all_purposes.contains(&FilePurpose::UserData));
-    assert!(all_purposes.contains(&FilePurpose::Responses));
+    assert!(all_purposes.contains(&FilePurpose::Evals));
+    assert!(all_purposes.contains(&FilePurpose::BatchOutput));
     assert!(all_purposes.contains(&FilePurpose::Vision));
     assert!(all_purposes.contains(&FilePurpose::FineTuneResults));
     assert!(all_purposes.contains(&FilePurpose::AssistantsOutput));
@@ -79,7 +77,7 @@ fn test_file_purpose_supports_text() {
     assert!(FilePurpose::Assistants.supports_text());
     assert!(FilePurpose::Batch.supports_text());
     assert!(FilePurpose::UserData.supports_text());
-    assert!(FilePurpose::Responses.supports_text());
+    assert!(FilePurpose::Evals.supports_text());
     assert!(!FilePurpose::Vision.supports_text());
     assert!(!FilePurpose::FineTuneResults.supports_text());
     assert!(!FilePurpose::AssistantsOutput.supports_text());
@@ -92,7 +90,7 @@ fn test_file_purpose_supports_images() {
     assert!(!FilePurpose::FineTune.supports_images());
     assert!(!FilePurpose::Assistants.supports_images());
     assert!(!FilePurpose::Batch.supports_images());
-    assert!(!FilePurpose::Responses.supports_images());
+    assert!(!FilePurpose::Evals.supports_images());
     assert!(!FilePurpose::FineTuneResults.supports_images());
     assert!(!FilePurpose::AssistantsOutput.supports_images());
 }
@@ -187,6 +185,8 @@ fn test_file_upload_request_validation_invalid() {
         wrong_batch.validate().unwrap_err(),
         "Batch files must be in JSONL format"
     );
+    let upper = FileUploadRequest::new(b"{}".to_vec(), "IN.JSONL".to_string(), FilePurpose::Batch);
+    assert!(upper.validate().is_ok());
 
     // Wrong extension for vision
     let wrong_vision = FileUploadRequest::new(
@@ -200,9 +200,9 @@ fn test_file_upload_request_validation_invalid() {
         "Vision files must be images (PNG, JPG, JPEG, GIF, WebP)"
     );
 
-    // File too large (>200MB)
+    // File too large (>512MB)
     let large = FileUploadRequest::new(
-        vec![0; 201 * 1024 * 1024],
+        vec![0; 513 * 1024 * 1024],
         "large.jsonl".to_string(),
         FilePurpose::FineTune,
     );
@@ -253,7 +253,8 @@ fn test_file_object_methods() {
     let file = File {
         id: "file-123".to_string(),
         object: "file".to_string(),
-        bytes: 2048,
+        bytes: Some(2048),
+        expires_at: None,
         created_at: 1_640_995_200,
         filename: "train.jsonl".to_string(),
         purpose: "fine-tune".to_string(),
@@ -276,7 +277,8 @@ fn test_file_object_methods() {
     let assistants_file = File {
         id: "file-456".to_string(),
         object: "file".to_string(),
-        bytes: 1024 * 1024 * 5,
+        bytes: Some(1024 * 1024 * 5),
+        expires_at: None,
         created_at: 1_640_995_200,
         filename: "knowledge.txt".to_string(),
         purpose: "assistants".to_string(),
@@ -292,7 +294,8 @@ fn test_file_object_methods() {
     let batch_file = File {
         id: "file-789".to_string(),
         object: "file".to_string(),
-        bytes: 1024 * 1024 * 1024 * 2,
+        bytes: Some(1024 * 1024 * 1024 * 2),
+        expires_at: None,
         created_at: 1_640_995_200,
         filename: "batch.jsonl".to_string(),
         purpose: "batch".to_string(),
@@ -324,7 +327,8 @@ fn test_file_size_human_readable() {
         let file = File {
             id: "test".to_string(),
             object: "file".to_string(),
-            bytes,
+            bytes: Some(bytes),
+            expires_at: None,
             created_at: 0,
             filename: "test.txt".to_string(),
             purpose: "user_data".to_string(),
@@ -345,7 +349,8 @@ fn create_test_files() -> Vec<File> {
         File {
             id: "file-1".to_string(),
             object: "file".to_string(),
-            bytes: 1024,
+            bytes: Some(1024),
+            expires_at: None,
             created_at: 1_640_995_200,
             filename: "train1.jsonl".to_string(),
             purpose: "fine-tune".to_string(),
@@ -355,7 +360,8 @@ fn create_test_files() -> Vec<File> {
         File {
             id: "file-2".to_string(),
             object: "file".to_string(),
-            bytes: 2048,
+            bytes: Some(2048),
+            expires_at: None,
             created_at: 1_640_995_300,
             filename: "train2.jsonl".to_string(),
             purpose: "fine-tune".to_string(),
@@ -365,7 +371,8 @@ fn create_test_files() -> Vec<File> {
         File {
             id: "file-3".to_string(),
             object: "file".to_string(),
-            bytes: 4096,
+            bytes: Some(4096),
+            expires_at: None,
             created_at: 1_640_995_400,
             filename: "knowledge.txt".to_string(),
             purpose: "assistants".to_string(),
@@ -375,7 +382,8 @@ fn create_test_files() -> Vec<File> {
         File {
             id: "file-4".to_string(),
             object: "file".to_string(),
-            bytes: 8192,
+            bytes: Some(8192),
+            expires_at: None,
             created_at: 1_640_995_500,
             filename: "batch.jsonl".to_string(),
             purpose: "batch".to_string(),
@@ -459,28 +467,24 @@ fn test_list_files_params() {
     assert!(params.purpose.is_none());
     assert!(params.limit.is_none());
     assert!(params.after.is_none());
-    assert!(params.before.is_none());
     assert!(params.order.is_none());
 
     let params = ListFilesParams::new()
         .with_purpose(FilePurpose::FineTune)
         .with_limit(20)
         .with_after("file-123".to_string())
-        .with_before("file-456".to_string())
         .with_order(SortOrder::Desc);
 
     assert_eq!(params.purpose, Some(FilePurpose::FineTune));
     assert_eq!(params.limit, Some(20));
     assert_eq!(params.after, Some("file-123".to_string()));
-    assert_eq!(params.before, Some("file-456".to_string()));
     assert_eq!(params.order, Some(SortOrder::Desc));
 
     let query_params = params.to_query_params();
-    assert_eq!(query_params.len(), 5);
+    assert_eq!(query_params.len(), 4);
     assert!(query_params.contains(&("purpose".to_string(), "fine-tune".to_string())));
     assert!(query_params.contains(&("limit".to_string(), "20".to_string())));
     assert!(query_params.contains(&("after".to_string(), "file-123".to_string())));
-    assert!(query_params.contains(&("before".to_string(), "file-456".to_string())));
     assert!(query_params.contains(&("order".to_string(), "desc".to_string())));
 }
 
@@ -548,7 +552,8 @@ fn test_file_created_at_formatted() {
     let file = File {
         id: "file-123".to_string(),
         object: "file".to_string(),
-        bytes: 1024,
+        bytes: Some(1024),
+        expires_at: None,
         created_at: 1_640_995_200, // 2022-01-01 00:00:00 UTC
         filename: "test.txt".to_string(),
         purpose: "user_data".to_string(),
@@ -556,17 +561,5 @@ fn test_file_created_at_formatted() {
         status_details: None,
     };
 
-    let formatted = file.created_at_formatted();
-    // The formatted string should contain SystemTime
-    assert!(formatted.contains("SystemTime"));
-    // On different platforms, the Debug format may vary
-    // Just ensure it's not empty and contains some time-related information
-    assert!(!formatted.is_empty());
-    // Check that it contains either the timestamp or a formatted time representation
-    assert!(
-        formatted.contains("1640995200") || // Unix-like systems may show the raw timestamp
-        formatted.contains("2022") || // Some systems might format as a date
-        formatted.len() > 10, // At minimum, it should have some content
-        "Formatted time string: {formatted}",
-    );
+    assert_eq!(file.created_at_formatted(), "2022-01-01T00:00:00Z");
 }

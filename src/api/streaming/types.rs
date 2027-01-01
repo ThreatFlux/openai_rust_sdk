@@ -15,7 +15,7 @@ pub type FunctionStream = Pin<Box<dyn Stream<Item = Result<FunctionStreamEvent>>
 /// Stream event types for fine-grained control
 #[derive(Debug, Clone)]
 pub enum StreamEventType {
-    /// Response stream has started
+    /// Response stream has started. This crate's streams don't have it: the ID is in `Completed`.
     Started {
         /// Unique identifier for the response
         response_id: String,
@@ -25,12 +25,18 @@ pub enum StreamEventType {
         /// The content fragment
         content: String,
     },
-    /// Response stream has completed successfully
+    /// The model declines to answer. Like text, a refusal can come in several pieces.
+    Refusal {
+        /// The piece of the refusal
+        refusal: String,
+    },
+    /// The answer ended. It may have been cut off: see [`ResponseResult::is_incomplete`].
     Completed {
-        /// The complete response result
+        /// The ID, model and finish reason. It has no text or refusal: collect these from the
+        /// `Delta` and `Refusal` events before it.
         response: ResponseResult,
     },
-    /// Error occurred during streaming
+    /// Error occurred during streaming. This crate's streams end with an `Err` item instead.
     Error {
         /// Error message describing what went wrong
         message: String,
@@ -59,17 +65,20 @@ pub enum FunctionStreamEvent {
         /// Incremental arguments data for the function call
         arguments_delta: String,
     },
-    /// Function call completed
+    /// Function call completed. A call that was cut off is only in the final response.
+    ///
+    /// The rest of the answer can still end early. Wait for [`Completed`](Self::Completed) and
+    /// check its response before you run the call.
     FunctionCallCompleted {
         /// The completed function call
         call: FunctionCall,
     },
-    /// Stream completed
+    /// The answer ended. It may have been cut off: see [`ResponseResult::is_incomplete`].
     Completed {
         /// The final response result
         response: ResponseResult,
     },
-    /// Error occurred
+    /// Error occurred. The streams of this crate end with an `Err` item instead.
     Error {
         /// Error message describing what went wrong
         message: String,
@@ -83,8 +92,11 @@ pub(crate) struct FunctionCallBuilder {
     pub call_id: Option<String>,
     /// Name of the function being called
     pub name: Option<String>,
-    /// JSON arguments for the function call
-    pub arguments: String,
+    /// JSON arguments of a function, or the raw input of a custom tool. `None` until a piece
+    /// has them, even if they're empty.
+    pub arguments: Option<String>,
+    /// Whether the start of the call was reported
+    pub started: bool,
 }
 
 impl FunctionCallBuilder {
@@ -93,16 +105,16 @@ impl FunctionCallBuilder {
         Self {
             call_id: None,
             name: None,
-            arguments: String::new(),
+            arguments: None,
+            started: false,
         }
     }
 
-    /// Build the final function call if complete
-    pub fn build(self) -> Option<FunctionCall> {
-        match (self.call_id, self.name) {
-            (Some(call_id), Some(name)) => Some(FunctionCall::new(call_id, name, self.arguments)),
-            _ => None,
-        }
+    /// Build the call if it has everything. If the answer was cut off, the arguments can be
+    /// missing.
+    pub fn build(self, is_cut_off: bool) -> Option<FunctionCall> {
+        let arguments = self.arguments.or_else(|| is_cut_off.then(String::new))?;
+        Some(FunctionCall::new(self.call_id?, self.name?, arguments))
     }
 }
 

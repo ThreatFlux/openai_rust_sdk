@@ -1,5 +1,8 @@
 //! # OpenAI Runs & Run Steps API Client
 //!
+//! **Closed:** OpenAI shut this API down on August 26, 2026, and every call fails. Use
+//! `ResponsesApiV2` instead.
+//!
 //! This module provides a complete implementation of OpenAI's Runs API, which allows you to
 //! execute assistants on threads with tool calling capabilities and step-by-step execution tracking.
 //!
@@ -11,7 +14,6 @@
 //! - **Thread Integration**: Create threads and runs in a single request
 //! - **Status Monitoring**: Track run progress through various status states
 //! - **Error Handling**: Comprehensive error handling with detailed messages
-//! - **Streaming Support**: Real-time updates for run execution (when available)
 //! - **Usage Tracking**: Monitor token consumption for runs and steps
 //!
 //! ## Run Lifecycle
@@ -64,18 +66,22 @@
 //!             println!("Run completed successfully!");
 //!             break;
 //!         }
-//!         openai_rust_sdk::models::runs::RunStatus::Failed => {
-//!             println!("Run failed: {:?}", run.last_error);
-//!             break;
+//!         openai_rust_sdk::models::runs::RunStatus::Queued
+//!         | openai_rust_sdk::models::runs::RunStatus::InProgress
+//!         | openai_rust_sdk::models::runs::RunStatus::Cancelling => {
+//!             tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
 //!         }
 //!         _ => {
-//!             tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+//!             println!("Run ended as {:?}: {:?}", run.status, run.last_error);
+//!             break;
 //!         }
 //!     }
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! # });
 //! ```
+
+#![allow(deprecated)] // The client stays callable until it is removed.
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
@@ -88,6 +94,10 @@ use crate::models::runs::{
 };
 
 /// `OpenAI` Runs API client for managing assistant run execution
+#[deprecated(
+    since = "4.0.0",
+    note = "the Assistants API closed on 2026-08-26; use ResponsesApiV2"
+)]
 #[derive(Debug, Clone)]
 pub struct RunsApi {
     /// HTTP client for making API requests
@@ -413,7 +423,7 @@ impl RunsApi {
         };
 
         self.http_client
-            .get_with_query(&endpoint, &query_params)
+            .get_with_query_and_beta(&endpoint, &query_params)
             .await
     }
 
@@ -448,10 +458,13 @@ impl RunsApi {
             run_id.as_ref(),
             step_id.as_ref(),
         );
-        self.http_client.get(&endpoint).await
+        self.http_client.get_with_beta(&endpoint).await
     }
 
     /// Submit tool outputs with streaming
+    ///
+    /// The API answers with an event stream, which this method can't read, so it fails.
+    /// Use the method without `_stream`.
     ///
     /// # Arguments
     ///
@@ -497,6 +510,9 @@ impl RunsApi {
 
     /// Create a run with streaming
     ///
+    /// The API answers with an event stream, which this method can't read, so it fails.
+    /// Use the method without `_stream`.
+    ///
     /// # Arguments
     ///
     /// * `thread_id` - The ID of the thread to run
@@ -534,6 +550,9 @@ impl RunsApi {
     }
 
     /// Create a thread and run with streaming
+    ///
+    /// The API answers with an event stream, which this method can't read, so it fails.
+    /// Use the method without `_stream`.
     ///
     /// # Arguments
     ///

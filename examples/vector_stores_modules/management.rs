@@ -2,9 +2,10 @@
 //!
 //! This module contains demonstrations of vector store management, listing, statistics, and error handling.
 
+use crate::common::{is_not_found, page_note, print_problem, show};
 use crate::vector_stores_modules::utilities::format_bytes;
 use openai_rust_sdk::api::vector_stores::VectorStoresApi;
-use openai_rust_sdk::error::{OpenAIError, Result};
+use openai_rust_sdk::error::Result;
 use openai_rust_sdk::models::vector_stores::{ListVectorStoresParams, VectorStoreRequest};
 
 /// Demo 8: Vector Store Management
@@ -26,7 +27,7 @@ pub async fn demo_vector_store_management(
         .await?;
 
     println!("✅ Updated vector store: {}", updated_store.id);
-    println!("   New name: {}", updated_store.name.as_ref().unwrap());
+    println!("   New name: {}", show(updated_store.name.as_ref()));
     println!("   Metadata entries: {}\n", updated_store.metadata.len());
 
     Ok(updated_store)
@@ -44,9 +45,10 @@ pub async fn demo_list_vector_stores(vector_stores_api: &VectorStoresApi) -> Res
     let stores_list = vector_stores_api
         .list_vector_stores(Some(list_params))
         .await?;
-    println!("✅ Found {} vector stores", stores_list.data.len());
+    let note = page_note(stores_list.has_more);
+    println!("✅ Found {} vector stores{note}", stores_list.data.len());
     println!(
-        "   Total usage: {}",
+        "   Total usage: {}{note}",
         format_bytes(stores_list.total_usage_bytes())
     );
 
@@ -91,18 +93,26 @@ pub async fn demo_error_handling(
         .retrieve_vector_store("vs-nonexistent")
         .await
     {
-        Ok(_) => println!("   Unexpected: Found non-existent vector store"),
-        Err(OpenAIError::ApiError { status: 404, .. }) => {
+        Ok(_) => print_problem("   Unexpected: Found non-existent vector store"),
+        Err(e) if is_not_found(&e) => {
             println!("✅ Correctly handled 404 error for non-existent vector store");
         }
-        Err(e) => println!("   Unexpected error: {e}"),
+        Err(e) => print_problem(format_args!("   Unexpected error: {e}")),
     }
 
     let exists = vector_stores_api.vector_store_exists(store_id).await?;
-    println!("✅ Vector store exists check: {exists}");
+    if exists {
+        println!("✅ Vector store exists check: {exists}");
+    } else {
+        print_problem(format_args!("❌ Vector store exists check: {exists}"));
+    }
 
     let not_exists = vector_stores_api.vector_store_exists("vs-fake123").await?;
-    println!("✅ Non-existent vector store check: {not_exists}\n");
+    if not_exists {
+        print_problem("❌ Found a vector store that doesn't exist\n");
+    } else {
+        println!("✅ Non-existent vector store check: {not_exists}\n");
+    }
 
     Ok(())
 }

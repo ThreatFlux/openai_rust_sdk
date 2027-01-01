@@ -4,6 +4,7 @@
 
 /// Types of completions a model supports
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum CompletionType {
     /// Text completion (legacy)
     Text,
@@ -19,11 +20,20 @@ pub enum CompletionType {
     Embeddings,
     /// Moderation
     Moderation,
+    /// Video generation
+    Video,
 }
 
 /// Model family categorization
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ModelFamily {
+    /// GPT-6 series models
+    GPT6,
+    /// GPT-5 series models
+    GPT5,
+    /// o-series reasoning models, such as o3
+    OSeries,
     /// GPT-4 series models
     GPT4,
     /// GPT-4 Turbo models
@@ -35,6 +45,18 @@ pub enum ModelFamily {
     /// DALL-E image generation models
     #[allow(clippy::upper_case_acronyms)]
     DALLE,
+    /// GPT Image models
+    GPTImage,
+    /// Sora video generation models
+    Sora,
+    /// Realtime API models
+    Realtime,
+    /// Live API models
+    Live,
+    /// Speech-to-text models of the GPT series, such as `gpt-transcribe`
+    Transcribe,
+    /// Chat models that take and give audio, such as `gpt-audio-1.5`
+    Audio,
     /// Whisper audio models
     Whisper,
     /// TTS (Text-to-Speech) models
@@ -59,29 +81,4 @@ pub enum ModelTier {
     Premium,
     /// Cutting-edge/experimental models
     Experimental,
-}
-
-/// Internal enum to categorize model types for capability determination
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum ModelType {
-    /// GPT-4o series models
-    Gpt4o,
-    /// GPT-4 Turbo models
-    Gpt4Turbo,
-    /// GPT-4 models
-    Gpt4,
-    /// GPT-3.5 models
-    Gpt35,
-    /// DALL-E image generation models
-    Dalle,
-    /// Whisper audio models
-    Whisper,
-    /// TTS (Text-to-Speech) models
-    Tts,
-    /// Embedding models
-    Embedding,
-    /// Moderation models
-    Moderation,
-    /// Legacy/unknown models
-    Legacy,
 }

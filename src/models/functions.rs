@@ -1,3 +1,4 @@
+use crate::error::read_json;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
 use serde_json::Value;
@@ -67,7 +68,7 @@ pub struct CustomTool {
 }
 
 /// Grammar specification for custom tools
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
 #[serde(tag = "type")]
 pub enum Grammar {
     /// Lark grammar syntax
@@ -89,7 +90,7 @@ pub enum Grammar {
 
 /// Tool choice configuration
 #[derive(Debug, Clone, Ser, De)]
-#[serde(untagged)]
+#[serde(rename_all = "lowercase")]
 pub enum ToolChoice {
     /// Let the model choose automatically
     Auto,
@@ -98,8 +99,10 @@ pub enum ToolChoice {
     /// Don't use any tools
     None,
     /// Force a specific function to be called
+    #[serde(untagged)]
     Function(FunctionToolSelection),
     /// Only allow specific tools
+    #[serde(untagged)]
     AllowedTools(AllowedToolSelection),
 }
 
@@ -304,7 +307,7 @@ impl FunctionCall {
 
     /// Parse the arguments as JSON
     pub fn parse_arguments<T: serde::de::DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
-        serde_json::from_str(&self.arguments)
+        read_json(&self.arguments)
     }
 
     /// Get arguments as a JSON Value

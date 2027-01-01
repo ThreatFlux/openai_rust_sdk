@@ -5,6 +5,9 @@
 //! These tests cover all aspects of run management, tool calling, step tracking,
 //! status monitoring, and error handling.
 
+#![allow(deprecated)] // Closed APIs keep their wire tests until they are removed.
+
+use openai_rust_sdk::api::common::ApiClientConstructors;
 use openai_rust_sdk::api::runs::RunsApi;
 use openai_rust_sdk::models::assistants::AssistantTool;
 use openai_rust_sdk::models::runs::{
@@ -444,3 +447,20 @@ async fn test_list_run_steps_integration() {
     }
 }
 */
+
+#[tokio::test]
+async fn run_steps_are_requested_with_the_beta_header() {
+    use wiremock::matchers::{header, method, path_regex};
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(method("GET"))
+        .and(path_regex("^/v1/threads/t/runs/r/steps"))
+        .and(header("OpenAI-Beta", "assistants=v2"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let api = RunsApi::new_with_base_url("test-key".to_string(), server.uri()).unwrap();
+    // The replies aren't run steps. Only the requests count here.
+    let _ = api.list_run_steps("t", "r", None).await;
+    let _ = api.retrieve_run_step("t", "r", "s").await;
+}

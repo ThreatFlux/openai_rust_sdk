@@ -60,7 +60,7 @@ dev-setup: ## Install development tools
 	@cargo install cargo-audit --locked --version 0.23.0
 	@cargo install cargo-deny --locked --version 0.22.3
 	@cargo install cargo-cyclonedx --locked --version 0.5.10
-	@cargo install cargo-hack --locked --version 0.6.47
+	@cargo install cargo-hack --locked --version 0.6.48
 	@python3 -m pip install --user pre-commit==4.7.0
 	@echo "$(GREEN)Development tools installed!$(NC)"
 
@@ -131,6 +131,7 @@ lint-fix: ## Run clippy and apply fixes
 test: ## Run all tests
 	@echo "$(CYAN)Running tests...$(NC)"
 	@$(CARGO) test --locked --all-features
+	@$(CARGO) test --locked --all-features --examples
 	@echo "$(GREEN)Tests passed!$(NC)"
 
 .PHONY: test-verbose

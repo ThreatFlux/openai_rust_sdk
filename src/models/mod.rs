@@ -4,17 +4,34 @@ pub mod common;
 pub mod common_builder;
 /// Shared traits and implementations to eliminate model duplication
 pub mod shared_traits;
+/// Macros for wire types
+pub(crate) mod wire;
+
+/// List pages, deletion replies, secrets and update fields of the newer APIs
+pub mod shapes;
 
 /// Administration API models for managing users, invites, projects, and more
 pub mod admin;
+/// Agents API models: agents, sessions, environments, automations and stores
+pub mod agents;
 /// Assistants models for AI assistant creation and management
 pub mod assistants;
 /// Audio models for text-to-speech, transcription, and translation
 pub mod audio;
+/// Stored chat completions and token usage
+pub mod chat_completions;
+/// ChatKit models: sessions for chat frontends, and their threads
+pub mod chatkit;
+/// Models of the legacy Completions API
+pub mod completions;
 /// Container management models for Code Interpreter
 pub mod containers;
+/// Content provenance check models
+pub mod content_provenance;
 /// Conversations API models for conversation and item management
 pub mod conversations;
+/// Decisions models: questions, answers and probabilities
+pub mod decisions;
 /// Embeddings models for vector representations
 pub mod embeddings;
 /// Evals models for evaluation management and runs
@@ -27,8 +44,10 @@ pub mod fine_tuning;
 pub mod functions;
 /// GPT-5 specific models and configuration
 pub mod gpt5;
-/// Images models for DALL-E image generation, editing, and variations
+/// Images models for image generation and editing
 pub mod images;
+/// Live models: voice sessions, phone calls and their events
+pub mod live;
 /// Models API for listing and retrieving model information
 #[allow(clippy::module_inception)]
 pub mod models;
@@ -36,9 +55,9 @@ pub mod models;
 pub mod moderations;
 /// Modular moderations models for content policy classification
 pub mod moderations_modular;
-/// Current REST models for ephemeral Realtime sessions
+/// Realtime API models: sessions, items, events, client secrets and translation
 pub mod realtime;
-/// Real-time audio models for WebRTC streaming
+/// Local audio buffers and statistics for Realtime
 pub mod realtime_audio;
 /// Response models and data structures
 pub mod responses;
@@ -52,8 +71,12 @@ pub mod skills;
 pub mod threads;
 /// Comprehensive tools support (web search, file search, MCP, etc.)
 pub mod tools;
+/// Shared shape of server-sent event enums
+pub(crate) mod typed_events;
 /// Uploads models for multipart large file uploads
 pub mod uploads;
+/// Vault models: credentials for agent sessions
+pub mod vaults;
 /// Vector stores models for RAG and knowledge management
 pub mod vector_stores;
 /// Videos (Sora) models for AI video generation
@@ -87,16 +110,21 @@ pub use audio::types as audio_types;
 pub use audio::{
     AudioFormat, AudioModels, AudioSpeechRequest, AudioSpeechResponse, AudioTranscriptionRequest,
     AudioTranscriptionResponse, AudioTranslationRequest, AudioTranslationResponse,
-    TimestampGranularity, TranscriptionFormat, Voice,
+    DiarizedTranscription, TimestampGranularity, TranscriptionFormat, TranscriptionStreamEvent,
+    TranscriptionUsage, Voice,
 };
 
 // Containers API
 pub use containers::*;
 
+// Content provenance API
+pub use content_provenance::{ContentProvenanceCheck, ProvenanceOutcome, ProvenanceResult};
+
 // Conversations API
 pub use conversations::{
-    Conversation, ConversationDeleteResponse, ConversationItem, ConversationItemList,
-    CreateConversationItemRequest, CreateConversationRequest, ListConversationItemsParams,
+    Conversation, ConversationContent, ConversationDeleteResponse, ConversationInclude,
+    ConversationInputItem, ConversationItem, ConversationItemList, CreateConversationItemRequest,
+    CreateConversationRequest, CreateConversationWithItemsRequest, ListConversationItemsParams,
     UpdateConversationRequest,
 };
 
@@ -137,8 +165,10 @@ pub use images::builders as image_builders;
 pub use images::requests as image_requests;
 pub use images::types as image_types;
 pub use images::{
-    ImageData, ImageEditRequest, ImageGenerationRequest, ImageModels, ImageQuality, ImageResponse,
-    ImageResponseFormat, ImageSize, ImageStyle, ImageVariationRequest,
+    ImageBackground, ImageData, ImageEditRequest, ImageGenerationRequest, ImageModels,
+    ImageOptions, ImageOutputFormat, ImageQuality, ImageReference, ImageReferenceEditRequest,
+    ImageResponse, ImageResponseFormat, ImageSize, ImageStreamEvent, ImageStyle, ImageUsage,
+    ImageVariationRequest,
 };
 
 // Models API - explicit exports to avoid conflicts
@@ -187,9 +217,8 @@ pub use runs::{
 
 // Skills API
 pub use skills::{
-    CreateSkillRequest, CreateSkillVersionRequest, ListSkillVersionsParams, ListSkillsParams,
-    Skill, SkillContent, SkillDeleteResponse, SkillList, SkillVersion, SkillVersionContent,
-    SkillVersionList, UpdateSkillRequest,
+    ListSkillVersionsParams, ListSkillsParams, Skill, SkillDeleteResponse, SkillFile, SkillList,
+    SkillUpload, SkillVersion, SkillVersionList, UpdateSkillRequest,
 };
 
 // Threads API
@@ -202,10 +231,10 @@ pub use threads::{
 
 // Tools API
 pub use tools::{
-    CodeInterpreterBuilder, CodeInterpreterConfig, ComputerUseBuilder, ComputerUseConfig,
-    EnhancedTool, EnhancedToolChoice, FileSearchBuilder, FileSearchConfig, FunctionBuilder,
-    FunctionTool, ImageGenerationConfig, ImageGenerationToolBuilder, McpApproval, McpBuilder,
-    McpTool, SearchFilters, SpecificToolChoice, ToolBuilder, WebSearchBuilder, WebSearchConfig,
+    CodeInterpreterBuilder, CodeInterpreterConfig, EnhancedTool, EnhancedToolChoice,
+    FileSearchBuilder, FileSearchConfig, FunctionBuilder, FunctionTool, ImageGenerationConfig,
+    ImageGenerationToolBuilder, McpApproval, McpBuilder, McpTool, SearchFilters,
+    SpecificToolChoice, ToolBuilder, WebSearchBuilder, WebSearchConfig,
 };
 
 // Uploads API

@@ -1,44 +1,88 @@
 //! Types and enums for the OpenAI Batch API
 
+use crate::models::wire::open_enum;
 use crate::{De, Ser};
 use serde::{Deserialize, Serialize};
 
-/// Batch status enumeration
-#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
-#[serde(rename_all = "snake_case")]
-pub enum BatchStatus {
-    /// The input file is being validated before the batch can begin
-    Validating,
-    /// The input file has failed the validation process
-    Failed,
-    /// The input file was successfully validated and the batch is currently being run
-    InProgress,
-    /// The batch has completed and the results are being prepared
-    Finalizing,
-    /// The batch has been completed and the results are ready
-    Completed,
-    /// The batch was not able to be completed within the 24-hour time window
-    Expired,
-    /// The batch is being cancelled (may take up to 10 minutes)
-    Cancelling,
-    /// The batch was cancelled
-    Cancelled,
+open_enum! {
+    /// Batch status enumeration
+    BatchStatus {
+        /// The input file is being validated before the batch can begin
+        Validating => "validating",
+        /// The input file has failed the validation process
+        Failed => "failed",
+        /// The input file was successfully validated and the batch is currently being run
+        InProgress => "in_progress",
+        /// The batch has completed and the results are being prepared
+        Finalizing => "finalizing",
+        /// The batch has been completed and the results are ready
+        Completed => "completed",
+        /// The batch was not able to be completed within the 24-hour time window
+        Expired => "expired",
+        /// The batch is being cancelled (may take up to 10 minutes)
+        Cancelling => "cancelling",
+        /// The batch was cancelled
+        Cancelled => "cancelled",
+    }
 }
 
-impl std::fmt::Display for BatchStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let status = match self {
-            Self::Validating => "validating",
-            Self::Failed => "failed",
-            Self::InProgress => "in_progress",
-            Self::Finalizing => "finalizing",
-            Self::Completed => "completed",
-            Self::Expired => "expired",
-            Self::Cancelling => "cancelling",
-            Self::Cancelled => "cancelled",
-        };
-        write!(f, "{status}")
+open_enum! {
+    /// Endpoints whose requests can run in a batch
+    BatchEndpoint {
+        /// Responses
+        Responses => "/v1/responses",
+        /// Chat completions
+        ChatCompletions => "/v1/chat/completions",
+        /// Embeddings, at most 50,000 inputs in one batch
+        Embeddings => "/v1/embeddings",
+        /// Legacy completions
+        Completions => "/v1/completions",
+        /// Moderations
+        Moderations => "/v1/moderations",
+        /// Image generation
+        ImageGenerations => "/v1/images/generations",
+        /// Image edits
+        ImageEdits => "/v1/images/edits",
     }
+}
+
+impl From<BatchEndpoint> for String {
+    fn from(endpoint: BatchEndpoint) -> Self {
+        endpoint.to_string()
+    }
+}
+
+/// Tokens used by a batch
+#[derive(Debug, Clone, PartialEq, Eq, Ser, De)]
+pub struct BatchUsage {
+    /// Input tokens
+    pub input_tokens: u64,
+    /// Breakdown of the input tokens
+    #[serde(default)]
+    pub input_tokens_details: BatchInputTokensDetails,
+    /// Output tokens
+    pub output_tokens: u64,
+    /// Breakdown of the output tokens
+    #[serde(default)]
+    pub output_tokens_details: BatchOutputTokensDetails,
+    /// All tokens
+    pub total_tokens: u64,
+}
+
+/// Breakdown of a batch's input tokens
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Ser, De)]
+pub struct BatchInputTokensDetails {
+    /// Tokens read from the prompt cache
+    #[serde(default)]
+    pub cached_tokens: u64,
+}
+
+/// Breakdown of a batch's output tokens
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Ser, De)]
+pub struct BatchOutputTokensDetails {
+    /// Tokens used for reasoning
+    #[serde(default)]
+    pub reasoning_tokens: u64,
 }
 
 /// Information about a YARA rule extracted from batch results
@@ -61,7 +105,7 @@ impl YaraRuleInfo {
 }
 
 /// Request counts for batch processing
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct BatchRequestCounts {
     /// Total number of requests in the batch
     pub total: u32,

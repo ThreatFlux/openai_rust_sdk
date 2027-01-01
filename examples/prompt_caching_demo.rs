@@ -8,7 +8,8 @@
 //! # Prompt Caching Demo
 //!
 //! This example demonstrates how to optimize prompts for caching to reduce
-//! latency by up to 80% and costs by up to 75%.
+//! latency and costs. Cached input tokens have a lower price, which depends on the
+//! model.
 //!
 //! Prompt caching works automatically for prompts ≥1024 tokens and caches
 //! in 128-token increments. Cache hits require exact prefix matches.
@@ -21,12 +22,14 @@
 
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, responses::ResponsesApi},
-    models::responses::{Message, ResponseRequest},
+    models::responses::{Message, ResponseRequest, ResponseResult},
 };
-use std::{env, time::Instant};
+use std::time::Instant;
 use tokio::time::{Duration, sleep};
 
-// Static system prompt that will be cached (>1024 tokens)
+mod common;
+
+// Static part of the system prompt. `system_prompt` makes it long enough for the cache.
 const SYSTEM_PROMPT: &str = r"
 You are an advanced AI assistant specialized in data analysis, programming, and scientific research.
 Your capabilities include:
@@ -90,8 +93,7 @@ When writing code:
 - Consider edge cases and boundary conditions
 - Provide complexity analysis for algorithms
 
-This extensive system prompt ensures that we meet the 1024 token minimum for caching
-and provides consistent behavior across all requests. The static nature of this prompt
+This system prompt provides consistent behavior across all requests. The static nature of this prompt
 makes it ideal for caching, as it will be reused across multiple API calls.
 ";
 
@@ -110,26 +112,102 @@ User: "Explain quantum entanglement"
 Assistant: "Quantum entanglement is a phenomenon where quantum particles become correlated in such a way that the quantum state of each particle cannot be described independently. Let me explain the key concepts, mathematical formulation, and practical applications."
 "#;
 
-/// Helper function to calculate cache statistics
-fn calculate_cache_stats(timings: &[Duration], total_cached_tokens: u32, total_prompt_tokens: u32) {
-    let avg_first_latency = timings[0].as_millis() as f64;
-    let avg_cached_latency = timings[1..]
+/// The system prompt, repeated to pass the 1024 tokens that a prompt needs to be cached
+fn system_prompt() -> String {
+    SYSTEM_PROMPT.repeat(4)
+}
+
+/// Tokens read from the cache. `None` if the reply doesn't report them.
+fn cached_tokens(response: &ResponseResult) -> Option<u32> {
+    let details = response.usage.as_ref()?.prompt_tokens_details.as_ref()?;
+    details.cached_tokens
+}
+
+/// Cached tokens and hit rate as text
+fn show_cache(response: &ResponseResult) -> String {
+    let prompt_tokens = response
+        .usage
+        .as_ref()
+        .map_or(0, |usage| usage.prompt_tokens);
+    match cached_tokens(response) {
+        None => "not reported".to_string(),
+        Some(cached) if prompt_tokens == 0 => format!("{cached} tokens"),
+        Some(cached) => format!(
+            "{cached} tokens ({:.1}% hit rate)",
+            response.cache_hit_rate()
+        ),
+    }
+}
+
+/// A repeated request
+struct Sample {
+    latency_ms: f64,
+    prompt_tokens: u32,
+    cached_tokens: Option<u32>,
+}
+
+/// What to add to a figure if only a part of the replies reported it
+fn reported_note(reported: usize, all: usize) -> String {
+    if reported == all {
+        String::new()
+    } else {
+        format!(" (only {reported} of {all} replies report it)")
+    }
+}
+
+/// Print the statistics of requests, of which the first fills the cache
+fn print_cache_stats(samples: &[Sample]) {
+    let first_latency = samples[0].latency_ms;
+    let later = samples[1..].iter();
+    let later: Vec<_> = later
+        .filter(|sample| sample.cached_tokens.is_some())
+        .collect();
+    let hits: Vec<_> = later
         .iter()
-        .map(|d| d.as_millis() as f64)
-        .sum::<f64>()
-        / (timings.len() - 1) as f64;
-    let latency_reduction = ((avg_first_latency - avg_cached_latency) / avg_first_latency) * 100.0;
+        .filter(|sample| sample.cached_tokens.is_some_and(|cached| cached > 0))
+        .collect();
 
     println!("\n📈 Caching Statistics:");
-    println!("  • Average first request latency: {avg_first_latency:.0}ms");
-    println!("  • Average cached request latency: {avg_cached_latency:.0}ms");
-    println!("  • Latency reduction: {latency_reduction:.1}%");
-    println!(
-        "  • Total tokens cached: {}/{} ({:.1}%)",
-        total_cached_tokens,
-        total_prompt_tokens,
-        (total_cached_tokens as f64 / total_prompt_tokens as f64) * 100.0
-    );
+    println!("  • First request latency: {first_latency:.0}ms");
+    if later.is_empty() {
+        println!("  • Later cache hits: not reported");
+    } else {
+        let note = reported_note(later.len(), samples.len() - 1);
+        println!("  • Later cache hits: {}/{}{note}", hits.len(), later.len());
+    }
+    if !hits.is_empty() {
+        let sum: f64 = hits.iter().map(|sample| sample.latency_ms).sum();
+        let hit_latency = sum / hits.len() as f64;
+        let reduction = (first_latency - hit_latency) / first_latency * 100.0;
+        println!("  • Average latency with a cache hit: {hit_latency:.0}ms");
+        println!("  • Latency reduction: {reduction:.1}%");
+    }
+
+    let reported = || {
+        samples
+            .iter()
+            .filter(|sample| sample.cached_tokens.is_some() && sample.prompt_tokens > 0)
+    };
+    let prompt: u32 = reported().map(|sample| sample.prompt_tokens).sum();
+    let cached: u32 = reported().filter_map(|sample| sample.cached_tokens).sum();
+    if prompt == 0 {
+        println!("  • Total tokens cached: not reported");
+    } else {
+        let share = f64::from(cached) / f64::from(prompt) * 100.0;
+        let note = reported_note(reported().count(), samples.len());
+        println!("  • Total tokens cached: {cached}/{prompt} ({share:.1}%){note}");
+    }
+}
+
+/// Say so if an answer isn't whole. The demo shows only the figures of its answers, which hold
+/// for an answer that was cut off too.
+fn check_answer(response: &ResponseResult) {
+    if !common::is_whole(response) {
+        common::print_problem(format_args!(
+            "  ⚠️ This answer isn't whole: {}",
+            common::answer_start(response, 60)
+        ));
+    }
 }
 
 /// Demonstrates basic prompt caching with repeated requests
@@ -137,46 +215,35 @@ async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error
     println!("📊 Example 1: Basic Prompt Caching");
     println!("──────────────────────────────────");
     println!("Making 5 identical requests to demonstrate caching...\n");
-
-    let mut total_cached_tokens = 0;
-    let mut total_prompt_tokens = 0;
-    let mut timings = Vec::new();
+    let mut samples = Vec::new();
 
     for i in 1..=5 {
         let start = Instant::now();
 
         let request = ResponseRequest::new_messages(
-            "gpt-4o-mini",
+            "gpt-6-luna",
             vec![
-                Message::developer(SYSTEM_PROMPT),
+                Message::developer(system_prompt()),
                 Message::user("What are the key principles of effective data visualization?"),
             ],
         )
-        .with_max_tokens(200)
-        .with_temperature(0.7);
+        .with_max_tokens(2000);
 
         let response = api.create_response(&request).await?;
-        let elapsed = start.elapsed();
-        timings.push(elapsed);
+        let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let usage = response.usage.as_ref();
+        let prompt_tokens = usage.map_or(0, |usage| usage.prompt_tokens);
+        samples.push(Sample {
+            latency_ms,
+            prompt_tokens,
+            cached_tokens: cached_tokens(&response),
+        });
 
-        if let Some(usage) = &response.usage {
-            let cached = response.cached_tokens();
-            total_cached_tokens += cached;
-            total_prompt_tokens += usage.prompt_tokens;
-
-            println!("Request #{i}: ");
-            println!("  ⏱️  Latency: {:.2}ms", elapsed.as_millis());
-            println!("  📝 Prompt tokens: {}", usage.prompt_tokens);
-            println!(
-                "  ✅ Cached tokens: {} ({:.1}% hit rate)",
-                cached,
-                response.cache_hit_rate()
-            );
-            println!(
-                "  💰 Cost savings: ~{:.1}%",
-                if cached > 0 { 75.0 } else { 0.0 }
-            );
-        }
+        println!("Request #{i}: ");
+        println!("  ⏱️  Latency: {latency_ms:.0}ms");
+        println!("  📝 Prompt tokens: {}", common::show_tokens(prompt_tokens));
+        println!("  💾 Cached: {}", show_cache(&response));
+        check_answer(&response);
 
         // Small delay between requests
         if i < 5 {
@@ -184,7 +251,7 @@ async fn demo_basic_caching(api: &ResponsesApi) -> Result<(), Box<dyn std::error
         }
     }
 
-    calculate_cache_stats(&timings, total_cached_tokens, total_prompt_tokens);
+    print_cache_stats(&samples);
     Ok(())
 }
 
@@ -214,14 +281,14 @@ async fn demo_cache_key_routing(api: &ResponsesApi) -> Result<(), Box<dyn std::e
         let start = Instant::now();
 
         let request = ResponseRequest::new_messages(
-            "gpt-4o-mini",
+            "gpt-6-luna",
             vec![
-                Message::developer(SYSTEM_PROMPT),
+                Message::developer(system_prompt()),
                 Message::developer(EXAMPLES),
                 Message::user(question),
             ],
         )
-        .with_max_tokens(150)
+        .with_max_tokens(2000)
         .with_prompt_cache_key(cache_key);
 
         let response = api.create_response(&request).await?;
@@ -232,11 +299,8 @@ async fn demo_cache_key_routing(api: &ResponsesApi) -> Result<(), Box<dyn std::e
             &question[..question.len().min(40)]
         );
         println!("  ⏱️  Latency: {:.2}ms", start.elapsed().as_millis());
-        println!(
-            "  ✅ Cached tokens: {} ({:.1}% hit rate)",
-            response.cached_tokens(),
-            response.cache_hit_rate()
-        );
+        println!("  💾 Cached: {}", show_cache(&response));
+        check_answer(&response);
         println!();
 
         sleep(Duration::from_millis(200)).await;
@@ -254,11 +318,11 @@ async fn test_structured_request(
     let start = Instant::now();
     let response = api.create_response(request).await?;
     println!(
-        "  {label}: {:.2}ms, {} cached tokens ({:.1}% hit rate)",
+        "  {label}: {:.2}ms, cached: {}",
         start.elapsed().as_millis(),
-        response.cached_tokens(),
-        response.cache_hit_rate()
+        show_cache(&response)
     );
+    check_answer(&response);
     Ok(())
 }
 
@@ -304,35 +368,36 @@ async fn test_poorly_structured_prompts(
         "What are best practices for database design?",
     );
     test_structured_request(api, &poor_structured2, "Second request").await?;
-    println!("  ⚠️  Note: Poor structure prevents effective caching!");
+    println!("\n💡 Tip: only the start that two prompts share can come from the cache, so put");
+    println!("   the text that changes, such as a timestamp, at the end.");
 
     Ok(())
 }
 
 fn create_well_structured_request(query: &str) -> ResponseRequest {
     ResponseRequest::new_messages(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         vec![
-            Message::developer(SYSTEM_PROMPT),
+            Message::developer(system_prompt()),
             Message::developer(EXAMPLES),
             Message::user(format!("Current timestamp: 2024-03-20 14:23:45. {}", query)),
         ],
     )
-    .with_max_tokens(150)
+    .with_max_tokens(2000)
     .with_prompt_cache_key("structured-v1")
 }
 
 fn create_poorly_structured_request(timestamp: &str, query: &str) -> ResponseRequest {
     ResponseRequest::new_messages(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         vec![
             Message::developer(&SYSTEM_PROMPT[..512]),
             Message::user(format!("Current timestamp: 2024-03-20 {}", timestamp)),
-            Message::developer(&SYSTEM_PROMPT[512..]),
+            Message::developer(system_prompt()),
             Message::user(query),
         ],
     )
-    .with_max_tokens(150)
+    .with_max_tokens(2000)
 }
 
 /// Demonstrates cache persistence timing
@@ -342,23 +407,24 @@ async fn demo_cache_persistence(api: &ResponsesApi) -> Result<(), Box<dyn std::e
     println!("Testing cache persistence over time...\n");
 
     let persistence_request = ResponseRequest::new_messages(
-        "gpt-4o-mini",
+        "gpt-6-luna",
         vec![
-            Message::developer(SYSTEM_PROMPT),
+            Message::developer(system_prompt()),
             Message::user("Explain the concept of cache persistence"),
         ],
     )
-    .with_max_tokens(100)
+    .with_max_tokens(2000)
     .with_prompt_cache_key("persistence-test");
 
     // Initial request
     let start = Instant::now();
     let response = api.create_response(&persistence_request).await?;
     println!(
-        "Initial request: {:.2}ms, {} cached tokens",
+        "Initial request: {:.2}ms, cached: {}",
         start.elapsed().as_millis(),
-        response.cached_tokens()
+        show_cache(&response)
     );
+    check_answer(&response);
 
     // Test at different intervals
     let intervals = vec![
@@ -377,12 +443,12 @@ async fn demo_cache_persistence(api: &ResponsesApi) -> Result<(), Box<dyn std::e
         let start = Instant::now();
         let response = api.create_response(&persistence_request).await?;
         println!(
-            "  {} - Latency: {:.2}ms, Cached: {} tokens ({:.1}% hit)",
+            "  {} - Latency: {:.2}ms, Cached: {}",
             label,
             start.elapsed().as_millis(),
-            response.cached_tokens(),
-            response.cache_hit_rate()
+            show_cache(&response)
         );
+        check_answer(&response);
     }
 
     Ok(())
@@ -394,61 +460,35 @@ async fn demo_conversation_caching(api: &ResponsesApi) -> Result<(), Box<dyn std
     println!("──────────────────────────────────────────────");
     println!("Demonstrating cache benefits in conversations...\n");
 
-    let mut conversation = vec![
-        Message::developer(SYSTEM_PROMPT),
-        Message::user("Let's discuss machine learning. What is supervised learning?"),
-    ];
-
-    // First turn
-    let start = Instant::now();
-    let request = ResponseRequest::new_messages("gpt-4o-mini", conversation.clone())
-        .with_max_tokens(150)
-        .with_prompt_cache_key("conversation-ml");
-
-    let response = api.create_response(&request).await?;
-    println!(
-        "Turn 1 - Latency: {:.2}ms, Cached: {} tokens",
-        start.elapsed().as_millis(),
-        response.cached_tokens()
-    );
-
-    // Add response to conversation
-    conversation.push(Message::assistant(response.output_text()));
-    conversation.push(Message::user("What about unsupervised learning?"));
-
-    // Second turn (should benefit from caching)
-    let start = Instant::now();
-    let request = ResponseRequest::new_messages("gpt-4o-mini", conversation.clone())
-        .with_max_tokens(150)
-        .with_prompt_cache_key("conversation-ml");
-
-    let response = api.create_response(&request).await?;
-    println!(
-        "Turn 2 - Latency: {:.2}ms, Cached: {} tokens ({:.1}% hit)",
-        start.elapsed().as_millis(),
-        response.cached_tokens(),
-        response.cache_hit_rate()
-    );
-
-    // Add response and continue
-    conversation.push(Message::assistant(response.output_text()));
-    conversation.push(Message::user(
+    let questions = [
+        "Let's discuss machine learning. What is supervised learning?",
+        "What about unsupervised learning?",
         "Can you give examples of reinforcement learning?",
-    ));
+    ];
+    let mut conversation = vec![Message::developer(system_prompt())];
 
-    // Third turn
-    let start = Instant::now();
-    let request = ResponseRequest::new_messages("gpt-4o-mini", conversation.clone())
-        .with_max_tokens(150)
-        .with_prompt_cache_key("conversation-ml");
+    // Later turns should benefit from caching
+    for (turn, question) in (1..).zip(questions) {
+        conversation.push(Message::user(question));
+        let start = Instant::now();
+        let request = ResponseRequest::new_messages("gpt-6-luna", conversation.clone())
+            .with_max_tokens(2000)
+            .with_prompt_cache_key("conversation-ml");
 
-    let response = api.create_response(&request).await?;
-    println!(
-        "Turn 3 - Latency: {:.2}ms, Cached: {} tokens ({:.1}% hit)",
-        start.elapsed().as_millis(),
-        response.cached_tokens(),
-        response.cache_hit_rate()
-    );
+        let response = api.create_response(&request).await?;
+        println!(
+            "Turn {turn} - Latency: {:.2}ms, Cached: {}",
+            start.elapsed().as_millis(),
+            show_cache(&response)
+        );
+
+        if !common::is_whole(&response) {
+            println!("⚠️ The conversation ends here, since this answer isn't whole:");
+            println!("{}", common::checked_answer(&response));
+            break;
+        }
+        conversation.push(Message::assistant(response.output_text()));
+    }
 
     Ok(())
 }
@@ -465,19 +505,16 @@ fn print_summary() {
     println!("6. ✅ Reuse the same prompt structure across requests");
     println!("7. ✅ Monitor cache metrics to optimize performance");
     println!();
-    println!("💡 Benefits achieved:");
-    println!("   • Latency reduction: Up to 80%");
-    println!("   • Cost reduction: Up to 75%");
-    println!("   • No additional fees or code changes required");
-    println!("   • Works with gpt-4o and newer models");
+    println!("💡 Benefits when the prompt is cached:");
+    println!("   • Lower latency for the cached prefix");
+    println!("   • Lower price for cached input tokens");
+    println!("   • No code changes required, though some models bill cache writes");
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Get API key from environment
-    let api_key = env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here"
-    })?;
+    let api_key = common::try_get_api_key()?;
 
     println!("🚀 Prompt Caching Demo");
     println!("======================");
@@ -495,5 +532,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Print summary
     print_summary();
 
-    Ok(())
+    Ok(common::finish()?)
 }

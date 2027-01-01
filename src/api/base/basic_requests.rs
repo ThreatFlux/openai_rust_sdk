@@ -11,7 +11,9 @@ impl HttpClient {
     where
         T: DeserializeOwned,
     {
-        let response = self.client().get(url).headers(headers).send().await?;
+        let response = self
+            .send_managed(self.client().get(url).headers(headers))
+            .await?;
         self.handle_response(response).await
     }
 
@@ -27,11 +29,7 @@ impl HttpClient {
         B: serde::Serialize,
     {
         let response = self
-            .client()
-            .post(url)
-            .headers(headers)
-            .json(body)
-            .send()
+            .send_managed(self.client().post(url).headers(headers).json(body))
             .await?;
         self.handle_response(response).await
     }
@@ -41,7 +39,9 @@ impl HttpClient {
     where
         T: DeserializeOwned,
     {
-        let response = self.client().delete(url).headers(headers).send().await?;
+        let response = self
+            .send_managed(self.client().delete(url).headers(headers))
+            .await?;
         self.handle_response(response).await
     }
 

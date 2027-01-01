@@ -43,7 +43,8 @@ impl ExpirationPolicy {
     ///
     /// # Arguments
     ///
-    /// * `anchor` - The anchor timestamp ("`last_active_at`" or "`created_at`")
+    /// * `anchor` - The anchor timestamp. The API takes only `last_active_at` today, which
+    ///   [`new_days`](Self::new_days) sets.
     /// * `days` - Number of days after the anchor when the vector store expires
     pub fn new_with_anchor(anchor: impl Into<String>, days: u32) -> Self {
         Self {
@@ -75,13 +76,14 @@ impl FileCounts {
         Self::default()
     }
 
-    /// Check if all files have been processed (completed or failed)
+    /// Check if all files have been processed (completed or failed). True when there are none.
     #[must_use]
     pub fn is_processing_complete(&self) -> bool {
         self.in_progress == 0
     }
 
-    /// Get the percentage of files that have been successfully completed
+    /// Get the percentage of files that have been successfully completed. 100 when there are
+    /// none.
     #[must_use]
     pub fn completion_percentage(&self) -> f64 {
         if self.total == 0 {
@@ -100,25 +102,96 @@ impl FileCounts {
     }
 }
 
+/// Attributes attached to a file in a vector store: at most 16, each a string,
+/// number or boolean
+pub type FileAttributes = serde_json::Map<String, serde_json::Value>;
+
 /// Chunking strategy for processing files in vector stores
 #[derive(Debug, Clone, PartialEq, Ser, De, Default)]
-#[serde(tag = "type")]
+#[serde(from = "ChunkingWire", into = "ChunkingWire")]
 pub enum ChunkingStrategy {
     /// Automatic chunking with default settings
-    #[serde(rename = "auto")]
     #[default]
     Auto,
     /// Static chunking with fixed parameters
-    #[serde(rename = "static")]
     Static {
-        /// Maximum number of tokens in each chunk
+        /// Maximum number of tokens in each chunk, 100 to 4096
         max_chunk_size_tokens: u32,
-        /// Number of tokens to overlap between chunks
+        /// Number of tokens to overlap between chunks, at most half the chunk size
         chunk_overlap_tokens: u32,
     },
+    /// Only in replies: the strategy is unknown, as for files that were added
+    /// before the API recorded it. A request with it is an error.
+    Other,
+}
+
+/// [`ChunkingStrategy`] as the API sends and reads it
+#[derive(Clone, Ser, De)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ChunkingWire {
+    /// `{"type": "auto"}`
+    Auto,
+    /// `{"type": "static", "static": {...}}`
+    Static {
+        /// The sizes
+        #[serde(rename = "static")]
+        sizes: ChunkSizes,
+    },
+    /// `{"type": "other"}`, and any strategy added later
+    #[serde(other)]
+    Other,
+}
+
+/// Sizes of static chunking
+#[derive(Clone, Ser, De)]
+struct ChunkSizes {
+    /// Maximum number of tokens in each chunk
+    max_chunk_size_tokens: u32,
+    /// Number of tokens to overlap between chunks
+    chunk_overlap_tokens: u32,
+}
+
+impl From<ChunkingWire> for ChunkingStrategy {
+    fn from(wire: ChunkingWire) -> Self {
+        match wire {
+            ChunkingWire::Auto => Self::Auto,
+            ChunkingWire::Static { sizes } => Self::Static {
+                max_chunk_size_tokens: sizes.max_chunk_size_tokens,
+                chunk_overlap_tokens: sizes.chunk_overlap_tokens,
+            },
+            ChunkingWire::Other => Self::Other,
+        }
+    }
+}
+
+impl From<ChunkingStrategy> for ChunkingWire {
+    fn from(strategy: ChunkingStrategy) -> Self {
+        match strategy {
+            ChunkingStrategy::Auto => Self::Auto,
+            ChunkingStrategy::Static {
+                max_chunk_size_tokens,
+                chunk_overlap_tokens,
+            } => Self::Static {
+                sizes: ChunkSizes {
+                    max_chunk_size_tokens,
+                    chunk_overlap_tokens,
+                },
+            },
+            ChunkingStrategy::Other => Self::Other,
+        }
+    }
 }
 
 impl ChunkingStrategy {
+    /// Check that a request doesn't have [`Other`](Self::Other), which is only in replies
+    pub(crate) fn check_request(strategy: Option<&Self>) -> Result<(), String> {
+        if strategy == Some(&Self::Other) {
+            Err("ChunkingStrategy::Other is only in replies; set Auto or Static".to_string())
+        } else {
+            Ok(())
+        }
+    }
+
     /// Create a new automatic chunking strategy
     #[must_use]
     pub fn auto() -> Self {
@@ -162,12 +235,14 @@ pub mod utils {
     // Generate the bytes to human readable function
     crate::impl_bytes_to_human_readable!();
 
-    /// Format Unix timestamp as a human-readable string
+    /// Format a Unix timestamp as a UTC time such as `2026-12-29T14:00:00Z`.
+    /// A number that is no valid time stays as it is.
     #[must_use]
     pub fn format_timestamp(timestamp: u64) -> String {
-        use std::time::UNIX_EPOCH;
-        let datetime = UNIX_EPOCH + std::time::Duration::from_secs(timestamp);
-        format!("{datetime:?}")
+        i64::try_from(timestamp)
+            .ok()
+            .and_then(|seconds| jiff::Timestamp::from_second(seconds).ok())
+            .map_or_else(|| timestamp.to_string(), |time| time.to_string())
     }
 
     /// Check if a timestamp is within the given number of seconds from now
@@ -178,7 +253,7 @@ pub mod utils {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
-            expires_at <= now + seconds
+            expires_at <= now.saturating_add(seconds)
         } else {
             false
         }

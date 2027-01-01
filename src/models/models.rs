@@ -7,7 +7,9 @@
 //! - `types` - Core model data structures
 //! - `enums` - Model categorization enumerations  
 //! - `implementations` - Method implementations for model types
-//! - `helpers` - Utility functions for model analysis
+//! - `classification` - Family, tier and capabilities by model ID
+//! - `capability_builders` - What the models of each family can do
+//! - `shutdowns` - Shutdown dates that OpenAI announced
 
 #[path = "models_modular/mod.rs"]
 mod models_module;

@@ -2,12 +2,16 @@
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
+use crate::api::functions::FunctionConfig;
+use crate::api::functions::parsing::{needs_responses, tools as with_strict_mode};
+use crate::api::legacy_responses::to_modern_request;
 use crate::api::responses::ResponsesApi;
+use crate::api::responses_v2::ResponsesApiV2;
+use crate::api::sse::events;
 use crate::constants::endpoints;
 use crate::error::{ApiErrorResponse, OpenAIError, Result};
 use crate::models::functions::{Tool, ToolChoice};
 use crate::models::responses::{Message, ResponseRequest};
-use eventsource_stream::Eventsource;
 use futures::StreamExt as FuturesStreamExt;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
@@ -45,45 +49,19 @@ impl StreamingApi {
         let mut streaming_request = request.clone();
         streaming_request.stream = Some(true);
 
-        let url = format!(
-            "{}{}",
-            self.responses_api.base_url(),
-            endpoints::CHAT_COMPLETIONS
-        );
-
         // Convert to OpenAI format and send request
         let mut openai_request = self.responses_api.to_openai_format(&streaming_request)?;
         openai_request["stream"] = serde_json::json!(true);
 
         let response = self
             .responses_api
-            .client()
-            .post(&url)
-            .header(
-                "Authorization",
-                format!("Bearer {}", self.responses_api.api_key()),
-            )
-            .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream")
-            .json(&openai_request)
-            .send()
+            .http_client()
+            .post_stream(endpoints::CHAT_COMPLETIONS, &openai_request)
             .await?;
 
-        // Check response status
-        let status = response.status();
-        if !status.is_success() {
-            let error_response: ApiErrorResponse = response.json().await?;
-            return Err(OpenAIError::from_api_response(
-                status.as_u16(),
-                error_response,
-            ));
-        }
-
         // Convert the response to a stream with event processing
-        let stream = response
-            .bytes_stream()
-            .eventsource()
-            .filter_map(|event_result| async move { process_stream_event(event_result) });
+        let stream =
+            events(response)?.filter_map(|event| std::future::ready(process_stream_event(event)));
 
         Ok(Box::pin(stream))
     }
@@ -145,22 +123,32 @@ impl StreamingApi {
         Ok(UnboundedReceiverStream::new(rx))
     }
 
-    /// Create a streaming response with function calling support
+    /// Create a streaming response with function calling support.
+    ///
+    /// As in [`FunctionsApi`](crate::api::functions::FunctionsApi), the GPT-6 family, GPT-5.4 and
+    /// later, and models without Chat Completions, such as `o3-pro` and `gpt-5.3-codex`, call
+    /// functions through `/v1/responses`, and other models through Chat Completions. To answer the calls of a stored response, send its ID, which `Completed`
+    /// holds, as `previous_response_id` with
+    /// [`ResponsesApiV2`].
     pub async fn create_function_stream(
         &self,
         request: &ResponseRequest,
         tools: Vec<Tool>,
         tool_choice: Option<ToolChoice>,
     ) -> Result<FunctionStream> {
-        let mut streaming_request = request.clone();
-        streaming_request.stream = Some(true);
-        streaming_request.tools = Some(tools);
-        if let Some(choice) = tool_choice {
-            streaming_request.tool_choice = Some(choice);
+        let mut request = request.clone();
+        request.tools = Some(tools);
+        request.tool_choice = tool_choice.or(request.tool_choice);
+        if !needs_responses(&request.model) {
+            let stream = self.create_response_stream(&request).await?;
+            return Ok(FunctionStreamProcessor::into_function_stream(stream));
         }
 
-        let stream = self.create_response_stream(&streaming_request).await?;
-        Ok(FunctionStreamProcessor::into_function_stream(stream))
+        let mut modern = to_modern_request(&request);
+        modern.tools = with_strict_mode(&request, &FunctionConfig::default(), Some(false));
+        let api = ResponsesApiV2::from_http_client(self.responses_api.http_client().clone());
+        let events = api.stream_response(&modern).await?;
+        Ok(FunctionStreamProcessor::from_responses_events(events))
     }
 
     /// Create a simple function call stream
@@ -197,12 +185,30 @@ mod tests {
     #[test]
     fn test_streaming_api_creation() {
         let api = StreamingApi::new("test-key").unwrap();
-        assert_eq!(api.responses_api().api_key(), "test-key");
+        assert_eq!(api.responses_api().http_client().api_key(), "test-key");
     }
 
     #[tokio::test]
     async fn test_stream_request_configuration() {
         let request = ResponseRequest::new_text("gpt-4", "Hello").with_streaming(true);
         assert_eq!(request.stream, Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_stream_may_start_with_a_byte_order_mark() {
+        let server = httpmock::MockServer::start_async().await;
+        let chunk = r#"{"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":"stop"}]}"#;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::POST);
+                then.status(200)
+                    .header("Content-Type", "text/event-stream")
+                    .body(format!("\u{FEFF}data: {chunk}\n\ndata: [DONE]\n\n"));
+            })
+            .await;
+        let api = StreamingApi::with_base_url("test-key", server.base_url().as_str()).unwrap();
+        let stream = api.create_text_stream("m", "Hi").await.unwrap();
+        assert_eq!(collect_stream_response(stream).await.unwrap(), "Hello");
+        mock.assert_async().await;
     }
 }

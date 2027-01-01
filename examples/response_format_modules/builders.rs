@@ -113,7 +113,14 @@ pub fn validate_example_data(
     let example_task_list = create_example_task_list();
 
     let validation = spec.validate(&example_task_list);
-    println!("✅ Complex schema validation: {:?}", validation.is_valid);
+    if validation.is_valid {
+        println!("✅ Complex schema validation: true");
+    } else {
+        crate::common::print_problem(format_args!(
+            "❌ Complex schema validation: {:?}",
+            validation.errors
+        ));
+    }
 
     Ok(())
 }

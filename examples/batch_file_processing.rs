@@ -3,52 +3,87 @@
 //!
 //! This example demonstrates how to download and process completed batch files:
 //! 1. Download batch results and error files
-//! 2. Extract YARA rules from AI responses  
-//! 3. Generate comprehensive reports
-//! 4. Analyze batch processing statistics
+//! 2. Generate comprehensive reports
+//! 3. Analyze batch processing statistics
+//! 4. Extract YARA rules from AI responses
 //!
 //! Usage:
 //! ```bash
 //! export OPENAI_API_KEY=your_api_key_here
 //! cargo run --example batch_file_processing <batch_id>
 //! ```
+//!
+//! The files stay in a new directory, `batch_processing_output` or, if that exists, the same name
+//! with a number.
 
-use openai_rust_sdk::api::{batch::BatchApi, batch::BatchReport, common::ApiClientConstructors};
-use std::{env, path::Path};
+use openai_rust_sdk::api::{
+    batch::{BatchApi, BatchReport, BatchRequestCounts, BatchStatus},
+    common::ApiClientConstructors,
+};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
+
+mod common;
 
 struct BatchProcessor {
     batch_api: BatchApi,
     batch_id: String,
-    output_dir: std::path::PathBuf,
+    /// Holds only the files of this run. Set by [`create_output_dir`](Self::create_output_dir).
+    output_dir: PathBuf,
 }
 
 impl BatchProcessor {
-    fn new(batch_api: BatchApi, batch_id: String) -> Result<Self, std::io::Error> {
-        let output_dir = std::env::current_dir()?.join("batch_processing_output");
-        Ok(Self {
+    fn new(batch_api: BatchApi, batch_id: String) -> Self {
+        Self {
             batch_api,
             batch_id,
-            output_dir,
-        })
+            output_dir: PathBuf::new(),
+        }
     }
 
-    async fn check_batch_status(&self) -> Result<(), Box<dyn std::error::Error>> {
+    /// Create a new directory for the files, which stays when the example ends
+    fn create_output_dir(&mut self, parent: &Path) -> std::io::Result<()> {
+        self.output_dir = common::new_dir(parent.join("batch_processing_output"))?;
+        Ok(())
+    }
+
+    /// Directory for the rules of this batch only
+    fn yara_dir(&self) -> PathBuf {
+        self.output_dir
+            .join(format!("{}_yara_rules", self.batch_id))
+    }
+
+    async fn check_batch_status(&self) -> Result<BatchRequestCounts, Box<dyn std::error::Error>> {
         println!("\n📊 Step 1: Checking batch status...");
         let batch_status = self.batch_api.get_batch_status(&self.batch_id).await?;
         println!("   Status: {}", batch_status.status);
-        println!("   Total requests: {}", batch_status.request_counts.total);
-        println!("   Completed: {}", batch_status.request_counts.completed);
-        println!("   Failed: {}", batch_status.request_counts.failed);
 
-        if batch_status.status.to_string() != "completed" {
-            println!(
-                "⚠️ Batch is not completed yet. Current status: {}",
-                batch_status.status
-            );
-            println!("   Please wait for the batch to complete before processing files.");
-            return Err("Batch not completed".into());
+        match batch_status.status {
+            BatchStatus::Completed => {
+                let counts = common::show_counts(&batch_status.request_counts);
+                println!("   Requests: {counts}");
+                return Ok(batch_status.request_counts);
+            }
+            BatchStatus::Failed => {
+                println!("❌ The batch failed, so it has no results.");
+                if let Some(errors) = self.batch_api.get_batch_errors(&self.batch_id).await? {
+                    println!("   Errors: {}", errors.trim_end());
+                }
+            }
+            BatchStatus::Expired | BatchStatus::Cancelled => {
+                println!("⚠️ The batch ended early, so its files hold only a part of the results.");
+                common::print_partial_files(&batch_status);
+            }
+            status => {
+                let counts = common::show_counts(&batch_status.request_counts);
+                println!("   Requests: {counts}");
+                println!("⚠️ Batch is not completed yet. Current status: {status}");
+                println!("   Please wait for the batch to complete before processing files.");
+            }
         }
-        Ok(())
+        Err("Batch not completed".into())
     }
 
     async fn download_files(&self) -> Result<(usize, usize), Box<dyn std::error::Error>> {
@@ -67,11 +102,11 @@ impl BatchProcessor {
     }
 
     async fn extract_yara_rules(&self) -> Result<usize, Box<dyn std::error::Error>> {
-        println!("\n🔍 Step 3: Extracting YARA rules...");
+        println!("\n🔍 Step 5: Extracting YARA rules...");
         let results_file = self
             .output_dir
             .join(format!("{}_results.jsonl", self.batch_id));
-        let yara_dir = self.output_dir.join("extracted_yara_rules");
+        let yara_dir = self.yara_dir();
 
         let yara_count = self
             .batch_api
@@ -145,14 +180,14 @@ impl BatchProcessor {
         &self,
         error_count: usize,
     ) -> Result<BatchReport, Box<dyn std::error::Error>> {
-        println!("\n📊 Step 4: Generating comprehensive report...");
+        println!("\n📊 Step 3: Generating comprehensive report...");
         let results_file = self
             .output_dir
             .join(format!("{}_results.jsonl", self.batch_id));
         let errors_file = self
             .output_dir
             .join(format!("{}_errors.jsonl", self.batch_id));
-        let report_file = self.output_dir.join("processing_report.md");
+        let report_file = self.output_dir.join(format!("{}_report.md", self.batch_id));
 
         let error_file_path = if error_count > 0 {
             Some(errors_file.as_path())
@@ -170,7 +205,7 @@ impl BatchProcessor {
     }
 
     fn display_statistics(&self, report: &BatchReport) {
-        println!("\n📈 Step 5: Summary Statistics");
+        println!("\n📈 Step 4: Summary Statistics");
         println!("─────────────────────────────");
 
         self.display_batch_processing_stats(report);
@@ -237,33 +272,22 @@ impl BatchProcessor {
         println!("\n📝 Step 6: Sample YARA Rule Content");
         println!("──────────────────────────────────");
 
-        let yara_dir = self.output_dir.join("extracted_yara_rules");
-        self.display_first_yara_rule(&yara_dir)?;
-        Ok(())
-    }
-
-    fn display_first_yara_rule(&self, yara_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
-        let entries = std::fs::read_dir(yara_dir)?;
-        let first_entry = entries.take(1).next();
-
-        if let Some(Ok(entry)) = first_entry {
-            self.display_yara_rule_content(&entry)?;
+        if let Some(path) = self.sample_rule_file()? {
+            self.display_yara_rule_content(&path)?;
         }
-
         Ok(())
     }
 
-    fn display_yara_rule_content(
-        &self,
-        entry: &std::fs::DirEntry,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let file_path = entry.path();
-        let content = std::fs::read_to_string(&file_path)?;
+    /// One of the rule files that this run created
+    fn sample_rule_file(&self) -> std::io::Result<Option<PathBuf>> {
+        let mut entries = std::fs::read_dir(self.yara_dir())?;
+        entries.next().map(|entry| Ok(entry?.path())).transpose()
+    }
 
-        println!(
-            "🔍 Sample rule from {}:",
-            entry.file_name().to_string_lossy()
-        );
+    fn display_yara_rule_content(&self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+        let content = std::fs::read_to_string(path)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        println!("🔍 Sample rule from {name}:");
         println!("```yara");
         println!("{content}");
         println!("```");
@@ -340,15 +364,9 @@ fn parse_command_line_args() -> Result<String, Box<dyn std::error::Error>> {
     Ok(batch_id)
 }
 
-fn get_api_key() -> Result<String, Box<dyn std::error::Error>> {
-    env::var("OPENAI_API_KEY").map_err(|_| {
-        "OPENAI_API_KEY environment variable not set. Please set it with: export OPENAI_API_KEY=your_key_here".into()
-    })
-}
-
 /// Initialize and validate the batch processor
 async fn initialize_processor() -> Result<BatchProcessor, Box<dyn std::error::Error>> {
-    let api_key = get_api_key()?;
+    let api_key = common::try_get_api_key()?;
     let batch_id = parse_command_line_args()?;
 
     println!("🔄 Batch File Processing Demo");
@@ -356,17 +374,21 @@ async fn initialize_processor() -> Result<BatchProcessor, Box<dyn std::error::Er
     println!("📋 Batch ID: {batch_id}");
 
     let batch_api = BatchApi::new(api_key)?;
-    Ok(BatchProcessor::new(batch_api, batch_id)?)
+    Ok(BatchProcessor::new(batch_api, batch_id))
 }
 
 /// Execute the main batch processing pipeline
 async fn execute_batch_processing(
-    processor: &BatchProcessor,
+    processor: &mut BatchProcessor,
 ) -> Result<ProcessingResults, Box<dyn std::error::Error>> {
-    processor.check_batch_status().await?;
+    let counts = processor.check_batch_status().await?;
+    processor.create_output_dir(&env::current_dir()?)?;
     let (_, error_count) = processor.download_files().await?;
-    let yara_count = processor.extract_yara_rules().await?;
+    // The report comes first, because it also shows why no rule can be extracted.
     let report = processor.generate_report(error_count).await?;
+    processor.display_statistics(&report);
+    println!("\n{}", common::batch_outcome(&report, &counts));
+    let yara_count = processor.extract_yara_rules().await?;
 
     Ok(ProcessingResults { yara_count, report })
 }
@@ -376,11 +398,10 @@ fn display_final_results(
     processor: &BatchProcessor,
     results: &ProcessingResults,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    processor.display_statistics(&results.report);
     processor.display_sample_yara_content(results.yara_count)?;
     processor.display_recommendations(&results.report, results.yara_count);
 
-    println!("\n✨ Batch file processing completed!");
+    common::print_end("✨ Batch file processing completed!");
     println!(
         "📁 All output files saved to: {}",
         processor.output_dir.display()
@@ -397,8 +418,48 @@ struct ProcessingResults {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let processor = initialize_processor().await?;
-    let results = execute_batch_processing(&processor).await?;
+    let mut processor = initialize_processor().await?;
+    let results = execute_batch_processing(&mut processor).await?;
     display_final_results(&processor, &results)?;
-    Ok(())
+    Ok(common::finish()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn files_of_an_earlier_run_are_neither_changed_nor_shown() {
+        let parent = tempfile::tempdir().unwrap();
+        let old = parent.path().join("batch_processing_output");
+        let old_rules = old.join("batch_1_yara_rules");
+        std::fs::create_dir_all(&old_rules).unwrap();
+        let yours = [
+            old.join("batch_1_report.md"),
+            old.join("batch_1_results.jsonl"),
+            old_rules.join("0_yours.yar"),
+        ];
+        for path in &yours {
+            std::fs::write(path, "yours").unwrap();
+        }
+
+        let api = BatchApi::new("test-key").unwrap();
+        let mut processor = BatchProcessor::new(api, "batch_1".to_string());
+        processor.create_output_dir(parent.path()).unwrap();
+        let rule = "rule sample { condition: true }";
+        let line = serde_json::json!({"id": "r", "custom_id": "malware_1", "response": {
+            "status_code": 200, "body": {"choices": [{"index": 0, "finish_reason": "stop",
+                "message": {"role": "assistant", "content": format!("```yara\n{rule}\n```")}}]}}});
+        let results = processor.output_dir.join("batch_1_results.jsonl");
+        std::fs::write(results, line.to_string()).unwrap();
+
+        assert_eq!(processor.extract_yara_rules().await.unwrap(), 1);
+        processor.generate_report(0).await.unwrap();
+        let sample = processor.sample_rule_file().unwrap().unwrap();
+        assert!(std::fs::read_to_string(sample).unwrap().contains(rule));
+        assert!(processor.output_dir.join("batch_1_report.md").exists());
+        for path in yours {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), "yours");
+        }
+    }
 }

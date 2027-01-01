@@ -63,16 +63,7 @@ mod tests {
 
     #[test]
     fn test_image_generation_request_common() {
-        let mut req = ImageGenerationRequest {
-            model: "dall-e-2".to_string(),
-            prompt: "test".to_string(),
-            n: None,
-            quality: None,
-            response_format: None,
-            size: None,
-            style: None,
-            user: None,
-        };
+        let mut req = ImageGenerationRequest::new("dall-e-2", "test");
 
         req.set_n(15);
         assert_eq!(req.n, Some(10)); // Should be clamped
@@ -89,16 +80,7 @@ mod tests {
 
     #[test]
     fn test_n_clamping_in_trait() {
-        let mut req = ImageGenerationRequest {
-            model: "dall-e-2".to_string(),
-            prompt: "test".to_string(),
-            n: None,
-            quality: None,
-            response_format: None,
-            size: None,
-            style: None,
-            user: None,
-        };
+        let mut req = ImageGenerationRequest::new("dall-e-2", "test");
 
         req.set_n(15); // Should be clamped to 10
         assert_eq!(req.n, Some(10));

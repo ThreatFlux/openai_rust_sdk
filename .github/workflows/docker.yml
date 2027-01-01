@@ -11,6 +11,8 @@ on:
       - ".github/workflows/docker.yml"
       - "scripts/container_publish_policy.py"
       - "scripts/test_container_publish_policy.py"
+      - "scripts/scan_image_platforms.py"
+      - "scripts/test_scan_image_platforms.py"
       - "Dockerfile"
       - ".dockerignore"
       - "Cargo.toml"
@@ -138,8 +140,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
-          version: v0.39.0
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          version: v0.39.1
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
@@ -386,8 +388,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
-          version: v0.39.0
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          version: v0.39.1
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -410,8 +412,9 @@ jobs:
         with:
           images: ${{ steps.names.outputs.images }}
           flavor: latest=false
+          # Only commit tags here. The promote job adds the version tag after
+          # every platform has passed the scan and the index is signed.
           tags: |
-            type=semver,pattern={{version}}
             type=sha,prefix=
             type=sha,format=long,prefix=
       # One index per registry, built from the platform digests pushed to that
@@ -531,28 +534,36 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Pull image
-        if: github.event_name != 'pull_request'
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: true
+
+      # The signature and the promoted tags, the exact version included, cover the
+      # whole multi-platform index, so every platform must pass. Reports are written
+      # before the result, and the uploads below run even when this step fails.
+      - name: Scan every platform
         env:
           IMAGE: ${{ steps.image.outputs.ref }}
-        run: docker pull --platform linux/amd64 "${IMAGE}"
-
-      - name: Run Trivy scanner
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.76.2
-          image-ref: ${{ steps.image.outputs.ref }}
-          format: sarif
-          output: trivy-results.sarif
-          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
-          vuln-type: os,library
-        continue-on-error: true
+          PLATFORMS: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          SOURCE: ${{ github.event_name == 'pull_request' && 'docker' || 'remote' }}
+        run: >-
+          python3 scripts/scan_image_platforms.py --source "${SOURCE}"
+          --platforms "${PLATFORMS}" "${IMAGE}"
 
       - name: Upload Trivy results
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: trivy-results.sarif
-        if: always() && hashFiles('trivy-results.sarif') != ''
+          sarif_file: trivy-amd64.sarif
+        if: always() && hashFiles('trivy-amd64.sarif') != ''
+
+      - name: Upload Trivy results (arm64)
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-arm64.sarif
+          category: .github/workflows/docker.yml:scan-arm64
+        if: always() && hashFiles('trivy-arm64.sarif') != ''
 
   test:
     name: Test Docker Image (${{ matrix.arch }})
@@ -736,7 +747,7 @@ jobs:
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           upload-release-assets: false
-          syft-version: v1.57.1
+          syft-version: v1.58.0
           image: ${{ steps.image.outputs.ref }}
           artifact-name: sbom.spdx.json
           format: spdx-json
@@ -804,8 +815,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
-          version: v0.39.0
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          version: v0.39.1
 
       - name: Log in to registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

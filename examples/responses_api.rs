@@ -1,3 +1,4 @@
+use anyhow::bail;
 use futures::StreamExt;
 use openai_rust_sdk::{
     client::OpenAIClient,
@@ -6,32 +7,41 @@ use openai_rust_sdk::{
         responses_v2::{CreateResponseRequest, ResponseStreamEvent},
     },
 };
+use std::io::Write;
+
+mod common;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let api_key = std::env::var("OPENAI_API_KEY").expect("Set OPENAI_API_KEY environment variable");
+    let api_key = common::try_get_api_key().map_err(anyhow::Error::msg)?;
     let client = OpenAIClient::new(api_key)?;
 
     // Basic response
-    let request = CreateResponseRequest::new_text("gpt-4o-mini", "List three Rust advantages")
+    let request = CreateResponseRequest::new_text("gpt-6-luna", "List three Rust advantages")
         .with_service_tier(ServiceTier::Auto);
     let response = client.create_response_v2(&request).await?;
     println!("Response: {}", response.output_text());
+    if let Some(problem) = common::response_problem(&response) {
+        bail!(problem);
+    }
 
     // Streaming response
     let mut stream = client.stream_response_v2(&request).await?;
     println!("\nStreaming response:");
     while let Some(event) = stream.next().await {
-        match event? {
-            ResponseStreamEvent::OutputTextDelta { delta, .. } => print!("{delta}"),
-            ResponseStreamEvent::ResponseCompleted { .. } => println!("\n[done]"),
-            ResponseStreamEvent::StreamError { error, .. } => {
-                eprintln!("stream error: {:?}", error.message);
-                break;
-            }
-            _ => {}
+        // The error goes on a line of its own.
+        let event = event.inspect_err(|_| println!())?;
+        if let ResponseStreamEvent::OutputTextDelta { delta, .. } = &event {
+            print!("{delta}");
+            std::io::stdout().flush()?;
+        }
+        if let Some(answer) = common::stream_end(event) {
+            println!();
+            answer.map_err(anyhow::Error::msg)?;
+            println!("[done]");
+            return Ok(());
         }
     }
-
-    Ok(())
+    println!();
+    bail!("the stream ended before the answer did")
 }

@@ -9,6 +9,8 @@
 //! - Error handling and validation
 //! - Hyperparameter configuration
 
+#![allow(deprecated)] // Closed APIs keep their wire tests until they are removed.
+
 use openai_rust_sdk::api::{common::ApiClientConstructors, fine_tuning::FineTuningApi};
 use openai_rust_sdk::models::fine_tuning::{
     CheckpointMetrics, FineTuningJobRequest, FineTuningJobStatus, Hyperparameters,

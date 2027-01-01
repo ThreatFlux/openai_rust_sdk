@@ -7,11 +7,11 @@
 //! - Remote MCP: Access Model Context Protocol servers
 //! - Image Generation: Generate or edit images
 //! - Code Interpreter: Execute code in secure containers
-//! - Computer Use: Agentic computer interface control
+//! - Computer: Agentic computer interface control
+//! - Clock, video reading, shell, apply patch, tool search, custom tools and namespaces
 
 // Builder modules
 pub mod code_interpreter_builder;
-pub mod computer_use_builder;
 pub mod file_search_builder;
 pub mod function_builder;
 pub mod image_generation_builder;
@@ -27,6 +27,7 @@ pub mod file_search;
 pub mod function_tools;
 pub mod image_generation;
 pub mod mcp_tools;
+pub mod shell;
 pub mod tool_choice;
 pub mod web_search;
 
@@ -34,7 +35,6 @@ pub mod web_search;
 pub use code_interpreter::*;
 pub use code_interpreter_builder::*;
 pub use computer_use::*;
-pub use computer_use_builder::*;
 pub use core_types::*;
 pub use file_search::*;
 pub use file_search_builder::*;
@@ -44,6 +44,7 @@ pub use image_generation::*;
 pub use image_generation_builder::*;
 pub use mcp_builder::*;
 pub use mcp_tools::*;
+pub use shell::*;
 pub use tool_builder::*;
 pub use tool_choice::*;
 pub use web_search::*;

@@ -169,9 +169,13 @@ The validator returns a `ValidationResult` with:
 - scan results for the built-in PE-header and email-text byte samples.
 
 Feature detection is intentionally lightweight source inspection, not semantic
-analysis. `warnings` is currently empty, and `metrics.pattern_count` is reserved
-but currently remains `0`; use `features.string_count` for the detected source
-pattern count.
+analysis. `warnings` is currently empty.
+
+Two fields count patterns. `metrics.pattern_count` comes from the compiled rules: it
+adds up the patterns of every rule in the source, private ones included, and is `0`
+when the source doesn't compile. `features.string_count` is an estimate from the
+source text, which is there for an invalid rule too, so use it only for that or as a
+hint of how complex a rule is.
 
 Library example:
 
@@ -197,9 +201,8 @@ rule detect_pe_header {
 }
 ```
 
-The CLI currently reports an invalid compiled rule as `Valid: false` but exits
-successfully. If an automated workflow requires a failing exit status, call the
-library API and fail explicitly when `result.is_valid` is false.
+For a rule that doesn't compile, the CLI prints `Valid: false` with the error and
+exits with status 1, so a script can rely on the exit status.
 
 ## Run the built-in validator cases
 
@@ -211,7 +214,7 @@ openai_rust_sdk run-tests
 
 `run-tests` executes three local cases: a valid string rule, a valid hex-pattern
 rule, and a deliberately invalid rule. It reports totals, passed and failed
-cases, and a success percentage. This command does not use the named batch
+cases, and a success percentage, and exits with status 1 if a case failed. This command does not use the named batch
 generation suites above.
 
 ## Security guidance

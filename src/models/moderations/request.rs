@@ -1,6 +1,6 @@
 //! Request structures for the moderations API
 
-use super::ModerationInput;
+use super::{ModerationInput, ModerationInputItem};
 use crate::{De, Ser};
 
 /// Request for content moderation
@@ -9,7 +9,7 @@ pub struct ModerationRequest {
     /// Input text to moderate (string or array of strings)
     pub input: ModerationInput,
 
-    /// ID of the model to use (e.g., "text-moderation-stable", "text-moderation-latest")
+    /// ID of the model to use (e.g., "omni-moderation-latest")
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }
@@ -28,6 +28,16 @@ impl ModerationRequest {
     pub fn new_batch(inputs: Vec<String>) -> Self {
         Self {
             input: ModerationInput::StringArray(inputs),
+            model: None,
+        }
+    }
+
+    /// Creates a moderation request for text and images that belong together. The
+    /// default model takes both.
+    #[must_use]
+    pub fn new_multi_modal(items: Vec<ModerationInputItem>) -> Self {
+        Self {
+            input: ModerationInput::Items(items),
             model: None,
         }
     }

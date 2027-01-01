@@ -31,6 +31,10 @@ pub struct Model {
     /// List of permissions for this model
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission: Option<Vec<ModelPermission>>,
+
+    /// Date the model shuts down, as `YYYY-MM-DD`, or `None` if none is announced
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutdown_date: Option<String>,
 }
 
 /// Permissions for a model
@@ -84,6 +88,18 @@ pub struct ListModelsResponse {
 
     /// List of available models
     pub data: Vec<Model>,
+
+    /// ID of the first model
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_id: Option<String>,
+
+    /// ID of the last model
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_id: Option<String>,
+
+    /// Whether more models exist
+    #[serde(default)]
+    pub has_more: bool,
 }
 
 /// Response from deleting a fine-tuned model
@@ -102,6 +118,9 @@ pub struct ModelDeleteResponse {
 pub struct ModelCapabilities {
     /// Maximum context window size in tokens
     pub max_tokens: Option<u32>,
+
+    /// Most output tokens of one response
+    pub max_output_tokens: Option<u32>,
 
     /// Training data cutoff date
     pub training_cutoff: Option<String>,
@@ -127,6 +146,9 @@ pub struct ModelCapabilities {
     /// Input cost per 1M tokens (if available)
     pub input_cost_per_1m_tokens: Option<f64>,
 
+    /// Cached input cost per 1M tokens (if available)
+    pub cached_input_cost_per_1m_tokens: Option<f64>,
+
     /// Output cost per 1M tokens (if available)
     pub output_cost_per_1m_tokens: Option<f64>,
 }
@@ -137,7 +159,7 @@ pub struct ModelRequirements {
     /// Supported completion types
     pub completion_types: Vec<super::enums::CompletionType>,
 
-    /// Minimum max tokens requirement
+    /// Minimum max tokens requirement. It leaves out models without a known limit.
     pub min_max_tokens: Option<u32>,
 
     /// Requires function calling support

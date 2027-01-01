@@ -2,8 +2,8 @@
 //!
 //! `openai_rust_sdk` is an unofficial, async, type-safe Rust client for the OpenAI API. The
 //! [Responses API](api::responses_v2) is the recommended starting point for new integrations;
-//! the crate also covers conversations, streaming and tools, Batch, files, vector stores,
-//! media, Realtime, fine-tuning, evals, and administration APIs.
+//! the crate also covers conversations, streaming and tools, agents, Realtime and Live voice, Batch,
+//! files, vector stores, images, audio, and administration APIs.
 //!
 //! This community-maintained crate is not affiliated with, endorsed by, or maintained by OpenAI.
 //! The API changes quickly, so consult the dated
@@ -13,31 +13,46 @@
 //! ## Quick start
 //!
 //! Set `OPENAI_API_KEY` and choose `OPENAI_MODEL` explicitly (for example,
-//! [`gpt-5.6-luna`](https://developers.openai.com/api/docs/models/gpt-5.6-luna)), then create a
+//! [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna)), then create a
 //! response:
 //!
 //! ```rust,no_run
-//! use openai_rust_sdk::{OpenAIError, from_env, models::CreateResponseRequest};
+//! use openai_rust_sdk::{from_env, models::CreateResponseRequest};
 //!
 //! #[tokio::main]
-//! async fn main() -> openai_rust_sdk::Result<()> {
+//! async fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let client = from_env()?;
 //!     let model = std::env::var("OPENAI_MODEL")
 //!         .ok()
 //!         .map(|value| value.trim().to_owned())
 //!         .filter(|value| !value.is_empty())
-//!         .ok_or_else(|| {
-//!             OpenAIError::InvalidRequest(
-//!                 "OPENAI_MODEL must be set to a non-empty model ID".to_owned(),
-//!             )
-//!         })?;
+//!         .ok_or("OPENAI_MODEL must be set to a non-empty model ID")?;
+//!
 //!     let request = CreateResponseRequest::new_text(
 //!         model,
 //!         "Explain Rust's ownership model in one concise sentence.",
 //!     );
-//!
 //!     let response = client.create_response_v2(&request).await?;
-//!     println!("{}", response.output_text());
+//!
+//!     let text = response.output_text();
+//!     println!("{text}");
+//!     if let Some(refusal) = response.refusal() {
+//!         return Err(format!("the model refused: {refusal}").into());
+//!     }
+//!     if response.is_completed() && response.has_partial_message() {
+//!         return Err("the answer was cut off".into());
+//!     }
+//!     if !response.is_completed() {
+//!         let reason = response.incomplete_reason();
+//!         let reason = reason.map(|reason| reason.as_str().to_owned());
+//!         let error = response.error.and_then(|error| error.message);
+//!         let reason = reason.or(error);
+//!         let reason = reason.as_deref().unwrap_or("no reason given");
+//!         return Err(format!("the answer is {:?}: {reason}", response.status).into());
+//!     }
+//!     if text.trim().is_empty() {
+//!         return Err("the answer has no text".into());
+//!     }
 //!     Ok(())
 //! }
 //! ```
@@ -48,10 +63,12 @@
 //!
 //! ## API lifecycle
 //!
-//! Responses and Conversations are the modern integration path. Assistants, Threads, and Runs
-//! remain available for migration, but OpenAI has deprecated the Assistants API and announced its
-//! shutdown for August 26, 2026. See OpenAI's
-//! [migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses).
+//! Responses and Conversations are the modern integration path. OpenAI has closed the
+//! Assistants API (August 26, 2026), the Videos API (September 24, 2026), the Evals API
+//! (November 30, 2026), and self-serve fine-tuning (December 15, 2026). Their clients remain as
+//! deprecated items so that existing code still compiles, but calls to them fail. For Assistants,
+//! see OpenAI's [migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses).
+//! For the others, see its [deprecations page](https://developers.openai.com/api/docs/deprecations).
 //!
 //! ## Cargo features
 //!
@@ -66,9 +83,10 @@
 //!
 //! ## Reliability
 //!
-//! The shared HTTP client does not currently apply automatic retries or expose a global request
-//! timeout. Applications should add workload-appropriate timeouts, exponential backoff with
-//! jitter, and idempotency handling. More details are in the
+//! Retries and timeouts are off by default, except that
+//! [`FunctionsApi`] has a timeout of two minutes. Turn them on with
+//! [`HttpClient::builder`](api::base::HttpClient::builder), and pass the client to any API with
+//! [`from_http_client`](api::common::ApiClientConstructors::from_http_client). More details are in the
 //! [configuration guide](https://github.com/ThreatFlux/openai_rust_sdk/blob/main/docs/configuration.md).
 //!
 //! Complete, runnable programs live in the repository's
@@ -119,7 +137,7 @@
 #[macro_use]
 pub mod macros;
 
-/// Maintained UTC timestamps used by Realtime sessions, events and statistics.
+/// Maintained UTC timestamps used by Realtime audio buffers and statistics.
 pub use jiff::Timestamp;
 
 // Re-export shortened serde traits for use across the codebase
@@ -151,10 +169,12 @@ pub mod webhooks;
 // Re-export main OpenAI API types for convenience
 pub use api::batch::BatchApi;
 pub use api::streaming::StreamingApi;
+#[allow(deprecated)] // Closed APIs stay exported until they are removed.
 pub use api::{
-    AdminApi, AssistantsApi, ConversationsApi, CustomToolsApi, EvalsApi, FineTuningApi,
-    FunctionsApi, RealtimeAudioApi, ResponsesApi, RunsApi, SkillsApi, ThreadsApi, UploadsApi,
-    VectorStoresApi, VideosApi,
+    AdminApi, AgentsApi, AssistantsApi, ChatKitApi, CompletionsApi, ConversationsApi,
+    CustomToolsApi, DecisionsApi, EvalsApi, FineTuningApi, FunctionsApi, LiveApi, RealtimeApi,
+    RealtimeAudioApi, RealtimeSpeech, ResponsesApi, ResponsesWebSocketApi, RunsApi, SkillsApi,
+    StoredChatCompletionsApi, ThreadsApi, UploadsApi, VaultsApi, VectorStoresApi, VideosApi,
 };
 pub use builders::{FunctionBuilder, ObjectSchemaBuilder};
 pub use client::{ChatBuilder, OpenAIClient, from_env, from_env_with_base_url};

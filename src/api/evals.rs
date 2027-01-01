@@ -1,7 +1,12 @@
 //! # Evals API
 //!
+//! **Closed:** OpenAI shut this API down on November 30, 2026, and every call fails. It points to
+//! Promptfoo instead.
+//!
 //! Client for the OpenAI Evals API, which allows you to create, manage,
 //! and run evaluations for measuring model performance.
+
+#![allow(deprecated)] // The client stays callable until it is removed.
 
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
@@ -13,6 +18,10 @@ use crate::models::evals::{
 };
 
 /// Evals API client for managing evaluations and eval runs
+#[deprecated(
+    since = "4.0.0",
+    note = "the Evals API closed on 2026-11-30; OpenAI points to Promptfoo"
+)]
 pub struct EvalsApi {
     /// Shared HTTP client for making requests
     client: HttpClient,

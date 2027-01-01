@@ -10,6 +10,8 @@ use openai_rust_sdk::models::responses_v2::{
 };
 use openai_rust_sdk::{OpenAIError, Result, from_env};
 
+mod common;
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let model = std::env::var("OPENAI_MODEL")
@@ -25,14 +27,23 @@ async fn main() -> Result<()> {
             compact_threshold: Some(12000),
         }]),
         prompt_cache_retention: Some(PromptCacheRetention::InMemory),
+        ..Default::default()
     };
     let mut stream = api
         .stream_response_envelopes_with_options(&request, &options)
         .await?;
+    let mut completed = false;
     while let Some(event) = stream.next().await {
-        let event = event?;
-        // Application handlers can inspect event.event and persist event.payload.
-        drop(event);
+        // Application handlers can also persist event.payload.
+        if let Some(answer) = common::stream_end(event?.event) {
+            answer.map_err(OpenAIError::streaming)?;
+            completed = true;
+        }
+    }
+    if !completed {
+        return Err(OpenAIError::streaming(
+            "the stream ended before the answer did",
+        ));
     }
     let compacted = api
         .compact_context(&CompactResponseRequest::new(

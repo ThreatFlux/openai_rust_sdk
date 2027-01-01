@@ -15,7 +15,7 @@ pub struct BatchReport {
     pub error_responses: usize,
     /// Number of YARA rules found in responses
     pub yara_rules_found: usize,
-    /// Total content length (approximate token count)
+    /// Total length of the successful answers in characters, not tokens as the name says
     pub total_tokens: usize,
     /// Error types and their counts
     pub error_types: HashMap<String, usize>,

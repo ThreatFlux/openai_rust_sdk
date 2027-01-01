@@ -61,7 +61,7 @@ macro_rules! impl_validation {
             pub fn validate(&self) -> Result<(), String> {
                 $(
                     if let Some(ref value) = self.$field {
-                        if value.len() > $max {
+                        if value.chars().count() > $max {
                             return Err(format!(
                                 "{} must be {} characters or less",
                                 stringify!($field),

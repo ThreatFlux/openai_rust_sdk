@@ -28,7 +28,7 @@ macro_rules! impl_option_setters {
     };
 }
 
-/// Macro to generate builder methods for vector fields
+/// Macro to generate builder methods that add a value to a vector field
 #[macro_export]
 macro_rules! impl_vec_setters {
     ($($field:ident: $type:ty),* $(,)?) => {
@@ -36,12 +36,6 @@ macro_rules! impl_vec_setters {
             #[doc = concat!("Add a ", stringify!($field))]
             pub fn $field(mut self, value: $type) -> Self {
                 self.$field.get_or_insert_with(Vec::new).push(value);
-                self
-            }
-
-            #[doc = concat!("Set all ", stringify!($field))]
-            pub fn set_all_$field(mut self, values: Vec<$type>) -> Self {
-                self.$field = Some(values);
                 self
             }
         )*
@@ -56,14 +50,6 @@ macro_rules! impl_map_setters {
             #[doc = concat!("Set the ", stringify!($field))]
             pub fn $field(mut self, value: std::collections::HashMap<String, String>) -> Self {
                 self.$field = Some(value);
-                self
-            }
-
-            #[doc = concat!("Add a ", stringify!($field), " key-value pair")]
-            pub fn add_$field<K: Into<String>, V: Into<String>>(mut self, key: K, value: V) -> Self {
-                self.$field
-                    .get_or_insert_with(std::collections::HashMap::new)
-                    .insert(key.into(), value.into());
                 self
             }
         )*
@@ -278,13 +264,6 @@ macro_rules! impl_fluent_setters {
                 $self.$vec_field.as_mut().unwrap().push(value);
                 $self
             }
-
-            /// Set all values for the vector field
-            #[must_use]
-            pub fn set_$vec_field(mut $self, values: Vec<$vec_type>) -> Self {
-                $self.$vec_field = Some(values);
-                $self
-            }
         )*
 
         $(
@@ -292,18 +271,6 @@ macro_rules! impl_fluent_setters {
             #[must_use]
             pub fn $map_field(mut $self, value: std::collections::HashMap<String, String>) -> Self {
                 $self.$map_field = Some(value);
-                $self
-            }
-
-            /// Add a key-value pair to the map field
-            pub fn add_$map_field(mut $self, key: impl Into<String>, value: impl Into<String>) -> Self {
-                if $self.$map_field.is_none() {
-                    $self.$map_field = Some(std::collections::HashMap::new());
-                }
-                $self.$map_field
-                    .as_mut()
-                    .unwrap()
-                    .insert(key.into(), value.into());
                 $self
             }
         )*

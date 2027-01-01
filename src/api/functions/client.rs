@@ -1,29 +1,31 @@
+use crate::api::base::HttpClient;
+use crate::api::common::ApiClientConstructors;
 use crate::api::custom_tools::CustomToolsApi;
-use crate::error::{OpenAIError, Result};
+use crate::error::Result;
 use crate::models::functions::Tool;
-use reqwest::Client;
 use std::collections::HashMap;
 
+use super::turns::TurnMemory;
+
 /// Core function calling API for `OpenAI`
+///
+/// A clone shares the calls that wait for results, so either can answer them. The call history is
+/// each client's own.
 #[derive(Debug, Clone)]
 pub struct FunctionsApi {
     /// HTTP client for API requests
-    pub(crate) client: Client,
-    /// API key for authentication
-    pub(crate) api_key: String,
-    /// Base URL for API requests
-    pub(crate) base_url: String,
+    pub(crate) http_client: HttpClient,
     /// Custom tools registry
     pub(crate) custom_tools: CustomToolsApi,
-    /// Active conversation state
+    /// What this client did
     pub(crate) conversation_state: ConversationState,
+    /// Replies whose calls wait for results
+    pub(crate) turns: TurnMemory,
 }
 
 /// State management for function calling conversations
 #[derive(Debug, Clone, Default)]
 pub struct ConversationState {
-    /// Pending function calls awaiting results
-    pub(crate) pending_calls: HashMap<String, crate::models::functions::FunctionCall>,
     /// Completed function calls with results
     pub(crate) completed_calls: HashMap<String, crate::models::functions::FunctionCallOutput>,
     /// Function call history for context
@@ -50,7 +52,7 @@ pub enum FunctionCallEvent {
         /// The function result
         output: crate::models::functions::FunctionCallOutput,
     },
-    /// A function call failed
+    /// A function call failed. The client doesn't record this: it only sends the results it gets.
     CallFailed {
         /// When the call failed
         timestamp: u64,
@@ -61,6 +63,17 @@ pub enum FunctionCallEvent {
     },
 }
 
+impl ApiClientConstructors for FunctionsApi {
+    fn from_http_client(http_client: HttpClient) -> Self {
+        Self {
+            http_client,
+            custom_tools: CustomToolsApi::new(),
+            conversation_state: ConversationState::default(),
+            turns: TurnMemory::default(),
+        }
+    }
+}
+
 impl FunctionsApi {
     /// Create a new functions API
     pub fn new(api_key: &str) -> Result<Self> {
@@ -69,28 +82,18 @@ impl FunctionsApi {
 
     /// Create a new functions API with custom base URL
     pub fn with_base_url(api_key: &str, base_url: &str) -> Result<Self> {
-        if api_key.trim().is_empty() {
-            return Err(OpenAIError::authentication("API key cannot be empty"));
-        }
-
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_mins(2))
-            .build()
-            .map_err(crate::network_err!("Failed to create HTTP client: {}"))?;
-
-        Ok(Self {
-            client,
-            api_key: api_key.to_string(),
-            base_url: base_url.to_string(),
-            custom_tools: CustomToolsApi::new(),
-            conversation_state: ConversationState::default(),
-        })
+        Ok(Self::from_http_client(
+            HttpClient::builder(api_key)
+                .base_url(base_url)
+                .timeout(std::time::Duration::from_mins(2))
+                .build()?,
+        ))
     }
 
     /// Get API key
     #[must_use]
     pub fn api_key(&self) -> &str {
-        &self.api_key
+        self.http_client.api_key()
     }
 }
 
@@ -103,9 +106,9 @@ pub struct FunctionConfig {
     pub tool_choice: Option<crate::models::functions::ToolChoice>,
     /// Whether to allow parallel function calls
     pub parallel_function_calls: Option<bool>,
-    /// Whether to use strict mode for schema adherence
+    /// Strict mode for functions that don't set `strict` themselves. Off if absent.
     pub strict_mode: Option<bool>,
-    /// Maximum number of function calls per response
+    /// Not sent, since the API can't limit function calls. Limit the rounds in your own loop.
     pub max_function_calls: Option<u32>,
 }
 
@@ -144,7 +147,7 @@ impl FunctionConfig {
         self
     }
 
-    /// Set maximum function calls per response
+    /// Set [`max_function_calls`](Self::max_function_calls), which has no effect on requests
     #[must_use]
     pub const fn with_max_calls(mut self, max: u32) -> Self {
         self.max_function_calls = Some(max);

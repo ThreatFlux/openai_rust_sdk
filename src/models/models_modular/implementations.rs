@@ -2,8 +2,11 @@
 //!
 //! Implementation blocks for model types and responses.
 
+use super::classification::base_model;
 use super::enums::{CompletionType, ModelFamily};
+use super::shutdowns::{is_long_gone, known_shutdown_date};
 use super::types::{ListModelsResponse, Model, ModelCapabilities, ModelRequirements};
+use jiff::Timestamp;
 use std::collections::HashMap;
 
 impl Model {
@@ -27,30 +30,44 @@ impl Model {
         ModelCapabilities::classify_family(&self.id)
     }
 
-    /// Check if this model is deprecated
+    /// The date this model shuts down, as `YYYY-MM-DD`.
+    ///
+    /// This is the date in the API's reply, or else the one this crate knows from
+    /// OpenAI's announcements.
     #[must_use]
-    pub fn is_deprecated(&self) -> bool {
-        // Models that are commonly known to be deprecated
-        matches!(
-            self.id.as_str(),
-            "text-davinci-003"
-                | "text-davinci-002"
-                | "text-curie-001"
-                | "text-babbage-001"
-                | "text-ada-001"
-                | "davinci"
-                | "curie"
-                | "babbage"
-                | "ada"
-                | "gpt-3.5-turbo-0301"
-                | "gpt-4-0314"
-        )
+    pub fn shutdown_date(&self) -> Option<&str> {
+        self.shutdown_date
+            .as_deref()
+            .or_else(|| known_shutdown_date(base_model(&self.id)))
     }
 
-    /// Check if this model is currently available
+    /// Check if this model is deprecated: it has shut down, or has a date to do so
+    #[must_use]
+    pub fn is_deprecated(&self) -> bool {
+        self.shutdown_date().is_some() || is_long_gone(&self.id)
+    }
+
+    /// Check if this model has shut down
+    #[must_use]
+    pub fn is_shut_down(&self) -> bool {
+        // UTC as RFC 3339, which starts with the date
+        let now = Timestamp::now().to_string();
+        let today = now.split('T').next().unwrap_or_default();
+        is_long_gone(&self.id) || self.is_shut_down_on(today)
+    }
+
+    /// Check if this model has shut down by a date given as `YYYY-MM-DD`
+    #[must_use]
+    pub fn is_shut_down_on(&self, date: &str) -> bool {
+        self.shutdown_date()
+            .is_some_and(|shutdown| shutdown <= date)
+    }
+
+    /// Check if this model is currently available. A deprecated model is available
+    /// until the day it shuts down.
     #[must_use]
     pub fn is_available(&self) -> bool {
-        !self.is_deprecated()
+        !self.is_shut_down()
     }
 }
 
@@ -73,7 +90,7 @@ impl ListModelsResponse {
             .collect()
     }
 
-    /// Get only available (non-deprecated) models
+    /// Get only the models that haven't shut down
     #[must_use]
     pub fn available_models(&self) -> Vec<&Model> {
         self.data
@@ -102,19 +119,13 @@ impl ListModelsResponse {
         for model in &self.data {
             let family = model.family();
 
-            match latest.get(&family) {
-                Some(current_latest) => {
-                    // Prefer non-deprecated models and newer creation dates
-                    if !model.is_deprecated()
-                        && (current_latest.is_deprecated()
-                            || model.created > current_latest.created)
-                    {
-                        latest.insert(family, model);
-                    }
-                }
-                None => {
-                    latest.insert(family, model);
-                }
+            // Prefer non-deprecated models, then newer creation dates
+            let rank = |model: &Model| (!model.is_deprecated(), model.created);
+            if latest
+                .get(&family)
+                .is_none_or(|current| rank(model) > rank(current))
+            {
+                latest.insert(family, model);
             }
         }
 
@@ -147,21 +158,19 @@ impl ListModelsResponse {
         caps: &ModelCapabilities,
         requirements: &ModelRequirements,
     ) -> bool {
-        requirements
-            .completion_types
-            .iter()
-            .any(|ct| caps.completion_types.contains(ct))
+        let wanted = &requirements.completion_types;
+        wanted.is_empty() || wanted.iter().any(|ct| caps.completion_types.contains(ct))
     }
 
-    /// Check if model meets minimum max tokens requirement
+    /// Check if model meets minimum max tokens requirement.
+    /// A model without a known limit meets none.
     fn check_max_tokens_requirement(
         caps: &ModelCapabilities,
         requirements: &ModelRequirements,
     ) -> bool {
-        match (requirements.min_max_tokens, caps.max_tokens) {
-            (Some(required), Some(available)) => available >= required,
-            _ => true,
-        }
+        requirements
+            .min_max_tokens
+            .is_none_or(|required| caps.has_max_tokens(required))
     }
 
     /// Check if model supports function calling when required

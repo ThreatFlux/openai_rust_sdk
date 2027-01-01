@@ -58,6 +58,14 @@ fn flat_error_and_future_events_preserve_their_payloads() {
         if error.message.as_deref() == Some("request failed"))
     );
     assert_eq!(envelope.payload, error);
+    // `error` can be there and empty.
+    let mut error = error;
+    error["error"] = Value::Null;
+    let envelope = ResponseStreamEnvelope::from_payload(error).unwrap();
+    assert!(
+        matches!(envelope.event, ResponseStreamEvent::StreamError { error, .. }
+        if error.message.as_deref() == Some("request failed"))
+    );
     let future = json!({"type":"response.future_event","sequence_number":7,"data":[1,{"x":true}]});
     let envelope = ResponseStreamEnvelope::from_payload(future.clone()).unwrap();
     assert!(matches!(envelope.event, ResponseStreamEvent::Unknown));
@@ -124,6 +132,7 @@ fn current_options_extend_existing_request_without_changing_its_layout() {
             compact_threshold: Some(12000),
         }]),
         prompt_cache_retention: Some(PromptCacheRetention::TwentyFourHours),
+        ..Default::default()
     };
     assert_eq!(
         options.to_payload(&request).unwrap(),
@@ -260,6 +269,7 @@ fn mock_responses_http_errors(server: &MockServer) {
 }
 
 #[tokio::test]
+#[allow(deprecated)] // `list_responses` stays callable until it is removed.
 async fn response_reads_and_streaming_preserve_http_status_errors() {
     let server = MockServer::start_async().await;
     mock_responses_http_errors(&server);

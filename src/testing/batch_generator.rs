@@ -30,7 +30,11 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use crate::models::gpt5::is_reasoning_model;
 use crate::testing::prompts::PromptsRegistry;
+
+/// Model used when the legacy constructor receives none.
+const DEFAULT_MODEL: &str = "gpt-6-luna";
 
 /// A single batch job request for the `OpenAI` Batch API
 #[derive(Debug, Clone, Ser, De)]
@@ -53,8 +57,10 @@ pub struct BatchJobBody {
     /// Chat messages including system and user prompts
     pub messages: Vec<ChatMessage>,
     /// Maximum tokens to generate in the response
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u32>,
     /// Sampling temperature (0.0-2.0)
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f64>,
 }
 
@@ -113,9 +119,10 @@ impl BatchJobGenerator {
     ///
     /// # Arguments
     ///
-    /// * `model` - Optional `OpenAI` model name. Passing `None` preserves the
-    ///   historical `"gpt-4"` fallback for backward compatibility. New code
-    ///   should call [`Self::with_model`] and select a model explicitly.
+    /// * `model` - Optional `OpenAI` model name. Passing `None` selects
+    ///   `gpt-6-luna`, because the historical `gpt-4` fallback shut down on
+    ///   2026-10-23. New code should call [`Self::with_model`] and select a
+    ///   model explicitly.
     ///
     /// # Example
     ///
@@ -132,7 +139,7 @@ impl BatchJobGenerator {
     #[must_use]
     #[allow(dead_code)]
     pub fn new(model: Option<String>) -> Self {
-        Self::build(model.unwrap_or_else(|| "gpt-4".to_owned()))
+        Self::build(model.unwrap_or_else(|| DEFAULT_MODEL.to_owned()))
     }
 
     /// Builds the generator after model selection has been resolved.
@@ -209,6 +216,12 @@ impl BatchJobGenerator {
         index: usize,
         prompt: &str,
     ) -> BatchJobRequest {
+        // Reasoning models reject `max_tokens` and sampling controls.
+        let (max_tokens, temperature) = if is_reasoning_model(&self.model) {
+            (None, None)
+        } else {
+            (Some(1000), Some(0.3))
+        };
         BatchJobRequest {
             custom_id: format!("{suite_name}_{index:03}"),
             method: "POST".to_string(),
@@ -225,8 +238,8 @@ impl BatchJobGenerator {
                         content: prompt.to_string(),
                     },
                 ],
-                max_tokens: Some(1000),
-                temperature: Some(0.3),
+                max_tokens,
+                temperature,
             },
         }
     }
@@ -270,8 +283,20 @@ mod tests {
     #[test]
     fn test_generator_creation_default_model() {
         let generator = BatchJobGenerator::new(None);
-        assert_eq!(generator.model, "gpt-4");
+        assert_eq!(generator.model, "gpt-6-luna");
         assert_ne!(generator.system_prompt.len(), 0);
+    }
+
+    #[test]
+    fn fine_tuned_reasoning_models_are_known() {
+        for (model, reasons) in [
+            ("ft:gpt-5-mini:acme::1", true),
+            ("ft:gpt-4.1:acme::1", false),
+        ] {
+            let generator = BatchJobGenerator::with_model(model).unwrap();
+            let body = generator.create_single_request("basic", 1, "Hello").body;
+            assert_eq!(body.max_tokens.is_none(), reasons, "{model}");
+        }
     }
 
     #[test]
@@ -314,7 +339,9 @@ mod tests {
             let request: BatchJobRequest = serde_json::from_str(line).unwrap();
             assert_eq!(request.method, "POST");
             assert_eq!(request.url, "/v1/chat/completions");
-            assert_eq!(request.body.model, "gpt-4");
+            assert_eq!(request.body.model, "gpt-6-luna");
+            assert!(!line.contains("max_tokens"));
+            assert!(!line.contains("temperature"));
             assert!(request.custom_id.starts_with("basic_"));
         }
     }
@@ -337,6 +364,7 @@ mod tests {
         for line in lines {
             let request: BatchJobRequest = serde_json::from_str(line).unwrap();
             assert_eq!(request.body.model, "gpt-3.5-turbo");
+            assert_eq!(request.body.max_tokens, Some(1000));
             assert!(request.custom_id.starts_with("malware_"));
         }
     }
@@ -391,11 +419,9 @@ mod tests {
         assert_eq!(request.body.messages[1].role, "user");
         assert_ne!(request.body.messages[1].content.len(), 0);
 
-        // Check optional parameters
-        assert!(request.body.max_tokens.is_some());
-        assert!(request.body.temperature.is_some());
-        assert_eq!(request.body.max_tokens.unwrap(), 1000);
-        assert!((request.body.temperature.unwrap() - 0.3).abs() < f64::EPSILON);
+        // The default is a reasoning model, which rejects both parameters
+        assert!(request.body.max_tokens.is_none());
+        assert!(request.body.temperature.is_none());
     }
 
     #[test]

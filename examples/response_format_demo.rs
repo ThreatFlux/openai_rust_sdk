@@ -8,7 +8,8 @@
 //! - Type-safe parsing of structured responses
 
 use openai_rust_sdk::api::{ResponsesApi, common::ApiClientConstructors};
-use std::env;
+
+mod common;
 
 mod response_format_modules;
 
@@ -22,7 +23,7 @@ use response_format_modules::{
 
 /// Initialize the responses API client
 fn initialize_responses_api() -> Result<ResponsesApi, Box<dyn std::error::Error>> {
-    let api_key = env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY environment variable not set");
+    let api_key = common::try_get_api_key()?;
     Ok(ResponsesApi::new(api_key)?)
 }
 
@@ -74,7 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Demonstrate the schema examples library
     demonstrate_example_schemas()?;
 
-    println!("\n✅ All examples completed successfully!");
+    common::print_end("✅ All examples completed successfully!");
     println!("\nℹ️  This demo uses modular structure:");
     println!("   - Basic demos: JSON mode & simple validation");
     println!("   - Schema builders: Complex schema construction");
@@ -82,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("   - Error handling: Validation failure cases");
     println!("   - Schema examples: Reusable schema library");
 
-    Ok(())
+    Ok(common::finish()?)
 }
 
 // Tests are now moved to individual modules

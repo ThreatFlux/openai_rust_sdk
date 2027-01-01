@@ -29,10 +29,10 @@ fn test_text_config_serialization() {
 
 #[test]
 fn test_response_request_serialization() {
-    let request = ResponseRequest::new_text("gpt-5", "test").with_instructions("Be helpful");
+    let request = ResponseRequest::new_text("gpt-6.2-sol", "test").with_instructions("Be helpful");
 
     let json = serde_json::to_string(&request).unwrap();
-    assert!(json.contains("gpt-5"));
+    assert!(json.contains("gpt-6.2-sol"));
     assert!(json.contains("test"));
     assert!(json.contains("Be helpful"));
 
@@ -46,7 +46,7 @@ fn test_response_result_serialization() {
     let result = mock_gpt5_response();
     let json = serde_json::to_string(&result).unwrap();
     assert!(json.contains("resp_gpt5_test"));
-    assert!(json.contains("gpt-5"));
+    assert!(json.contains("gpt-6.2-sol"));
 
     let deserialized: ResponseResult = serde_json::from_str(&json).unwrap();
     assert_eq!(deserialized.id, result.id);

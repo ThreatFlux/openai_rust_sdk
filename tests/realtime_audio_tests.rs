@@ -7,7 +7,9 @@ use openai_rust_sdk::api::realtime_audio::{
     AudioProcessor, RealtimeAudioApi, RealtimeAudioConfig, RealtimeSessionBuilder,
     VoiceActivityDetector,
 };
+use openai_rust_sdk::models::realtime::*;
 use openai_rust_sdk::models::realtime_audio::*;
+use serde_json::json;
 
 mod common;
 use common::{TEST_API_KEY, test_serialization_only, test_serialization_round_trip};
@@ -46,31 +48,31 @@ async fn test_custom_config_creation() {
 
 #[test]
 fn test_session_request_builder() {
-    let request = RealtimeSessionBuilder::gpt_4o_realtime()
+    let config = RealtimeSessionBuilder::gpt_realtime()
         .instructions("Test instructions")
-        .voice(RealtimeVoice::Nova)
-        .temperature(0.9)
+        .voice(RealtimeVoice::Cedar)
         .max_response_tokens(2048)
         .build();
 
-    assert_eq!(request.model, RealtimeAudioModels::GPT_4O_REALTIME_PREVIEW);
-    assert_eq!(request.instructions, Some("Test instructions".to_string()));
-    assert_eq!(request.voice, Some(RealtimeVoice::Nova));
-    assert_eq!(request.temperature, Some(0.9));
-    assert_eq!(request.max_response_output_tokens, Some(2048));
+    assert_eq!(
+        serde_json::to_value(RealtimeSessionParams::from(config)).unwrap(),
+        json!({
+            "type": "realtime",
+            "model": RealtimeAudioModels::GPT_REALTIME_2_1,
+            "instructions": "Test instructions",
+            "audio": {"output": {"voice": "cedar"}},
+            "max_output_tokens": 2048
+        })
+    );
 }
 
 #[test]
 fn test_session_config_defaults() {
-    let config = RealtimeSessionConfig::default();
-
-    assert_eq!(config.input_audio_format, Some(RealtimeAudioFormat::Pcm16));
-    assert_eq!(config.output_audio_format, Some(RealtimeAudioFormat::Pcm16));
-    assert!(config.voice_activity_detection.is_some());
-    assert!(config.turn_detection.is_some());
+    // Only what the caller sets is sent, so an update leaves the rest of a session alone.
+    let config = RealtimeSessionParams::from(RealtimeSessionConfig::default());
     assert_eq!(
-        config.modalities,
-        Some(vec![RealtimeModality::Text, RealtimeModality::Audio])
+        serde_json::to_value(config).unwrap(),
+        json!({"type": "realtime"})
     );
 }
 
@@ -104,6 +106,11 @@ fn test_audio_buffer_operations() {
     assert_eq!(stereo_to_mono[0], 0); // (100 + (-100)) / 2
     assert_eq!(stereo_to_mono[1], 0); // (200 + (-200)) / 2
     assert_eq!(stereo_to_mono[2], 0); // (300 + (-300)) / 2
+
+    // No channels at all count as one.
+    let no_channels = AudioBuffer::new(vec![1, 2], 24_000, 0);
+    assert_eq!(no_channels.to_mono(), [1, 2]);
+    assert_eq!(no_channels.frame_count(), 2);
 }
 
 #[test]
@@ -135,6 +142,35 @@ fn test_voice_activity_detector() {
 }
 
 #[test]
+fn speech_ends_after_enough_silent_audio() {
+    let config = VoiceActivityDetectionConfig::default();
+    let mut detector = VoiceActivityDetector::new(config, 24_000);
+    // 20 ms each
+    let buffer = |level: i16| AudioBuffer::new(vec![level; 480], 24_000, 1);
+    // Speech counts from the first buffer on, for as long as it lasts.
+    for _ in 0..500 {
+        let result = detector.process(&buffer(5000));
+        assert!(result.is_speech);
+        assert_eq!(result.confidence, 1.0);
+    }
+    // 200 ms of silence are a pause, and more ends the speech, however fast the audio comes in.
+    for _ in 0..10 {
+        let result = detector.process(&buffer(0));
+        assert!(result.is_speech);
+        assert_eq!(result.confidence, 0.0);
+    }
+    assert!(!detector.process(&buffer(0)).is_speech);
+    // Quiet noise isn't speech, nor is louder noise that hardly rises above the background.
+    assert!(!detector.process(&buffer(200)).is_speech);
+    for _ in 0..100 {
+        detector.process(&buffer(290));
+    }
+    assert!(!detector.process(&buffer(570)).is_speech);
+    let faint = detector.process(&buffer(600));
+    assert!(faint.is_speech && (0.5..0.6).contains(&faint.confidence));
+}
+
+#[test]
 fn test_audio_processor() {
     let mut processor = AudioProcessor::new(24000, 1, true, true, true);
     let mut audio = AudioBuffer::new(vec![50, 2000, -50, -2000, 100], 24000, 1);
@@ -155,51 +191,34 @@ fn test_audio_processor() {
 
 #[test]
 fn test_realtime_event_serialization() {
-    let event = RealtimeEvent::SessionUpdate {
-        event_id: "test-123".to_string(),
-        session: RealtimeSessionConfig::default(),
-    };
+    let event = RealtimeClientEvent::update_session(RealtimeSessionConfig::default());
 
     test_serialization_only(&event);
 }
 
 #[test]
 fn test_conversation_item_creation() {
-    let item = ConversationItem {
-        id: Some("item-123".to_string()),
-        object: "realtime.item".to_string(),
-        item_type: ConversationItemType::Message,
-        status: ConversationItemStatus::Completed,
-        role: ConversationRole::User,
-        content: vec![
-            ContentPart::Text {
-                text: "Hello, world!".to_string(),
-            },
-            ContentPart::Audio {
-                audio: Some("base64-encoded-data".to_string()),
-                transcript: Some("Hello, world!".to_string()),
-            },
+    let item = RealtimeItem::message(
+        RealtimeRole::User,
+        vec![
+            RealtimeContent::text("Hello, world!"),
+            RealtimeContent::audio([0, 1]),
         ],
-    };
+    );
 
-    assert_eq!(item.id, Some("item-123".to_string()));
-    assert_eq!(item.role, ConversationRole::User);
-    assert_eq!(item.content.len(), 2);
-
-    match &item.content[0] {
-        ContentPart::Text { text } => {
-            assert_eq!(text, "Hello, world!");
-        }
-        _ => panic!("Expected text content"),
-    }
-
-    match &item.content[1] {
-        ContentPart::Audio { audio, transcript } => {
-            assert_eq!(audio, &Some("base64-encoded-data".to_string()));
-            assert_eq!(transcript, &Some("Hello, world!".to_string()));
-        }
-        _ => panic!("Expected audio content"),
-    }
+    assert_eq!(item.id(), None);
+    assert_eq!(
+        serde_json::to_value(&item).unwrap(),
+        json!({
+            "type": "message",
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": "Hello, world!"},
+                {"type": "input_audio", "audio": "AAE="}
+            ]
+        })
+    );
+    test_serialization_round_trip(&item);
 }
 
 #[test]
@@ -222,22 +241,28 @@ fn test_voice_and_format_serialization() {
     // Test voice serialization
     let voices = [
         RealtimeVoice::Alloy,
+        RealtimeVoice::Ash,
+        RealtimeVoice::Ballad,
+        RealtimeVoice::Coral,
         RealtimeVoice::Echo,
-        RealtimeVoice::Fable,
-        RealtimeVoice::Onyx,
-        RealtimeVoice::Nova,
+        RealtimeVoice::Sage,
         RealtimeVoice::Shimmer,
+        RealtimeVoice::Verse,
+        RealtimeVoice::Marin,
+        RealtimeVoice::Cedar,
     ];
 
     for voice in voices {
         test_serialization_round_trip(&voice);
+        let name = serde_json::to_value(&voice).unwrap();
+        assert_eq!(RealtimeVoice::from(name.as_str().unwrap()), voice);
     }
 
     // Test audio format serialization
     let formats = [
-        RealtimeAudioFormat::Pcm16,
-        RealtimeAudioFormat::G711Ulaw,
-        RealtimeAudioFormat::G711Alaw,
+        RealtimeAudioFormat::pcm(),
+        RealtimeAudioFormat::Pcmu,
+        RealtimeAudioFormat::Pcma,
     ];
 
     for format in formats {
@@ -247,41 +272,44 @@ fn test_voice_and_format_serialization() {
 
 #[test]
 fn test_response_config_builder() {
-    let config = ResponseConfig {
-        modalities: Some(vec![RealtimeModality::Audio]),
-        instructions: Some("Respond briefly".to_string()),
-        voice: Some(RealtimeVoice::Echo),
-        output_audio_format: Some(RealtimeAudioFormat::Pcm16),
-        tools: None,
-        tool_choice: Some("none".to_string()),
-        temperature: Some(0.7),
-        max_response_output_tokens: Some(1024),
-    };
+    let params = RealtimeResponseParams::new()
+        .with_output_modalities([RealtimeModality::Audio])
+        .with_instructions("Respond briefly")
+        .with_tool_choice(RealtimeToolChoice::None)
+        .with_max_output_tokens(1024);
 
-    assert_eq!(config.modalities, Some(vec![RealtimeModality::Audio]));
-    assert_eq!(config.voice, Some(RealtimeVoice::Echo));
-    assert_eq!(config.temperature, Some(0.7));
-    assert_eq!(config.max_response_output_tokens, Some(1024));
+    assert_eq!(
+        serde_json::to_value(params).unwrap(),
+        json!({
+            "output_modalities": ["audio"],
+            "instructions": "Respond briefly",
+            "tool_choice": "none",
+            "max_output_tokens": 1024
+        })
+    );
 }
 
 #[test]
 fn test_error_handling() {
-    let error = RealtimeError {
-        error_type: "invalid_request".to_string(),
-        code: Some("400".to_string()),
-        message: "Invalid session configuration".to_string(),
-        param: Some("config.voice_activity_detection".to_string()),
-        event_id: Some("evt-123".to_string()),
-    };
+    let error: RealtimeError = serde_json::from_value(json!({
+        "type": "invalid_request_error",
+        "code": "invalid_value",
+        "message": "Invalid session configuration",
+        "param": "session.audio.input.turn_detection",
+        "event_id": "evt-123"
+    }))
+    .unwrap();
 
-    assert_eq!(error.error_type, "invalid_request");
-    assert_eq!(error.code, Some("400".to_string()));
-    assert!(error.message.contains("Invalid session"));
+    assert_eq!(error.error_type.as_deref(), Some("invalid_request_error"));
     assert_eq!(
-        error.param,
-        Some("config.voice_activity_detection".to_string())
+        error.param.as_deref(),
+        Some("session.audio.input.turn_detection")
     );
-    assert_eq!(error.event_id, Some("evt-123".to_string()));
+    assert_eq!(error.event_id.as_deref(), Some("evt-123"));
+    assert_eq!(
+        error.to_string(),
+        "Invalid session configuration (invalid_value)"
+    );
 }
 
 #[tokio::test]
@@ -314,13 +342,14 @@ async fn test_session_state_transitions() {
 
 #[test]
 fn test_audio_models_constants() {
+    assert_eq!(RealtimeAudioModels::GPT_REALTIME_2_1, "gpt-realtime-2.1");
     assert_eq!(
-        RealtimeAudioModels::GPT_4O_REALTIME_PREVIEW,
-        "gpt-4o-realtime-preview"
+        RealtimeAudioModels::GPT_REALTIME_2_1_MINI,
+        "gpt-realtime-2.1-mini"
     );
     assert_eq!(
-        RealtimeAudioModels::GPT_4O_MINI_REALTIME_PREVIEW,
-        "gpt-4o-mini-realtime-preview"
+        RealtimeAudioModels::GPT_REALTIME_TRANSLATE,
+        "gpt-realtime-translate"
     );
 }
 
@@ -328,7 +357,7 @@ fn test_audio_models_constants() {
 fn test_vad_config_defaults() {
     let config = VoiceActivityDetectionConfig::default();
 
-    assert_eq!(config.threshold, 0.5);
+    assert_eq!(config.threshold, 300.0);
     assert_eq!(config.prefix_padding_ms, 300);
     assert_eq!(config.silence_duration_ms, 200);
 }
@@ -348,20 +377,15 @@ mod test_helpers {
     }
 
     pub fn create_test_session_config() -> RealtimeSessionConfig {
-        RealtimeSessionConfig {
-            input_audio_format: Some(RealtimeAudioFormat::Pcm16),
-            output_audio_format: Some(RealtimeAudioFormat::Pcm16),
-            voice_activity_detection: Some(VoiceActivityDetectionConfig::default()),
-            turn_detection: Some(TurnDetectionConfig {
-                detection_type: TurnDetectionType::ServerVad,
-                threshold: Some(0.5),
-                prefix_padding_ms: Some(300),
-                silence_duration_ms: Some(500),
-            }),
-            tools: None,
-            tool_choice: Some("auto".to_string()),
-            modalities: Some(vec![RealtimeModality::Audio]),
-        }
+        RealtimeSessionConfig::new()
+            .with_output_modalities([RealtimeModality::Audio])
+            .with_audio_formats(RealtimeAudioFormat::pcm(), RealtimeAudioFormat::pcm())
+            .with_turn_detection(
+                RealtimeServerVad::new()
+                    .with_threshold(0.5)
+                    .with_prefix_padding_ms(300_u32)
+                    .with_silence_duration_ms(500_u32),
+            )
     }
 }
 
@@ -375,6 +399,29 @@ fn test_helper_functions() {
     assert!(audio.samples.iter().all(|&s| s == 1000));
 
     let config = create_test_session_config();
-    assert_eq!(config.input_audio_format, Some(RealtimeAudioFormat::Pcm16));
-    assert!(config.voice_activity_detection.is_some());
+    assert_eq!(
+        serde_json::to_value(config.audio.unwrap().input).unwrap(),
+        json!({
+            "format": {"type": "audio/pcm", "rate": 24000},
+            "turn_detection": {
+                "type": "server_vad",
+                "threshold": 0.5,
+                "prefix_padding_ms": 300,
+                "silence_duration_ms": 500
+            }
+        })
+    );
+}
+
+#[test]
+fn one_language_and_several_replace_each_other() {
+    let several = || RealtimeTranscription::new().with_languages(vec!["de".into(), "en".into()]);
+    let one = several().with_language("fr");
+    assert_eq!(
+        serde_json::to_value(&one).unwrap(),
+        json!({"language": "fr"})
+    );
+    let several = one.with_languages(several().languages.unwrap());
+    let sent = json!({"languages": ["de", "en"]});
+    assert_eq!(serde_json::to_value(several).unwrap(), sent);
 }

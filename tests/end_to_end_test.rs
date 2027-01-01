@@ -4,6 +4,8 @@
 //! This test validates that all major OpenAI SDK APIs work together correctly.
 //! It simulates a complete workflow using multiple APIs in sequence.
 
+#![allow(deprecated)] // Closed APIs keep their wire tests until they are removed.
+
 use openai_rust_sdk::api::{
     assistants::AssistantsApi, audio::AudioApi, batch::BatchApi, common::ApiClientConstructors,
     embeddings::EmbeddingsApi, files::FilesApi, fine_tuning::FineTuningApi, images::ImagesApi,

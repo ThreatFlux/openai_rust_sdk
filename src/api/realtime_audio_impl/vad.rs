@@ -6,67 +6,74 @@ use crate::Timestamp;
 use crate::models::realtime_audio::{
     AudioBuffer, VoiceActivityDetectionConfig, VoiceActivityResult,
 };
-use std::time::Instant;
+use std::collections::VecDeque;
 
-/// Voice Activity Detector
+/// Buffers without speech whose energy counts as the background
+const BACKGROUND_BUFFERS: usize = 100;
+
+/// Voice Activity Detector.
+///
+/// A buffer holds speech if its energy is over the threshold and over twice the average energy
+/// of the recent buffers without speech.
 pub struct VoiceActivityDetector {
     /// Voice activity detection configuration
     config: VoiceActivityDetectionConfig,
-    /// History of audio energy levels for smoothing
-    energy_history: Vec<f32>,
-    /// Timestamp of last detected speech
-    last_speech_time: Option<Instant>,
+    /// Energy of the recent buffers without speech
+    background: VecDeque<f32>,
+    /// How long the audio since the last speech is, in milliseconds
+    silence_ms: f64,
     /// Whether speech is currently being detected
     is_speaking: bool,
-    /// Audio sample rate (for future use)
-    _sample_rate: u32,
 }
 
 impl VoiceActivityDetector {
-    /// Create a new voice activity detector
+    /// Create a new voice activity detector. Each buffer has its own sample rate, so the one here
+    /// has no effect.
     #[must_use]
-    pub fn new(config: VoiceActivityDetectionConfig, sample_rate: u32) -> Self {
+    pub fn new(config: VoiceActivityDetectionConfig, _sample_rate: u32) -> Self {
         Self {
             config,
-            energy_history: Vec::new(),
-            last_speech_time: None,
+            background: VecDeque::new(),
+            silence_ms: 0.0,
             is_speaking: false,
-            _sample_rate: sample_rate,
         }
     }
 
-    /// Process audio buffer and detect voice activity
+    /// Process audio buffer and detect voice activity.
+    ///
+    /// `is_speech` stays true in a pause until it is longer than `silence_duration_ms`. The length
+    /// of the audio counts, not the time between the calls.
     pub fn process(&mut self, audio_buffer: &AudioBuffer) -> VoiceActivityResult {
         let energy = audio_buffer.rms_energy();
-        self.energy_history.push(energy);
-
-        // Keep only recent history (last 100 frames)
-        if self.energy_history.len() > 100 {
-            self.energy_history.remove(0);
-        }
-
-        // Calculate average energy
-        let avg_energy = if self.energy_history.is_empty() {
+        let background = if self.background.is_empty() {
             0.0
         } else {
-            self.energy_history.iter().sum::<f32>() / self.energy_history.len() as f32
+            self.background.iter().sum::<f32>() / self.background.len() as f32
         };
+        let limit = self.config.threshold.max(background * 2.0);
 
-        // Determine if speech is detected
-        let is_speech = energy > self.config.threshold && energy > avg_energy * 2.0;
-        let confidence = if is_speech {
-            (energy / self.config.threshold).min(1.0)
+        let has_speech = energy > limit;
+        // One half at the limit, and 1 from twice the limit on
+        let confidence = if has_speech {
+            (energy / (limit * 2.0)).min(1.0)
         } else {
             0.0
         };
 
-        if is_speech {
-            self.last_speech_time = Some(Instant::now());
+        if has_speech {
+            self.silence_ms = 0.0;
             self.is_speaking = true;
-        } else if let Some(last_speech) = self.last_speech_time
-            && last_speech.elapsed().as_millis() > u128::from(self.config.silence_duration_ms)
-        {
-            self.is_speaking = false;
+        } else {
+            self.background.push_back(energy);
+            if self.background.len() > BACKGROUND_BUFFERS {
+                self.background.pop_front();
+            }
+            self.silence_ms = audio_buffer
+                .duration_seconds()
+                .mul_add(1000.0, self.silence_ms);
+            if self.silence_ms > f64::from(self.config.silence_duration_ms) {
+                self.is_speaking = false;
+            }
         }
 
         VoiceActivityResult {

@@ -1,6 +1,6 @@
 //! Error handling utilities for the HTTP client
 
-use crate::error::{OpenAIError, Result};
+use crate::error::{OpenAIError, Result, json_problem, redact};
 
 /// Request error utilities
 #[must_use]
@@ -11,7 +11,7 @@ pub fn map_request_error(e: &reqwest::Error, context: &str) -> OpenAIError {
 /// Create standard error mappers for common operations
 #[must_use]
 pub fn map_parse_error(e: &serde_json::Error, context: &str) -> OpenAIError {
-    OpenAIError::ParseError(format!("{context}: {e}"))
+    OpenAIError::ParseError(format!("{context}: {}", json_problem(e)))
 }
 
 /// Helper function to extract error text from response
@@ -22,11 +22,11 @@ pub async fn extract_error_text(response: reqwest::Response) -> String {
         .unwrap_or_else(|_| "Unknown error".to_string())
 }
 
-/// Create API error from status and message
+/// Create API error from status and message. Keys and secrets in the message are masked.
 pub fn create_api_error(status: reqwest::StatusCode, message: String) -> OpenAIError {
     OpenAIError::ApiError {
         status: status.as_u16(),
-        message,
+        message: redact(message),
     }
 }
 

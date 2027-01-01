@@ -3,8 +3,11 @@
 //! Response structures for the OpenAI Audio API including speech generation,
 //! transcription, and translation responses.
 
+use super::transcripts::{TranscriptionLanguage, TranscriptionLogprob, TranscriptionUsage};
+use crate::models::shapes::Unmodeled;
 use crate::{De, Ser};
 use serde::{self, Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// Response from speech generation endpoint
 #[derive(Debug, Clone)]
@@ -16,7 +19,7 @@ pub struct AudioSpeechResponse {
 }
 
 /// Response from transcription endpoint
-#[derive(Debug, Clone, Ser, De)]
+#[derive(Debug, Clone, Default, Ser, De)]
 pub struct AudioTranscriptionResponse {
     /// The transcribed text
     pub text: String,
@@ -36,6 +39,22 @@ pub struct AudioTranscriptionResponse {
     /// Segments of the transcription (`verbose_json` format only)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub segments: Option<Vec<TranscriptionSegment>>,
+
+    /// Languages detected in the audio (`gpt-transcribe`); empty when none was
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub languages: Option<Vec<TranscriptionLanguage>>,
+
+    /// Token log probabilities, when the request includes them
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logprobs: Option<Vec<TranscriptionLogprob>>,
+
+    /// What the request is billed for
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TranscriptionUsage>,
+
+    /// Fields this crate doesn't model
+    #[serde(flatten)]
+    pub extra: Unmodeled<Map<String, Value>>,
 }
 
 /// Response from translation endpoint  

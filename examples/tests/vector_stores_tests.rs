@@ -1,5 +1,6 @@
 //! Vector Stores API test module
 
+use crate::common::page_note;
 use openai_rust_sdk::{
     api::{common::ApiClientConstructors, vector_stores::VectorStoresApi},
     error::Result,
@@ -29,7 +30,7 @@ async fn test_vector_stores_api(api_key: &str) -> Result<()> {
             test_delete_vector_store(&api, &store_id).await;
         }
         Err(e) => {
-            println!("   ❌ Create vector store failed: {e}");
+            crate::common::print_problem(format_args!("   ❌ Create vector store failed: {e}"));
         }
     }
 
@@ -43,6 +44,7 @@ fn create_vector_store_request() -> VectorStoreRequest {
         expires_after: None,
         chunking_strategy: None,
         metadata: Some(HashMap::new()),
+        ..VectorStoreRequest::default()
     }
 }
 
@@ -50,9 +52,12 @@ async fn test_list_vector_stores(api: &VectorStoresApi) {
     println!("   📋 Listing vector stores...");
     match api.list_vector_stores(None).await {
         Ok(list) => {
-            println!("   ✅ Found {} vector stores", list.data.len());
+            let note = page_note(list.has_more);
+            println!("   ✅ Found {} vector stores{note}", list.data.len());
         }
-        Err(e) => println!("   ❌ List vector stores failed: {e}"),
+        Err(e) => {
+            crate::common::print_problem(format_args!("   ❌ List vector stores failed: {e}"))
+        }
     }
 }
 
@@ -60,18 +65,22 @@ async fn test_retrieve_vector_store(api: &VectorStoresApi, store_id: &str) {
     println!("   🔍 Retrieving vector store...");
     match api.retrieve_vector_store(store_id).await {
         Ok(retrieved) => {
-            println!("   ✅ Vector store retrieved: {:?}", retrieved.name);
+            let name = retrieved.name.as_deref().unwrap_or("(no name)");
+            println!("   ✅ Vector store retrieved: {name}");
         }
-        Err(e) => println!("   ❌ Retrieve vector store failed: {e}"),
+        Err(e) => {
+            crate::common::print_problem(format_args!("   ❌ Retrieve vector store failed: {e}"))
+        }
     }
 }
 
 async fn test_delete_vector_store(api: &VectorStoresApi, store_id: &str) {
     println!("   🗑️ Deleting vector store...");
     match api.delete_vector_store(store_id).await {
-        Ok(_) => {
-            println!("   ✅ Vector store deleted successfully");
+        Ok(reply) if reply.deleted => println!("   ✅ Vector store deleted successfully"),
+        Ok(_) => crate::common::print_problem("   ❌ The API didn't delete the vector store"),
+        Err(e) => {
+            crate::common::print_problem(format_args!("   ❌ Delete vector store failed: {e}"))
         }
-        Err(e) => println!("   ❌ Delete vector store failed: {e}"),
     }
 }

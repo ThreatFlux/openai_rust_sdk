@@ -4,7 +4,7 @@
 //! within vector stores, including file associations and their processing status.
 
 use crate::models::vector_stores::common_types::{
-    ChunkingStrategy, StatusChecker, VectorStoreFileError,
+    ChunkingStrategy, FileAttributes, StatusChecker, VectorStoreFileError,
 };
 use crate::models::vector_stores::status_types::VectorStoreFileStatus;
 use crate::{De, Ser, impl_status_methods};
@@ -31,6 +31,9 @@ pub struct VectorStoreFile {
     /// The strategy used to chunk the file
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chunking_strategy: Option<ChunkingStrategy>,
+    /// Attributes to filter searches by
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<FileAttributes>,
 }
 
 // Use macro to generate status checking methods
@@ -71,6 +74,9 @@ pub struct VectorStoreFileRequest {
     /// The chunking strategy used to chunk the file
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chunking_strategy: Option<ChunkingStrategy>,
+    /// Attributes to filter searches by
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<FileAttributes>,
 }
 
 impl VectorStoreFileRequest {
@@ -79,13 +85,32 @@ impl VectorStoreFileRequest {
         Self {
             file_id: file_id.into(),
             chunking_strategy: None,
+            attributes: None,
         }
+    }
+
+    /// Check that the chunking strategy isn't [`ChunkingStrategy::Other`], which is only in replies
+    pub fn validate(&self) -> Result<(), String> {
+        ChunkingStrategy::check_request(self.chunking_strategy.as_ref())
     }
 
     /// Set the chunking strategy for the file
     #[must_use]
     pub fn with_chunking_strategy(mut self, chunking_strategy: ChunkingStrategy) -> Self {
         self.chunking_strategy = Some(chunking_strategy);
+        self
+    }
+
+    /// Add an attribute to filter searches by: a string, number or boolean
+    #[must_use]
+    pub fn with_attribute(
+        mut self,
+        key: impl Into<String>,
+        value: impl Into<serde_json::Value>,
+    ) -> Self {
+        self.attributes
+            .get_or_insert_default()
+            .insert(key.into(), value.into());
         self
     }
 }
@@ -138,6 +163,7 @@ mod tests {
             status: VectorStoreFileStatus::Completed,
             last_error: None,
             chunking_strategy: None,
+            attributes: None,
         };
 
         assert!(file.is_completed());
@@ -173,6 +199,7 @@ mod tests {
                 message: "Failed to process the file".to_string(),
             }),
             chunking_strategy: None,
+            attributes: None,
         };
 
         assert!(file.has_failed());
@@ -225,6 +252,7 @@ mod tests {
             status: VectorStoreFileStatus::Completed,
             last_error: None,
             chunking_strategy: Some(ChunkingStrategy::auto()),
+            attributes: None,
         };
 
         let json = serde_json::to_string(&file).unwrap();

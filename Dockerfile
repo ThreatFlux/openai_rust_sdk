@@ -3,9 +3,9 @@
 #
 # Build a fully static musl CLI and tini, then ship only those executables,
 # CA certificates and nonroot account data in distroless/static. No glibc,
-# zlib, GCC shared runtime, shell or package manager is shipped. Keep all
-# Cargo features: native TLS uses statically vendored OpenSSL; rustls remains
-# available too. Runtime trust roots are explicit for both TLS backends.
+# zlib, GCC shared runtime, shell or package manager is shipped, so advisories
+# for those packages do not reach the image. All Cargo features are built in.
+# TLS is rustls, and the trust roots come from the CA bundle copied below.
 # Repo-specific values are build ARGs; .github/workflows/docker.yml supplies
 # them from repository variables.
 #
@@ -27,7 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     rm -rf /var/lib/apt/lists/*
 
 # Verified Rust 1.101.0 on Alpine 3.24 (musl); multi-arch index digest
-FROM rust:1.101.0-alpine3.24@sha256:2f9eeb0e956710d5c1b119d41ce874662fbfa2e53cf9dd05b8e78584c16ab013 AS rust-base
+FROM rust:1.101.0-alpine3.24@sha256:35e1d77c3d3b5ba76e45a220f399bb331f6fdec5542b902bbbf76f4cd5c925ac AS rust-base
 
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
@@ -50,7 +50,7 @@ ARG OCI_IMAGE_VENDOR=ThreatFlux
 ARG OCI_IMAGE_SOURCE=https://github.com/ThreatFlux/openai_rust_sdk
 
 # tini-static preserves signal forwarding and zombie reaping without a libc
-# dependency. Build tools stay in the builder; OpenSSL is vendored by Cargo.
+# dependency. Build tools stay in the builder.
 RUN apk add --no-cache \
     binutils \
     build-base \
@@ -117,7 +117,7 @@ RUN cargo install cargo-cyclonedx --locked --version 0.5.10 && \
 #
 # The binary is staged as `app` at a FIXED path: exec-form ENTRYPOINT and
 # HEALTHCHECK do not expand build ARGs. A symlink keeps the CLI's own name
-# (`vertex`) available on PATH.
+# (`openai-rust-sdk`) available on PATH.
 #
 # Writable directories are created here because the distroless runtime has no
 # shell to mkdir with; ownership is applied on the way in via COPY --chown.

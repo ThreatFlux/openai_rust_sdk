@@ -32,18 +32,35 @@ impl EmbeddingsApi {
 
         response
             .get_first_embedding()
+            .filter(|vector| !vector.is_empty())
             .ok_or_else(|| OpenAIError::ParseError("No embedding returned".to_string()))
     }
 
-    /// Create embeddings for multiple text inputs
+    /// Create embeddings for multiple text inputs, in the same order.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, a reply without an embedding for each text is an error.
     pub async fn embed_texts(&self, model: &str, texts: Vec<String>) -> Result<Vec<Vec<f32>>> {
+        let count = texts.len();
         let request = EmbeddingRequest::new_batch(model, texts);
-        let response = self.create_embeddings(&request).await?;
+        let mut response = self.create_embeddings(&request).await?;
 
-        Ok(response.get_embeddings())
+        response.data.sort_by_key(|embedding| embedding.index);
+        let embeddings = response.get_embeddings();
+        let each_once = (0..).zip(&response.data).all(|(i, data)| data.index == i);
+        let length = embeddings.first().map_or(0, Vec::len);
+        let same_length = embeddings.iter().all(|vector| vector.len() == length);
+        if embeddings.len() == count && each_once && same_length && (length > 0 || count == 0) {
+            Ok(embeddings)
+        } else {
+            Err(OpenAIError::ParseError(format!(
+                "The reply doesn't have one embedding, of the same length, for each of the {count} texts"
+            )))
+        }
     }
 
-    /// Create embeddings with custom dimensions
+    /// Create embeddings with custom dimensions. One of another length is an error.
     pub async fn embed_with_dimensions(
         &self,
         model: &str,
@@ -55,10 +72,14 @@ impl EmbeddingsApi {
 
         response
             .get_first_embedding()
-            .ok_or_else(|| OpenAIError::ParseError("No embedding returned".to_string()))
+            .filter(|vector| !vector.is_empty() && vector.len() == dimensions as usize)
+            .ok_or_else(|| {
+                OpenAIError::ParseError(format!("No embedding with {dimensions} dimensions"))
+            })
     }
 
-    /// Calculate cosine similarity between two vectors
+    /// Calculate cosine similarity between two vectors. It is 0.0 if they have different lengths or
+    /// one holds only zeros.
     #[must_use]
     pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
         if a.len() != b.len() {
@@ -76,7 +97,8 @@ impl EmbeddingsApi {
         dot_product / (norm_a * norm_b)
     }
 
-    /// Calculate euclidean distance between two vectors
+    /// Calculate euclidean distance between two vectors, or `f32::MAX` if they have different
+    /// lengths
     #[must_use]
     pub fn euclidean_distance(a: &[f32], b: &[f32]) -> f32 {
         if a.len() != b.len() {
@@ -90,7 +112,14 @@ impl EmbeddingsApi {
             .sqrt()
     }
 
-    /// Find the most similar text from a list based on cosine similarity
+    /// Find the most similar text from a list based on cosine similarity.
+    ///
+    /// Returns its position in the list and the similarity.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, embeddings that can't be compared are an error, because they have
+    /// different lengths or hold only zeros.
     pub async fn find_most_similar(
         &self,
         model: &str,
@@ -108,6 +137,17 @@ impl EmbeddingsApi {
 
         // Get candidate embeddings
         let candidate_embeddings = self.embed_texts(model, candidates).await?;
+
+        let is_zero = |vector: &[f32]| vector.iter().all(|x| *x == 0.0);
+        if is_zero(&query_embedding)
+            || candidate_embeddings
+                .iter()
+                .any(|vector| vector.len() != query_embedding.len() || is_zero(vector))
+        {
+            return Err(OpenAIError::ParseError(
+                "The embeddings can't be compared".to_string(),
+            ));
+        }
 
         // Find most similar
         let mut best_index = 0;
@@ -139,15 +179,20 @@ impl EmbeddingUtils {
         }
     }
 
-    /// Calculate the mean of multiple embeddings
+    /// The length of the embeddings, or `None` if there are none or they differ
+    fn common_length(embeddings: &[Vec<f32>]) -> Option<usize> {
+        let length = embeddings.first()?.len();
+        let is_same = embeddings.iter().all(|vector| vector.len() == length);
+        is_same.then_some(length)
+    }
+
+    /// Calculate the mean of multiple embeddings. It is empty if they have different lengths.
     #[must_use]
     #[allow(clippy::cast_precision_loss)]
     pub fn mean_embedding(embeddings: &[Vec<f32>]) -> Vec<f32> {
-        if embeddings.is_empty() {
+        let Some(dim) = Self::common_length(embeddings) else {
             return Vec::new();
-        }
-
-        let dim = embeddings[0].len();
+        };
         let mut mean = vec![0.0; dim];
 
         for embedding in embeddings {
@@ -164,14 +209,17 @@ impl EmbeddingUtils {
         mean
     }
 
-    /// Calculate weighted mean of embeddings
+    /// Calculate weighted mean of embeddings. It is empty if they have different lengths, or not
+    /// one weight each, and all zeros if the weights add up to 0.
     #[must_use]
     pub fn weighted_mean_embedding(embeddings: &[Vec<f32>], weights: &[f32]) -> Vec<f32> {
-        if embeddings.is_empty() || embeddings.len() != weights.len() {
+        let Some(dim) = Self::common_length(embeddings) else {
+            return Vec::new();
+        };
+        if embeddings.len() != weights.len() {
             return Vec::new();
         }
 
-        let dim = embeddings[0].len();
         let mut weighted_mean = vec![0.0; dim];
         let total_weight: f32 = weights.iter().sum();
 
@@ -234,5 +282,14 @@ mod tests {
         ];
         let mean = EmbeddingUtils::mean_embedding(&embeddings);
         assert_eq!(mean, vec![4.0, 5.0, 6.0]);
+
+        let weighted = EmbeddingUtils::weighted_mean_embedding(&embeddings, &[1.0, 0.0, 1.0]);
+        assert_eq!(weighted, vec![4.0, 5.0, 6.0]);
+        for different in [[vec![1.0], vec![1.0, 2.0]], [vec![1.0, 2.0], vec![1.0]]] {
+            let empty: Vec<f32> = Vec::new();
+            assert_eq!(EmbeddingUtils::mean_embedding(&different), empty);
+            let weighted = EmbeddingUtils::weighted_mean_embedding(&different, &[1.0, 1.0]);
+            assert_eq!(weighted, empty);
+        }
     }
 }

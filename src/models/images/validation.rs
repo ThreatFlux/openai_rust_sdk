@@ -1,12 +1,29 @@
 //! # Image Request Validation
 //!
-//! Validation logic for different DALL-E models and their specific constraints.
+//! Local checks for parameters that a model is documented to reject.
 
 use super::requests::ImageGenerationRequest;
-use super::types::ImageSize;
+use super::types::{ImageModels, ImageResponseFormat, ImageSize};
 
 /// Validation error messages
 pub mod errors {
+    /// Error message for a URL response from a GPT image model
+    pub const GPT_IMAGE_NO_URL: &str =
+        "GPT image models always return base64 data; response_format url is not supported";
+    /// Error message for a style on a GPT image model
+    pub const GPT_IMAGE_NO_STYLE: &str =
+        "GPT image models do not support style; describe the style in the prompt";
+    /// Error message for image sizes below the GPT image minimum
+    pub const GPT_IMAGE_SIZE_NOT_SUPPORTED: &str =
+        "GPT image models do not support 256x256 or 512x512 sizes";
+    /// Error message for sizes outside the GPT image limits
+    pub const GPT_IMAGE_SIZE_LIMITS: &str = "image size must be WIDTHxHEIGHT with both edges \
+        multiples of 16 and at most 3840, an aspect ratio between 1:3 and 3:1, and 655360 to \
+        8294400 pixels";
+    /// Error message for a missing or excessive number of input images
+    pub const INPUT_IMAGE_COUNT: &str = "an image edit takes 1 to 16 input images";
+    /// Error message for combining a mask with markup
+    pub const MASK_AND_MARKUP: &str = "mask and markup cannot be combined";
     /// Error message for DALL-E 3 multiple image generation
     pub const DALL_E_3_SINGLE_IMAGE: &str = "DALL-E 3 only supports generating 1 image at a time";
     /// Error message for unsupported DALL-E 3 image sizes
@@ -27,6 +44,53 @@ pub mod models {
     pub const DALL_E_3: &str = "dall-e-3";
     /// DALL-E 2 model identifier
     pub const DALL_E_2: &str = "dall-e-2";
+}
+
+/// Validate parameters shared by GPT image generation and edits
+pub fn validate_gpt_image_output(
+    response_format: Option<&ImageResponseFormat>,
+    size: Option<&ImageSize>,
+) -> Result<(), String> {
+    if response_format == Some(&ImageResponseFormat::Url) {
+        return Err(errors::GPT_IMAGE_NO_URL.to_string());
+    }
+    if let Some(ImageSize::Size256x256 | ImageSize::Size512x512) = size {
+        return Err(errors::GPT_IMAGE_SIZE_NOT_SUPPORTED.to_string());
+    }
+    if let Some(size) = size
+        && *size != ImageSize::Auto
+        && !size.dimensions().is_some_and(is_supported_size)
+    {
+        return Err(errors::GPT_IMAGE_SIZE_LIMITS.to_string());
+    }
+    Ok(())
+}
+
+/// Whether a size is within the documented limits for GPT image models
+fn is_supported_size((width, height): (u32, u32)) -> bool {
+    let (long, short) = (width.max(height), width.min(height));
+    width.is_multiple_of(16)
+        && height.is_multiple_of(16)
+        && long <= 3840
+        && long <= short.saturating_mul(3)
+        && (655_360..=8_294_400).contains(&width.saturating_mul(height))
+}
+
+/// Validate how many images an edit starts from
+pub fn validate_input_image_count(count: usize) -> Result<(), String> {
+    if (1..=16).contains(&count) {
+        Ok(())
+    } else {
+        Err(errors::INPUT_IMAGE_COUNT.to_string())
+    }
+}
+
+/// Validate GPT image specific generation parameters
+pub fn validate_gpt_image(request: &ImageGenerationRequest) -> Result<(), String> {
+    if request.style.is_some() {
+        return Err(errors::GPT_IMAGE_NO_STYLE.to_string());
+    }
+    validate_gpt_image_output(request.response_format.as_ref(), request.size.as_ref())
 }
 
 /// Validate DALL-E 3 specific parameters
@@ -84,13 +148,15 @@ fn validate_dall_e_2_image_size(request: &ImageGenerationRequest) -> Result<(), 
 
 /// Main validation function that routes to appropriate validator based on model
 pub fn validate_request(request: &ImageGenerationRequest) -> Result<(), String> {
-    if request.model == models::DALL_E_3 {
+    if ImageModels::is_gpt_image(&request.model) {
+        validate_gpt_image(request)?;
+    } else if request.model == models::DALL_E_3 {
         validate_dall_e_3(request)?;
     } else if request.model == models::DALL_E_2 {
         validate_dall_e_2(request)?;
     }
 
-    Ok(())
+    request.options.validate()
 }
 
 #[cfg(test)]
@@ -99,16 +165,7 @@ mod tests {
     use crate::models::images::types::{ImageQuality, ImageSize, ImageStyle};
 
     fn create_test_request(model: &str) -> ImageGenerationRequest {
-        ImageGenerationRequest {
-            model: model.to_string(),
-            prompt: "test".to_string(),
-            n: None,
-            quality: None,
-            response_format: None,
-            size: None,
-            style: None,
-            user: None,
-        }
+        ImageGenerationRequest::new(model, "test")
     }
 
     #[test]
@@ -154,6 +211,25 @@ mod tests {
 
         req.size = Some(ImageSize::Size512x512);
         assert!(validate_dall_e_2(&req).is_ok());
+    }
+
+    #[test]
+    fn custom_sizes_follow_the_documented_limits() {
+        let check = |size: ImageSize| validate_gpt_image_output(None, Some(&size)).is_ok();
+        for (width, height) in [(1536, 864), (3840, 2160), (1792, 1024), (1024, 640)] {
+            assert!(check(ImageSize::custom(width, height)), "{width}x{height}");
+        }
+        for (width, height) in [
+            (1000, 1000),
+            (3856, 1600),
+            (3200, 1024),
+            (800, 800),
+            (0, 16),
+        ] {
+            assert!(!check(ImageSize::custom(width, height)), "{width}x{height}");
+        }
+        assert!(check(ImageSize::Auto));
+        assert!(!check(ImageSize::Custom("large".to_string())));
     }
 
     #[test]

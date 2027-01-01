@@ -1,5 +1,8 @@
 //! # OpenAI Fine-tuning API Client
 //!
+//! **Closed:** OpenAI ended self-serve fine-tuning on December 15, 2026, and job calls return HTTP
+//! 410. Fine-tuned models that already exist still answer.
+//!
 //! This module provides a complete implementation of OpenAI's Fine-tuning API, which allows you to
 //! create custom models tailored to your specific use case by training on your own data.
 //!
@@ -22,7 +25,7 @@
 //!
 //! ```rust,no_run
 //! use openai_rust_sdk::api::{fine_tuning::FineTuningApi, common::ApiClientConstructors};
-//! use openai_rust_sdk::models::fine_tuning::{FineTuningJobRequest, Hyperparameters};
+//! use openai_rust_sdk::models::fine_tuning::{FineTuningJobEvent, FineTuningJobRequest, Hyperparameters};
 //!
 //! # tokio_test::block_on(async {
 //! let api = FineTuningApi::new("your-api-key")?;
@@ -42,19 +45,12 @@
 //! let job = api.create_fine_tuning_job(job_request).await?;
 //! println!("Created fine-tuning job: {}", job.id);
 //!
-//! // Monitor job progress
-//! while !job.status.is_terminal() {
-//!     let current_job = api.retrieve_fine_tuning_job(&job.id).await?;
-//!     println!("Job status: {:?}", current_job.status);
-//!     
-//!     // Get recent events
-//!     let events = api.list_fine_tuning_events(&job.id, None).await?;
-//!     for event in &events.data {
-//!         println!("{}: {}", event.level, event.message);
-//!     }
-//!     
-//!     tokio::time::sleep(tokio::time::Duration::from_secs(30)).await;
-//! }
+//! // Print the events until the job ends
+//! let print = Box::new(|event: &FineTuningJobEvent| {
+//!     println!("{}: {}", event.level, event.message);
+//! });
+//! let job = api.monitor_fine_tuning_job(&job.id, None, Some(print)).await?;
+//! println!("Job status: {:?}", job.status);
 //!
 //! // Use the fine-tuned model
 //! if let Some(model_name) = job.fine_tuned_model {
@@ -64,8 +60,11 @@
 //! # });
 //! ```
 
+#![allow(deprecated)] // The client stays callable until it is removed.
+
 use crate::api::base::HttpClient;
 use crate::api::common::ApiClientConstructors;
+use crate::api::rest::Cursors;
 use crate::constants::endpoints;
 use crate::error::Result;
 use crate::models::fine_tuning::{
@@ -73,6 +72,7 @@ use crate::models::fine_tuning::{
     ListFineTuningJobCheckpointsResponse, ListFineTuningJobEventsParams,
     ListFineTuningJobEventsResponse, ListFineTuningJobsParams, ListFineTuningJobsResponse,
 };
+use std::collections::HashSet;
 use std::time::Duration;
 use tokio::time;
 
@@ -80,6 +80,10 @@ use tokio::time;
 type EventCallback = Box<dyn Fn(&FineTuningJobEvent) + Send + Sync>;
 
 /// `OpenAI` Fine-tuning API client for managing fine-tuning jobs
+#[deprecated(
+    since = "4.0.0",
+    note = "self-serve fine-tuning closed on 2026-12-15 and returns HTTP 410; existing fine-tuned models still answer"
+)]
 #[derive(Debug, Clone)]
 pub struct FineTuningApi {
     /// HTTP client for making API requests
@@ -373,7 +377,8 @@ impl FineTuningApi {
     ///
     /// # Returns
     ///
-    /// The final fine-tuning job object
+    /// The final fine-tuning job object. Check its `status`, as the job can also have failed or
+    /// been cancelled.
     ///
     /// # Example
     ///
@@ -403,38 +408,57 @@ impl FineTuningApi {
     ) -> Result<FineTuningJob> {
         let fine_tuning_job_id = fine_tuning_job_id.into();
         let poll_interval = poll_interval.unwrap_or(Duration::from_secs(30));
-        let mut last_event_id: Option<String> = None;
+        let mut seen = HashSet::new();
 
         loop {
             // Check job status
             let job = self.retrieve_fine_tuning_job(&fine_tuning_job_id).await?;
+
+            // Get new events if callback is provided, also the last ones of a finished job
+            if let Some(callback) = &event_callback {
+                for event in self.new_events(&fine_tuning_job_id, &mut seen).await? {
+                    callback(&event);
+                }
+            }
 
             // If job is in terminal state, return it
             if job.status.is_terminal() {
                 return Ok(job);
             }
 
-            // Get new events if callback is provided
-            if let Some(callback) = &event_callback {
-                let mut params = ListFineTuningJobEventsParams::new().limit(100);
-                if let Some(after) = &last_event_id {
-                    params = params.after(after.clone());
-                }
-
-                let events = self
-                    .list_fine_tuning_events(&fine_tuning_job_id, Some(params))
-                    .await?;
-
-                // Process events in chronological order
-                for event in &events.data {
-                    callback(event);
-                    last_event_id = Some(event.id.clone());
-                }
-            }
-
             // Wait before next poll
             time::sleep(poll_interval).await;
         }
+    }
+
+    /// The events of a job that aren't in `seen` yet, oldest first
+    async fn new_events(
+        &self,
+        fine_tuning_job_id: &str,
+        seen: &mut HashSet<String>,
+    ) -> Result<Vec<FineTuningJobEvent>> {
+        let mut params = ListFineTuningJobEventsParams::new().limit(100);
+        let mut events = Vec::new();
+        let mut cursors = Cursors::default();
+        loop {
+            let page = self
+                .list_fine_tuning_events(fine_tuning_job_id, Some(params.clone()))
+                .await?;
+            let last = page.data.last().map(|event| event.id.clone());
+            // The API lists the newest events first.
+            let count = page.data.len();
+            let new = page.data.into_iter();
+            let before = events.len();
+            events.extend(new.filter(|event| seen.insert(event.id.clone())));
+            if !page.has_more || events.len() - before < count {
+                break;
+            }
+            let next = cursors.next(last)?;
+            params = params.after(next);
+        }
+        events.reverse();
+        events.sort_by_key(|event| event.created_at);
+        Ok(events)
     }
 
     /// Wait for a fine-tuning job to complete
@@ -449,7 +473,8 @@ impl FineTuningApi {
     ///
     /// # Returns
     ///
-    /// The final fine-tuning job object
+    /// The final fine-tuning job object. Check its `status`, as the job can also have failed or
+    /// been cancelled.
     ///
     /// # Example
     ///
@@ -515,7 +540,8 @@ impl FineTuningApi {
     ///
     /// # Returns
     ///
-    /// The final fine-tuning job object
+    /// The final fine-tuning job object. Check its `status`, as the job can also have failed or
+    /// been cancelled.
     ///
     /// # Example
     ///

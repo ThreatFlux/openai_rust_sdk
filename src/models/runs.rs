@@ -13,7 +13,6 @@
 //! - **Error Handling**: Comprehensive error reporting and recovery
 //! - **Token Usage**: Track token consumption for runs and steps
 //! - **Required Actions**: Handle function calls that require user input
-//! - **Streaming**: Real-time updates for run execution
 //!
 //! ## Run Lifecycle
 //!

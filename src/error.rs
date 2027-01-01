@@ -1,3 +1,5 @@
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use thiserror::Error;
 
 /// Errors that can occur when using the `OpenAI` client
@@ -7,9 +9,12 @@ pub enum OpenAIError {
     #[error("HTTP request failed: {0}")]
     Request(#[from] reqwest::Error),
 
-    /// JSON serialization/deserialization failed
+    /// JSON serialization/deserialization failed. If the crate reads the JSON, this says what
+    /// kind of problem it has, such as "missing field", but no field, value or position, because
+    /// those can come from the reply. Text that isn't JSON at all has an error with the line and
+    /// column.
     #[error("JSON serialization/deserialization failed: {0}")]
-    Json(#[from] serde_json::Error),
+    Json(#[source] serde_json::Error),
 
     /// API returned an error response
     #[error("API returned an error: {status_code} - {message}")]
@@ -77,8 +82,103 @@ pub struct ApiError {
     /// Error type classification
     #[serde(rename = "type")]
     pub error_type: Option<String>,
-    /// Error code for programmatic handling
+    /// Error code for programmatic handling. Some compatible servers send a number.
+    #[serde(default, deserialize_with = "text_or_number")]
     pub code: Option<String>,
+}
+
+/// Read a code that is text or a number
+fn text_or_number<'de, D>(deserializer: D) -> std::result::Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let code = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(match code {
+        serde_json::Value::String(code) => Some(code),
+        serde_json::Value::Number(code) => Some(code.to_string()),
+        _ => None,
+    })
+}
+
+/// Mask API keys, ephemeral keys and webhook secrets in text that goes into an error
+pub(crate) fn redact(text: String) -> String {
+    if !["sk-", "ek_", "whsec_"]
+        .iter()
+        .any(|key| text.contains(key))
+    {
+        return text;
+    }
+    let is_token = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let mut redacted = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find(is_token) {
+        let (before, tail) = rest.split_at(start);
+        let (token, mut after) = tail.split_at(tail.find(|c| !is_token(c)).unwrap_or(tail.len()));
+        redacted.push_str(before);
+        // A webhook secret is Base64, whose slashes JSON may escape.
+        let webhook = token.starts_with("whsec_");
+        if webhook {
+            after =
+                after.trim_start_matches(|c| is_token(c) || matches!(c, '+' | '/' | '=' | '\\'));
+        }
+        let secret = webhook || token.starts_with("sk-") || token.starts_with("ek_");
+        redacted.push_str(if secret { "***" } else { token });
+        rest = after;
+    }
+    redacted.push_str(rest);
+    redacted
+}
+
+/// What can be wrong with JSON of the wrong shape, by how the text of the error begins
+const DATA_PROBLEMS: [&str; 7] = [
+    "missing field",
+    "duplicate field",
+    "unknown field",
+    "unknown variant",
+    "invalid type",
+    "invalid value",
+    "invalid length",
+];
+
+/// The text of a JSON error, in fixed words unless the text isn't JSON at all. Only the parser
+/// itself reports that, with the position.
+///
+/// A type can write errors of its own, which may repeat a value of the reply, also as the name of
+/// a field or as a position, and nothing tells them from those of serde. So nothing else is kept.
+pub(crate) fn json_problem(error: &serde_json::Error) -> String {
+    let text = error.to_string();
+    if !error.is_data() {
+        return text;
+    }
+    let known = DATA_PROBLEMS.iter().find(|start| text.starts_with(*start));
+    known
+        .unwrap_or(&"the JSON doesn't fit the expected type")
+        .to_string()
+}
+
+/// A JSON error that has the text of [`json_problem`]
+fn without_reply(error: serde_json::Error) -> serde_json::Error {
+    if error.is_data() {
+        serde::de::Error::custom(json_problem(&error))
+    } else {
+        error
+    }
+}
+
+/// Decode a reply. The error has the text of [`json_problem`].
+pub(crate) fn read_json<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
+    serde_json::from_str(text).map_err(without_reply)
+}
+
+/// Decode a part of a reply that was parsed before. The error has the text of [`json_problem`].
+pub(crate) fn read_value<T: DeserializeOwned>(value: &Value) -> serde_json::Result<T> {
+    T::deserialize(value).map_err(without_reply)
+}
+
+impl From<serde_json::Error> for OpenAIError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(without_reply(error))
+    }
 }
 
 /// Result type for `OpenAI` operations
@@ -91,12 +191,12 @@ impl From<String> for OpenAIError {
 }
 
 impl OpenAIError {
-    /// Create an API error from a response
+    /// Create an API error from a response. Keys and secrets in its message are masked.
     #[must_use]
     pub fn from_api_response(status_code: u16, error_response: ApiErrorResponse) -> Self {
         Self::Api {
             status_code,
-            message: error_response.error.message,
+            message: redact(error_response.error.message),
         }
     }
 
@@ -105,9 +205,9 @@ impl OpenAIError {
         Self::Authentication(message.into())
     }
 
-    /// Create a streaming error
+    /// Create a streaming error. Keys and secrets in the message are masked.
     pub fn streaming(message: impl Into<String>) -> Self {
-        Self::Streaming(message.into())
+        Self::Streaming(redact(message.into()))
     }
 
     /// Create an invalid request error
@@ -120,21 +220,189 @@ impl OpenAIError {
         Self::InvalidRequest(message.into())
     }
 
-    /// Create a network error
+    /// Create a network error, as [`Unknown`](Self::Unknown)
     pub fn network(message: impl Into<String>) -> Self {
         Self::Unknown(message.into())
     }
 
-    /// Create a parsing error  
+    /// Create an error for a reply that can't be used, as [`ParseError`](Self::ParseError)
     pub fn parsing(message: impl Into<String>) -> Self {
-        Self::InvalidRequest(message.into())
+        Self::ParseError(message.into())
     }
 
-    /// Create an API error with status code and message
+    /// Create an API error with status code and message. Keys and secrets in the message are
+    /// masked.
     pub fn api_error(status_code: u16, message: impl Into<String>) -> Self {
         Self::Api {
             status_code,
-            message: message.into(),
+            message: redact(message.into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    fn redact(text: &str) -> String {
+        super::redact(text.to_string())
+    }
+
+    #[derive(Debug, serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Reply {
+        id: u32,
+        kind: Kind,
+        #[serde(default)]
+        parts: Vec<Part>,
+    }
+
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Kind {
+        Text,
+        Image,
+    }
+
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    enum Part {
+        Word { text: String },
+    }
+
+    /// Check the text of an error, and that it repeats nothing marked in either form
+    fn check(error: serde_json::Error, expected: &str) {
+        assert_eq!(error.to_string(), expected);
+        assert!(!format!("{error} {error:?}").contains("MARKER"));
+        let error = super::OpenAIError::from(error);
+        assert!(!format!("{error} {error:?}").contains("MARKER"));
+    }
+
+    #[test]
+    fn json_errors_do_not_repeat_the_reply() {
+        for (json, expected) in [
+            (r#"{"kind":"text","note":"MARKER"}"#, "missing field"),
+            (
+                r#"{"id":1,"kind":"image","parts":[{"type":"word","id":"MARKER"}]}"#,
+                "missing field",
+            ),
+            (r#"{"id":"MARKER"}"#, "invalid type"),
+            (r#"{"id":-7}"#, "invalid value"),
+            (r#"{"id":1,"kind":"MARKER"}"#, "unknown variant"),
+            ("[1", "EOF while parsing a list at line 1 column 2"),
+        ] {
+            check(super::read_json::<Reply>(json).unwrap_err(), expected);
+        }
+        let parsed = serde_json::json!({"kind": "text", "note": "MARKER"});
+        let error = super::read_value::<Reply>(&parsed).unwrap_err();
+        check(error, "missing field");
+    }
+
+    #[derive(Debug, serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Custom {
+        #[serde(deserialize_with = "refuse")]
+        text: String,
+    }
+
+    /// Refuse every text, and repeat it as the error
+    fn refuse<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Err(serde::de::Error::custom(text))
+    }
+
+    #[test]
+    fn errors_that_a_type_wrote_do_not_repeat_the_reply() {
+        let other = "the JSON doesn't fit the expected type";
+        for (text, expected) in [
+            ("can't use MARKER", other),
+            ("missing field `MARKER`", "missing field"),
+            ("duplicate field `MARKER`", "duplicate field"),
+            ("unknown field `a`, expected `MARKER`", "unknown field"),
+            ("unknown variant `a`, expected `MARKER`", "unknown variant"),
+            ("invalid type: string, expected MARKER", "invalid type"),
+            ("invalid value: string, expected MARKER", "invalid value"),
+            ("invalid length 3, expected MARKER", "invalid length"),
+            (
+                "data did not match any variant of untagged enum MARKER",
+                other,
+            ),
+        ] {
+            let json = serde_json::json!({ "text": text });
+            check(super::read_value::<Custom>(&json).unwrap_err(), expected);
+
+            check(
+                super::read_json::<Custom>(&json.to_string()).unwrap_err(),
+                expected,
+            );
+        }
+        // A position can be a value of the reply too, with or without a text as long as that.
+        let json = r#"{"text":"invalid type at line 1 column 4242"}"#;
+        for json in [json.to_string(), format!("{json}\n{}", " ".repeat(4200))] {
+            let error = super::read_json::<Custom>(&json).unwrap_err();
+            assert!(!format!("{error:?}").contains("4242"), "{error:?}");
+            check(error, "invalid type");
+            let error = serde_json::from_str::<Custom>(&json).unwrap_err();
+            let error = super::OpenAIError::from(error);
+            assert!(!format!("{error} {error:?}").contains("4242"), "{error:?}");
+        }
+        // The parser's own errors keep their position.
+        let error = super::read_json::<Custom>("{\n\"text\": MARKER}").unwrap_err();
+        check(error, "expected value at line 2 column 9");
+        for json in [
+            serde_json::json!({"text": "invalid type at line 7 column 7"}),
+            serde_json::json!({"text": "invalid type", "MARKER": 1}),
+        ] {
+            check(
+                super::read_value::<Custom>(&json).unwrap_err(),
+                "invalid type",
+            );
+        }
+    }
+
+    /// Counts how often it is read, and reports the path in the reply as a missing field
+    #[derive(Debug)]
+    struct Joined;
+
+    static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    impl<'de> serde::Deserialize<'de> for Joined {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let reply = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+            let path: Vec<_> = reply["path"].as_array().into_iter().flatten().collect();
+            let path = path.iter().filter_map(|part| part.as_str());
+            let name = path.collect::<Vec<_>>().join(".");
+            Err(serde::de::Error::custom(format!("missing field `{name}`")))
+        }
+    }
+
+    #[test]
+    fn a_name_that_is_made_from_the_reply_is_left_out() {
+        let reads = || READS.swap(0, std::sync::atomic::Ordering::SeqCst);
+        let reply = serde_json::json!({"path": ["account", "MARKER"]});
+        check(
+            super::read_value::<Joined>(&reply).unwrap_err(),
+            "missing field",
+        );
+        assert_eq!(reads(), 1);
+        let error = super::read_json::<Joined>(&reply.to_string()).unwrap_err();
+        check(error, "missing field");
+        assert_eq!(reads(), 1);
+        let error = serde_json::from_value::<Joined>(reply).unwrap_err();
+        let error = super::OpenAIError::from(error);
+        assert!(!format!("{error} {error:?}").contains("account"));
+    }
+
+    #[test]
+    fn keys_are_masked_and_the_rest_is_kept() {
+        assert_eq!(
+            redact(r#"{"value":"ek_68af-1_x","key":"sk-proj-1","task":"desk-1 é"}"#),
+            r#"{"value":"***","key":"***","task":"desk-1 é"}"#
+        );
+        assert_eq!(
+            redact(r#"{"a":"whsec_c2Vj+mV0/c2V\/y==","b":1} whsec_x"#),
+            r#"{"a":"***","b":1} ***"#
+        );
+        assert_eq!(redact(""), "");
     }
 }

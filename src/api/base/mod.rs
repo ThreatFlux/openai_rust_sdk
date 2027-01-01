@@ -12,6 +12,8 @@
 pub mod client;
 pub mod config;
 pub mod error;
+pub mod options;
+pub mod request;
 
 // Request handling modules
 pub mod advanced_requests;
@@ -26,6 +28,9 @@ pub mod utilities; // Legacy module for backward compatibility
 pub use client::HttpClient;
 pub use config::{ClientConfig, DEFAULT_BASE_URL, Validate, validate_request};
 pub use error::{map_parse_error, map_request_error};
+pub(crate) use options::Delivery;
+pub use options::{HttpClientBuilder, RetryPolicy, TokenProvider};
+pub use request::{ApiRequest, ApiResponse};
 
 // Re-export for backward compatibility
 pub use utilities::{handle_error_response_with_json, handle_simple_error_response};

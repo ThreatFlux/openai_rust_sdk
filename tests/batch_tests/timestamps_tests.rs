@@ -13,7 +13,7 @@ mod batch_timestamps_tests {
 
         assert!(batch.created_at > 0);
         assert!(batch.in_progress_at.is_some());
-        assert!(batch.expires_at > batch.created_at);
+        assert!(batch.expires_at.unwrap() > batch.created_at);
         assert!(batch.completed_at.is_none()); // In progress batch
         assert!(batch.failed_at.is_none());
         assert!(batch.expired_at.is_none());

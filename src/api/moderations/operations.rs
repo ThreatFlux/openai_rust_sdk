@@ -2,7 +2,7 @@
 
 use super::client::ModerationsApi;
 use crate::error::{OpenAIError, Result};
-use crate::models::moderations::{ModerationRequest, ModerationResult};
+use crate::models::moderations::{ModerationInputItem, ModerationRequest, ModerationResult};
 
 impl ModerationsApi {
     /// Moderate a single text input (convenience method)
@@ -33,39 +33,77 @@ impl ModerationsApi {
             .ok_or_else(|| OpenAIError::ParseError("No moderation result returned".to_string()))
     }
 
-    /// Moderate multiple text inputs (batch processing)
-    pub async fn moderate_texts(&self, texts: Vec<String>) -> Result<Vec<ModerationResult>> {
-        let request = ModerationRequest::new_batch(texts);
+    /// Classify text and images that belong together. The result covers all of them.
+    pub async fn moderate_items(
+        &self,
+        items: Vec<ModerationInputItem>,
+    ) -> Result<ModerationResult> {
+        let request = ModerationRequest::new_multi_modal(items);
         let response = self.create_moderation(&request).await?;
 
-        Ok(response.results)
+        response
+            .results
+            .into_iter()
+            .next()
+            .ok_or_else(|| OpenAIError::ParseError("No moderation result returned".to_string()))
     }
 
-    /// Moderate multiple text inputs with a specific model
+    /// Moderate multiple text inputs (batch processing). The results are in the same order.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, a reply without a result for each text is an error.
+    pub async fn moderate_texts(&self, texts: Vec<String>) -> Result<Vec<ModerationResult>> {
+        let count = texts.len();
+        let request = ModerationRequest::new_batch(texts);
+        self.moderate_each(&request, count).await
+    }
+
+    /// Moderate multiple text inputs with a specific model, like
+    /// [`moderate_texts`](Self::moderate_texts)
     pub async fn moderate_texts_with_model(
         &self,
         texts: Vec<String>,
         model: &str,
     ) -> Result<Vec<ModerationResult>> {
+        let count = texts.len();
         let request = ModerationRequest::new_batch(texts).with_model(model);
-        let response = self.create_moderation(&request).await?;
-
-        Ok(response.results)
+        self.moderate_each(&request, count).await
     }
 
-    /// Check if text is safe according to `OpenAI`'s policies (convenience method)
+    /// Send several texts and make sure that each has a result
+    async fn moderate_each(
+        &self,
+        request: &ModerationRequest,
+        count: usize,
+    ) -> Result<Vec<ModerationResult>> {
+        let results = self.create_moderation(request).await?.results;
+        if results.len() == count {
+            Ok(results)
+        } else {
+            Err(OpenAIError::ParseError(format!(
+                "{} moderation results returned for {count} texts",
+                results.len()
+            )))
+        }
+    }
+
+    /// Check if text is safe according to `OpenAI`'s policies: neither flagged nor in violation of
+    /// a category
     pub async fn is_safe(&self, text: &str) -> Result<bool> {
         let result = self.moderate_text(text).await?;
-        Ok(!result.flagged)
+        Ok(!result.flagged && result.violated_categories().is_empty())
     }
 
-    /// Check if text is safe with a custom confidence threshold
+    /// Check if text is safe with a custom confidence threshold.
+    ///
+    /// The scores count, so flagged text can be safe. It isn't if the scores don't tell why it is
+    /// flagged: when a violated category has none, or the reply names no violated category. Without
+    /// any score, no text is safe.
     pub async fn is_safe_with_threshold(&self, text: &str, threshold: f64) -> Result<bool> {
         let result = self.moderate_text(text).await?;
 
-        // Check if any score exceeds the threshold
-        let max_score = result.category_scores.max_score();
-        Ok(max_score < threshold)
+        Ok(result.category_scores.max_score() < threshold && result.scores_explain_the_flag())
     }
 
     /// Check if text is safe with a specific threshold constant

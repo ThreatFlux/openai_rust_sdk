@@ -1,4 +1,7 @@
 use crate::api::functions::{FunctionConfig, FunctionResponseResult, FunctionsApi};
+use crate::api::legacy_responses::{
+    ensure_answered, reject_streaming, text_or_refusal, to_modern_request, to_result,
+};
 use crate::api::responses_v2::{
     DeleteResponseAck, ListResponsesParams as ResponsesListParams, ResponseInputItemList,
     ResponseList, ResponsesApiV2, ResponsesEventStream,
@@ -9,13 +12,13 @@ use crate::api::{
     ResponsesApi,
     common::{ApiClientConstructors, StandardListParams},
 };
-use crate::error::Result;
+use crate::error::{OpenAIError, Result};
 use crate::models::functions::{FunctionCall, FunctionCallOutput, Tool, ToolChoice};
 use crate::models::responses::{
     Message, MessageRole, ResponseInput, ResponseRequest, ResponseResult,
 };
 use crate::models::responses_v2::{
-    CreateResponseRequest, Instructions, ResponseObject, from_legacy_request, to_legacy_response,
+    CreateResponseRequest, Instructions, ResponseObject, ResponseStatus,
 };
 
 /// Main `OpenAI` client that provides access to all APIs
@@ -29,45 +32,6 @@ pub struct OpenAIClient {
     streaming_api: StreamingApi,
     /// API client for function calling
     functions_api: FunctionsApi,
-}
-
-/// State management for function calling conversations
-struct ConversationState {
-    /// The current messages in the conversation
-    current_messages: Vec<Message>,
-    /// Results from function calls
-    results: Vec<FunctionResponseResult>,
-    /// Current iteration count
-    iteration_count: u32,
-    /// Maximum allowed iterations
-    max_iterations: u32,
-}
-
-impl ConversationState {
-    /// Create a new conversation state
-    fn new(messages: Vec<Message>, max_iterations: Option<u32>) -> Self {
-        Self {
-            current_messages: messages,
-            results: Vec::new(),
-            iteration_count: 0,
-            max_iterations: max_iterations.unwrap_or(10),
-        }
-    }
-
-    /// Check if the conversation should continue
-    fn should_continue(&self) -> bool {
-        self.iteration_count < self.max_iterations
-    }
-
-    /// Increment the iteration counter
-    fn increment_iteration(&mut self) {
-        self.iteration_count += 1;
-    }
-
-    /// Add a function result
-    fn add_result(&mut self, result: FunctionResponseResult) {
-        self.results.push(result);
-    }
 }
 
 impl OpenAIClient {
@@ -105,13 +69,21 @@ impl OpenAIClient {
     }
 
     /// Create a response using the responses API
+    ///
+    /// The choice's `finish_reason` is `length` when the answer was cut off at the token limit.
+    ///
+    /// # Errors
+    ///
+    /// Besides failed requests, a response that failed or was cancelled is an error with the
+    /// API's message. `stream: true` is refused: use
+    /// [`stream_response_v2`](Self::stream_response_v2).
     pub async fn create_response(&self, request: &ResponseRequest) -> Result<ResponseResult> {
-        let modern_request = from_legacy_request(request);
+        reject_streaming(request, "OpenAIClient::stream_response_v2")?;
         let response = self
             .responses_api_v2
-            .create_response(&modern_request)
+            .create_response(&to_modern_request(request))
             .await?;
-        Ok(to_legacy_response(&response))
+        to_result(request, &response)
     }
 
     /// Create a streaming response
@@ -124,15 +96,31 @@ impl OpenAIClient {
 
     // Convenience methods for common operations
 
-    /// Generate text from a simple prompt
+    /// Send a request and return the text of the answer.
+    async fn answer_text(&self, request: &CreateResponseRequest) -> Result<String> {
+        let response = self.create_response_v2(request).await?;
+        ensure_answered(&response)?;
+        if !matches!(
+            response.status,
+            ResponseStatus::Completed | ResponseStatus::Incomplete
+        ) {
+            return Err(OpenAIError::parsing("the response isn't finished"));
+        }
+        text_or_refusal(Some(response.output_text()), response.refusal().is_some())
+    }
+
+    /// Generate text from a simple prompt.
+    ///
+    /// Like the other methods that return only text, it can't tell you that the answer was cut
+    /// off or refused. [`create_response`](Self::create_response) keeps the finish reason. A
+    /// response with neither text nor a refusal is an error.
     pub async fn generate_text(
         &self,
         model: impl Into<String>,
         prompt: impl Into<String>,
     ) -> Result<String> {
         let request = CreateResponseRequest::new_text(model, prompt);
-        let response = self.create_response_v2(&request).await?;
-        Ok(response.output_text())
+        self.answer_text(&request).await
     }
 
     /// Generate text with streaming
@@ -153,8 +141,7 @@ impl OpenAIClient {
     ) -> Result<String> {
         let request = CreateResponseRequest::new_text(model, input)
             .with_instructions(Instructions::Text(instructions.into()));
-        let response = self.create_response_v2(&request).await?;
-        Ok(response.output_text())
+        self.answer_text(&request).await
     }
 
     /// Generate text with instructions and streaming
@@ -176,8 +163,7 @@ impl OpenAIClient {
         messages: Vec<Message>,
     ) -> Result<String> {
         let request = CreateResponseRequest::new_messages(model, messages);
-        let response = self.create_response_v2(&request).await?;
-        Ok(response.output_text())
+        self.answer_text(&request).await
     }
 
     /// Create a streaming chat completion
@@ -236,12 +222,7 @@ impl OpenAIClient {
             legacy_request = legacy_request.with_instructions(instr);
         }
 
-        let modern_request = from_legacy_request(&legacy_request);
-        let response = self
-            .responses_api_v2
-            .create_response(&modern_request)
-            .await?;
-        Ok(to_legacy_response(&response))
+        self.create_response(&legacy_request).await
     }
 
     /// Get access to the responses API
@@ -290,6 +271,11 @@ impl OpenAIClient {
     }
 
     /// List responses for the current project using the modern Responses API
+    #[deprecated(
+        since = "4.0.0",
+        note = "the OpenAI API has no such operation; keep the response IDs, or use the Conversations API"
+    )]
+    #[allow(deprecated)]
     pub async fn list_responses_v2(&self, params: &ResponsesListParams) -> Result<ResponseList> {
         self.responses_api_v2.list_responses(params).await
     }
@@ -345,36 +331,20 @@ impl OpenAIClient {
             .await
     }
 
-    /// Process a single iteration of the conversation
-    async fn process_conversation_iteration(
-        &self,
-        model: &str,
-        tools: &[Tool],
-        state: &mut ConversationState,
-    ) -> Result<bool> {
-        let request =
-            ResponseRequest::new_messages(model.to_string(), state.current_messages.clone());
-        let config = FunctionConfig::new().with_tools(tools.to_vec());
-
-        let result = self.create_function_response(&request, &config).await?;
-        state.add_result(result.clone());
-        state.increment_iteration();
-
-        let has_function_calls = !result.function_calls.is_empty();
-        if !has_function_calls {
-            return Ok(false);
-        }
-
-        let continuation = self
-            .execute_and_continue_conversation(&result, &request, &config)
-            .await?;
-        state.add_result(continuation.clone());
-
-        self.update_conversation_messages(&mut state.current_messages, &continuation);
-        Ok(!continuation.function_calls.is_empty())
-    }
-
-    /// Execute a complete function calling conversation
+    /// Execute a complete function calling conversation.
+    ///
+    /// Each round executes the calls of the last reply and sends their results, until a reply
+    /// has no calls or `max_iterations` rounds (10 if absent) are over. If calls are left then,
+    /// the last result holds them.
+    ///
+    /// A refusal also ends the conversation. So does a reply that was cut off or isn't finished,
+    /// without running its calls, because they may be partial. [`FunctionResponseResult::is_incomplete`] is true for the last result
+    /// then.
+    ///
+    /// Only the built-in demo functions `get_weather` and `get_time` can be executed; a call of
+    /// any other function is an error. For your own functions, loop over
+    /// [`create_function_response`](Self::create_function_response) and
+    /// [`submit_function_results`](Self::submit_function_results).
     pub async fn function_conversation(
         &self,
         model: impl Into<String> + Clone,
@@ -382,35 +352,29 @@ impl OpenAIClient {
         tools: Vec<Tool>,
         max_iterations: Option<u32>,
     ) -> Result<Vec<FunctionResponseResult>> {
-        let mut conversation_state = ConversationState::new(messages, max_iterations);
-        let model_str = model.into();
-
-        while conversation_state.should_continue() {
-            let iteration_result = self
-                .process_conversation_iteration(&model_str, &tools, &mut conversation_state)
-                .await?;
-
-            if !iteration_result {
+        let max_iterations = max_iterations.unwrap_or(10);
+        let mut results = Vec::new();
+        if max_iterations == 0 {
+            return Ok(results);
+        }
+        let request = ResponseRequest::new_messages(model, messages);
+        let config = FunctionConfig::new().with_tools(tools);
+        let mut result = self.create_function_response(&request, &config).await?;
+        for _ in 0..max_iterations {
+            if result.function_calls.is_empty()
+                || result.is_incomplete()
+                || result.refusal.is_some()
+            {
                 break;
             }
+            let outputs = self.execute_function_calls(&result.function_calls).await?;
+            results.push(result);
+            result = self
+                .submit_function_results(outputs, &request, &config)
+                .await?;
         }
-
-        Ok(conversation_state.results)
-    }
-
-    /// Execute function calls and continue the conversation
-    async fn execute_and_continue_conversation(
-        &self,
-        result: &FunctionResponseResult,
-        request: &ResponseRequest,
-        config: &FunctionConfig,
-    ) -> Result<FunctionResponseResult> {
-        // Execute function calls (this is application-specific)
-        let function_results = self.execute_function_calls(&result.function_calls).await?;
-
-        // Submit results and continue
-        self.submit_function_results(function_results, request, config)
-            .await
+        results.push(result);
+        Ok(results)
     }
 
     /// Execute multiple function calls
@@ -425,18 +389,6 @@ impl OpenAIClient {
             function_results.push(output);
         }
         Ok(function_results)
-    }
-
-    /// Update conversation messages with assistant response
-    fn update_conversation_messages(
-        &self,
-        current_messages: &mut Vec<Message>,
-        continuation: &FunctionResponseResult,
-    ) {
-        // Add the response to the conversation
-        if let Some(content) = &continuation.content {
-            current_messages.push(Message::assistant(content.clone()));
-        }
     }
 
     /// Create a simple function call
@@ -611,7 +563,7 @@ mod tests {
     #[test]
     fn test_client_creation() {
         let client = OpenAIClient::new("test-key").unwrap();
-        assert_eq!(client.responses().api_key(), "test-key");
+        assert_eq!(client.responses().http_client().api_key(), "test-key");
     }
 
     #[test]
@@ -656,7 +608,7 @@ mod tests {
         })
         .expect("client creation failed");
         assert_eq!(
-            client.responses().base_url(),
+            client.responses().http_client().base_url(),
             "https://example-proxy.test/v1"
         );
     }

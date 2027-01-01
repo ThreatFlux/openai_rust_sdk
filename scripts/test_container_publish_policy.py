@@ -30,12 +30,13 @@ TAGS = [
 class PublicationPolicyTests(unittest.TestCase):
     def test_historical_retry_never_rewinds_latest_or_major(self):
         policy = aliases("refs/tags/v0.9.9", OLD, CURRENT, TAGS)
-        self.assertEqual(policy, {"runtime": ["0.9"], "base": False})
+        self.assertEqual(policy, {"runtime": ["0.9.9", "0.9"], "base": False})
 
     def test_current_release_advances_only_its_stable_lines(self):
         policy = aliases("refs/tags/v0.10.0", CURRENT, CURRENT, TAGS)
         self.assertEqual(
-            policy, {"runtime": ["main", "latest", "0.10", "0"], "base": True}
+            policy,
+            {"runtime": ["0.10.0", "main", "latest", "0.10", "0"], "base": True},
         )
 
     def test_obsolete_main_build_cannot_rewind_any_alias(self):
@@ -53,8 +54,28 @@ class PublicationPolicyTests(unittest.TestCase):
     def test_prerelease_never_promotes_stable_aliases(self):
         self.assertEqual(
             aliases("refs/tags/v1.0.0-rc.1", CURRENT, CURRENT, TAGS),
-            {"runtime": [], "base": False},
+            {"runtime": ["1.0.0-rc.1"], "base": False},
         )
+
+    def test_build_metadata_becomes_a_valid_image_tag(self):
+        tags = TAGS + [tag("v1.0.0-rc.1+build.5", CURRENT)]
+        policy = aliases("refs/tags/v1.0.0-rc.1+build.5", CURRENT, CURRENT, tags)
+        self.assertEqual(policy["runtime"], ["1.0.0-rc.1_build.5"])
+
+    def test_build_metadata_and_prerelease_get_different_tags(self):
+        names = ["v1.0.0+build.5", "v1.0.0-build.5"]
+        tags = TAGS + [tag(name, CURRENT) for name in names]
+        runtime = [
+            aliases(f"refs/tags/{name}", CURRENT, CURRENT, tags)["runtime"]
+            for name in names
+        ]
+        self.assertEqual(runtime, [["1.0.0_build.5"], ["1.0.0-build.5"]])
+
+    def test_build_does_not_push_a_version_tag_before_the_scan(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/docker.yml").read_text(encoding="utf-8")
+        self.assertNotIn("type=semver", workflow)
+        self.assertNotIn("type=ref", workflow)
 
     def test_tag_with_a_different_source_cannot_promote(self):
         self.assertEqual(
@@ -66,7 +87,7 @@ class PublicationPolicyTests(unittest.TestCase):
         tags = TAGS + [{"name": "v1.0.0", "commit": {"sha": CURRENT}}]
         self.assertEqual(
             aliases("refs/tags/v0.10.0", CURRENT, CURRENT, tags)["runtime"],
-            ["main", "latest", "0.10", "0"],
+            ["0.10.0", "main", "latest", "0.10", "0"],
         )
 
     def test_tag_must_match_compiled_version(self):

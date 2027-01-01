@@ -9,7 +9,8 @@ use openai_rust_sdk::{
     error::OpenAIError,
     models::moderations::{ModerationBuilder, SafetyThresholds},
 };
-use std::env;
+
+mod common;
 
 /// Helper function to display safety status
 fn display_safety_status(is_safe: bool) -> &'static str {
@@ -55,6 +56,13 @@ async fn demo_batch_moderation(moderations: &ModerationsApi) -> Result<(), OpenA
         .moderate_texts(texts_to_moderate.clone())
         .await?;
 
+    if results.len() != texts_to_moderate.len() {
+        return Err(OpenAIError::parsing(format!(
+            "{} results for {} texts",
+            results.len(),
+            texts_to_moderate.len()
+        )));
+    }
     for (i, (text, result)) in texts_to_moderate.iter().zip(results.iter()).enumerate() {
         println!("{}. \"{}\"", i + 1, text);
         println!("   Flagged: {}", result.flagged);
@@ -78,12 +86,12 @@ async fn demo_different_models(moderations: &ModerationsApi) -> Result<(), OpenA
     println!("Default model - Flagged: {}", default_result.flagged);
 
     let stable_result = moderations
-        .moderate_text_with_model(test_text, "text-moderation-stable")
+        .moderate_text_with_model(test_text, "omni-moderation-2024-09-26")
         .await?;
     println!("Stable model - Flagged: {}", stable_result.flagged);
 
     let latest_result = moderations
-        .moderate_text_with_model(test_text, "text-moderation-latest")
+        .moderate_text_with_model(test_text, "omni-moderation-latest")
         .await?;
     println!("Latest model - Flagged: {}", latest_result.flagged);
     println!();
@@ -145,6 +153,11 @@ async fn demo_violation_details(moderations: &ModerationsApi) -> Result<(), Open
     Ok(())
 }
 
+/// A score, which a reply may leave out
+fn show_score(score: Option<f64>) -> String {
+    score.map_or_else(|| "not reported".to_string(), |score| format!("{score:.4}"))
+}
+
 /// Example 6: Get moderation scores
 async fn demo_moderation_scores(moderations: &ModerationsApi) -> Result<(), OpenAIError> {
     println!("📊 Example 6: Get Moderation Scores");
@@ -154,12 +167,14 @@ async fn demo_moderation_scores(moderations: &ModerationsApi) -> Result<(), Open
     let scores = moderations.get_scores(test_text).await?;
 
     println!("Text: \"{test_text}\"");
-    println!("Sexual: {:.4}", scores.sexual);
-    println!("Hate: {:.4}", scores.hate);
-    println!("Harassment: {:.4}", scores.harassment);
-    println!("Self-harm: {:.4}", scores.self_harm);
-    println!("Violence: {:.4}", scores.violence);
-    println!("Max score: {:.4}", scores.max_score());
+    println!("Sexual: {}", show_score(scores.sexual));
+    println!("Hate: {}", show_score(scores.hate));
+    println!("Harassment: {}", show_score(scores.harassment));
+    println!("Self-harm: {}", show_score(scores.self_harm));
+    println!("Violence: {}", show_score(scores.violence));
+    let has_scores = !scores.scores_above_threshold(0.0).is_empty();
+    let max_score = has_scores.then(|| scores.max_score());
+    println!("Max score: {}", show_score(max_score));
     println!();
     Ok(())
 }
@@ -194,13 +209,16 @@ async fn demo_moderation_builder(moderations: &ModerationsApi) -> Result<(), Ope
     println!("------------------------------------");
 
     let builder_request = ModerationBuilder::new("I'm excited to learn about AI safety!")
-        .model("text-moderation-latest")
+        .model("omni-moderation-latest")
         .build();
 
     let builder_result = moderations.create_moderation(&builder_request).await?;
 
     println!("Built request for: {:?}", builder_request.input);
     println!("Results count: {}", builder_result.results.len());
+    if builder_result.results.is_empty() {
+        return Err(OpenAIError::parsing("no moderation result"));
+    }
 
     for result in builder_result.results {
         println!("  Flagged: {}", result.flagged);
@@ -264,7 +282,7 @@ async fn run_all_demos(moderations: &ModerationsApi) -> Result<(), OpenAIError> 
 
 #[tokio::main]
 async fn main() -> Result<(), OpenAIError> {
-    let api_key = env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY environment variable not set");
+    let api_key = common::try_get_api_key().map_err(OpenAIError::Authentication)?;
     let moderations = ModerationsApi::new(api_key)?;
 
     println!("🛡️  OpenAI Moderations API Demo");

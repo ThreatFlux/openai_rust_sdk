@@ -32,7 +32,7 @@ mod api_integration_tests {
         let api = GPT5Api::new(api_key).unwrap();
 
         let result = api.create_minimal_response(
-            models::GPT_5,
+            models::GPT_6_2_SOL,
             "What is 2+2?"
         ).await;
 
@@ -46,7 +46,7 @@ mod api_integration_tests {
         let api = GPT5Api::new(api_key).unwrap();
 
         let result = api.create_reasoned_response(
-            models::GPT_5,
+            models::GPT_6_2_SOL,
             "Explain quantum computing",
             ReasoningEffort::High,
             Verbosity::Medium
