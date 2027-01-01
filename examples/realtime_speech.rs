@@ -8,6 +8,7 @@
 //!
 //! If there is a file of that name already, the new one has a number in its name.
 
+use anyhow::Context;
 use futures::StreamExt;
 use openai_rust_sdk::api::common::ApiClientConstructors;
 use openai_rust_sdk::api::realtime_speech::{
@@ -19,7 +20,7 @@ use std::io::Write as _;
 mod common;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> anyhow::Result<()> {
     let text = std::env::var("SPEECH_TEXT")
         .unwrap_or_else(|_| "The library closes in ten minutes.".to_string());
     let name = std::env::var("SPEECH_FILE").unwrap_or_else(|_| "speech.wav".to_string());
@@ -27,7 +28,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let request = RealtimeSpeechRequest::new(&text)
         .with_voice(RealtimeVoice::Marin)
         .with_instructions("Calm and friendly, like an announcement in a library.");
-    let speech = RealtimeSpeech::new(common::try_get_api_key()?)?;
+    let api_key = common::try_get_api_key().map_err(anyhow::Error::msg)?;
+    let speech = RealtimeSpeech::new(api_key)?;
+    // Before the request, so that no audio is lost if the file can't be created
+    let file = common::ReservedFile::new(&name).context("SPEECH_FILE can't be used")?;
 
     // `synthesize` returns the finished audio in one call. The stream lets you play it while
     // the model is still speaking.
@@ -51,7 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     }
-    let path = common::save_new(&name, &pcm16_to_wav(&pcm, SPEECH_SAMPLE_RATE, 1))?;
+    let path = file.save(&pcm16_to_wav(&pcm, SPEECH_SAMPLE_RATE, 1))?;
     println!("Saved {}", path.display());
 
     // A model reads the text, so check that it kept to it.

@@ -294,13 +294,27 @@ fn test_try_get_api_key_with_key() {
 fn a_saved_result_overwrites_no_file() {
     let directory = tempfile::tempdir().unwrap();
     let name = directory.path().join("my.report.txt");
-    let save = |content: &str| save_new(name.to_str().unwrap(), content.as_bytes()).unwrap();
+    let reserve = || ReservedFile::new(name.to_str().unwrap()).unwrap();
+    let save = |content: &str| reserve().save(content.as_bytes()).unwrap();
     assert_eq!(save("yours"), name);
     let second = save("new");
     assert_eq!(second, directory.path().join("my.report-2.txt"));
     assert_eq!(save("newer"), directory.path().join("my.report-3.txt"));
     assert_eq!(std::fs::read_to_string(&name).unwrap(), "yours");
     assert_eq!(std::fs::read_to_string(second).unwrap(), "new");
+
+    // Without a result, only the reserved file is removed.
+    let count = || std::fs::read_dir(directory.path()).unwrap().count();
+    let reserved = reserve();
+    assert_eq!(count(), 4);
+    drop(reserved);
+    assert_eq!(count(), 3);
+    assert_eq!(std::fs::read_to_string(&name).unwrap(), "yours");
+    let missing = directory.path().join("no/file");
+    let missing = missing.to_str().unwrap();
+    let error = ReservedFile::new(missing).err().unwrap();
+    assert_eq!(error.kind(), ErrorKind::NotFound);
+    assert!(error.to_string().contains(missing), "{error}");
 
     let plain = directory.path().join("report");
     let plain = plain.to_str().unwrap();

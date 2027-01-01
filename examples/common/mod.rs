@@ -250,12 +250,41 @@ fn new_path(
     }
 }
 
-/// Save a result in a [`new_file`], and return its path. Nothing is left of it after an error.
+/// A [`new_file`] that waits for a result. Reserve it before the request that costs money, so that
+/// a wrong name is found in time. Without a result, the file is removed again.
+pub struct ReservedFile {
+    path: PathBuf,
+    is_saved: bool,
+}
+
 #[allow(dead_code)]
-pub fn save_new(name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
-    let path = new_file(name)?;
-    std::fs::write(&path, content).inspect_err(|_| drop(std::fs::remove_file(&path)))?;
-    Ok(path)
+impl ReservedFile {
+    /// Create the file. The error names it.
+    pub fn new(name: &str) -> std::io::Result<Self> {
+        let path = new_file(name).map_err(|error| {
+            let problem = format!("can't create the file {name:?}: {error}");
+            std::io::Error::new(error.kind(), problem)
+        })?;
+        Ok(Self {
+            path,
+            is_saved: false,
+        })
+    }
+
+    /// Write the result, and return the path of the file
+    pub fn save(mut self, content: &[u8]) -> std::io::Result<PathBuf> {
+        std::fs::write(&self.path, content)?;
+        self.is_saved = true;
+        Ok(self.path.clone())
+    }
+}
+
+impl Drop for ReservedFile {
+    fn drop(&mut self) {
+        if !self.is_saved {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }
 
 /// Calls that failed or gave no whole answer

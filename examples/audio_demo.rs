@@ -26,6 +26,11 @@ async fn main() -> Result<()> {
             AudioApi::supported_input_formats().join(", ")
         )));
     }
+    // The error of the request wouldn't say where the name comes from.
+    std::fs::File::open(&path).map_err(|e| {
+        let problem = format!("can't read the file that AUDIO_FILE names, {path}: {e}");
+        OpenAIError::FileError(problem)
+    })?;
 
     let mut request = TranscriptionBuilder::gpt_transcribe(path.as_str());
     if let Ok(language) = std::env::var("AUDIO_LANGUAGE") {

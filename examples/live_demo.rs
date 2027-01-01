@@ -5,6 +5,7 @@
 //!
 //! Usage: `OPENAI_API_KEY=... SDP_OFFER_FILE=offer.sdp cargo run --example live_demo`
 
+use anyhow::{Context, bail};
 use openai_rust_sdk::LiveApi;
 use openai_rust_sdk::api::common::ApiClientConstructors;
 use openai_rust_sdk::models::live::{
@@ -15,9 +16,14 @@ use openai_rust_sdk::models::live::{
 mod common;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let api_key = common::try_get_api_key()?;
-    let offer_file = std::env::var("SDP_OFFER_FILE").map_err(|_| "set SDP_OFFER_FILE")?;
+async fn main() -> anyhow::Result<()> {
+    let api_key = common::try_get_api_key().map_err(anyhow::Error::msg)?;
+    let Ok(offer_file) = std::env::var("SDP_OFFER_FILE") else {
+        bail!("set SDP_OFFER_FILE");
+    };
+    let offer = std::fs::read_to_string(&offer_file).with_context(|| {
+        format!("can't read the file that SDP_OFFER_FILE names, {offer_file:?}")
+    })?;
 
     // The Live model talks. Work that needs tools goes to a Responses model.
     let backend = LiveResponsesSettings::new("gpt-6.3-astra").with_tools(vec![LiveTool::WebSearch]);
@@ -27,13 +33,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_delegation(LiveDelegation::Responses(Box::new(
             LiveResponsesDelegation::new(backend),
         )));
-    let transport = LiveTransport::webrtc(std::fs::read_to_string(offer_file)?);
+    let transport = LiveTransport::webrtc(offer);
 
     let live = LiveApi::new(api_key)?;
     let created = live.create_session(&session, &transport).await?;
     eprintln!("Created session {}", created.session.id);
     let LiveTransportAnswer::Webrtc { sdp } = created.transport else {
-        return Err("the API sent no SDP answer".into());
+        bail!("the API sent no SDP answer");
     };
     println!("{sdp}");
     Ok(())

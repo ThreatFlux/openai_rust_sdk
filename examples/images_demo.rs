@@ -21,6 +21,7 @@ use openai_rust_sdk::{
 };
 
 mod common;
+use common::ReservedFile;
 
 const GENERATED: &str = "demo_image.png";
 const EDITED: &str = "demo_image_edited.png";
@@ -34,7 +35,9 @@ async fn main() -> Result<()> {
         ImageGenerationBuilder::gpt_image_flare("A lighthouse at dusk, watercolor").build();
     request.size = Some(ImageSize::Size1024x1024);
     request.quality = Some(ImageQuality::Standard);
-    let generated = save(&api.create_image(&request).await?, GENERATED).await?;
+    // Each file is created before the request that it is for, so that no image is lost.
+    let file = ReservedFile::new(GENERATED).map_err(file_error)?;
+    let generated = save(&api.create_image(&request).await?, file)?;
 
     let name = generated.to_string_lossy().into_owned();
     let edit = ImageEditBuilder::gpt_image_sunburst(
@@ -43,23 +46,25 @@ async fn main() -> Result<()> {
     )
     .size(ImageSize::Size1024x1024)
     .build();
+    let file = ReservedFile::new(EDITED).map_err(file_error)?;
     let edited = api
         .edit_image_from_files(&generated, None::<&str>, &edit)
         .await?;
-    save(&edited, EDITED).await?;
+    save(&edited, file)?;
     Ok(())
 }
 
 /// GPT image models return base64 data rather than a URL.
-async fn save(response: &ImageResponse, name: &str) -> Result<PathBuf> {
+fn save(response: &ImageResponse, file: ReservedFile) -> Result<PathBuf> {
     let image = response
         .first_image()
         .ok_or_else(|| OpenAIError::ParseError("the reply holds no image".to_owned()))?;
-    let path = common::new_file(name).map_err(|e| OpenAIError::FileError(e.to_string()))?;
-    if let Err(error) = image.save_b64_to_file(&path).await {
-        let _ = std::fs::remove_file(&path);
-        return Err(OpenAIError::FileError(error));
-    }
+    let data = image.decode_b64_json().map_err(OpenAIError::ParseError)?;
+    let path = file.save(&data).map_err(file_error)?;
     println!("Saved {}", path.display());
     Ok(path)
+}
+
+fn file_error(error: std::io::Error) -> OpenAIError {
+    OpenAIError::FileError(error.to_string())
 }
