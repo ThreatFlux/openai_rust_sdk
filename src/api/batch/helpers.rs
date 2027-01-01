@@ -326,9 +326,11 @@ fn read_output(body: &Value) -> (bool, Option<String>, bool) {
     let reason = status.unwrap_or_else(|| Some("incomplete".to_string()));
     let reason = reason.or_else(|| response_calls(output).is_none().then(invalid_calls));
     // The status of the response doesn't cover its items.
-    let mut calls = output.iter().filter(|item| is_open_call(item, output));
     let is_partial = messages.iter().any(is_cut_off)
-        || calls.any(|call| call["status"].as_str().is_some_and(|s| s != "completed"));
+        || output.iter().any(|item| {
+            let is_image = item["type"] == "image_generation_call";
+            (is_image || is_answer(item, output)) && is_unfinished(item)
+        });
     let reason = reason.or_else(|| is_partial.then(|| "incomplete".to_string()));
     (refused, reason, has_other)
 }
@@ -374,6 +376,11 @@ fn is_answer(item: &Value, output: &[Value]) -> bool {
     }
 }
 
+/// Whether an item has a status that isn't `completed`. Not every item has one.
+fn is_unfinished(item: &Value) -> bool {
+    !item["status"].is_null() && item["status"] != "completed"
+}
+
 /// Whether an item is a call that the client has to answer. One that the API ran itself comes with
 /// its output.
 fn is_open_call(item: &Value, output: &[Value]) -> bool {
@@ -399,9 +406,7 @@ fn response_calls(output: &[Value]) -> Option<Vec<FunctionCall>> {
             Some("custom_tool_call") => &item["input"],
             _ => continue,
         };
-        let status = &item["status"];
-        let is_whole = status.is_null() || status == "completed";
-        if !is_whole || !is_filled(&item["call_id"]) || !is_filled(&item["name"]) {
+        if is_unfinished(item) || !is_filled(&item["call_id"]) || !is_filled(&item["name"]) {
             return None;
         }
         let (id, name) = (item["call_id"].as_str()?, item["name"].as_str()?);

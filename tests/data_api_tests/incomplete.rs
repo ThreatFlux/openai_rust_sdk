@@ -535,6 +535,8 @@ async fn a_batch_answer_with_a_partial_message_counts_as_an_error() {
     let computer =
         |status: &str| json!({"type": "computer_call", "call_id": "c", "status": status});
     let done = || json!({"type": "computer_call_output", "call_id": "c"});
+    let image = |status: Value, result: Value| json!({"type": "image_generation_call", "id": "ig", "status": status, "result": result});
+    let drawn = |status: &str| image(json!(status), json!("aW1n"));
     for (output, problem) in [
         (vec![whole()], None),
         (vec![message(Value::Null, Value::Null)], None),
@@ -561,6 +563,15 @@ async fn a_batch_answer_with_a_partial_message_counts_as_an_error() {
         (vec![whole(), computer("in_progress")], Some("incomplete")),
         (vec![whole(), computer("in_progress"), done()], None),
         (vec![whole(), computer("completed")], None),
+        (vec![drawn("incomplete")], Some("incomplete")),
+        (vec![whole(), drawn("incomplete")], Some("incomplete")),
+        (vec![drawn("generating"), whole()], Some("incomplete")),
+        (
+            vec![whole(), image(json!("failed"), Value::Null)],
+            Some("incomplete"),
+        ),
+        (vec![whole(), drawn("completed")], None),
+        (vec![whole(), image(Value::Null, json!("aW1n"))], None),
     ] {
         let line = answer(json!({"object": "response", "status": "completed", "output": output}));
         std::fs::write(&results, line).unwrap();

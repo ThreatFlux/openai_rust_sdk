@@ -26,8 +26,19 @@ use openai_rust_sdk::models::realtime_audio::{
     AudioBuffer, RealtimeAudioModels, VoiceActivityDetectionConfig,
 };
 use std::time::Duration;
+use tokio::sync::mpsc::Receiver;
 
 mod common;
+
+/// The events of a session, as `RealtimeSession::event_stream` returns them
+type Events = Receiver<openai_rust_sdk::Result<RealtimeServerEvent>>;
+
+/// How long the conversation may take
+const TIME_LIMIT: Duration = Duration::from_secs(60);
+
+/// The events that end a conversation
+const RESPONSE_END: &str = "the response.done event";
+const AUDIO_END: &str = "the output_audio_buffer.stopped or .cleared event";
 
 /// 100 ms of a tone at 24 kHz
 fn tone() -> AudioBuffer {
@@ -66,10 +77,8 @@ async fn send_greeting(session: &RealtimeSession) -> openai_rust_sdk::Result<()>
         .await
 }
 
-/// Send a message, and print what comes back until the response is done and its audio ended
-async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result<()> {
-    let mut events = session.event_stream().expect("taken once");
-    send_greeting(session).await?;
+/// Print what comes back until the response is done and its audio ended
+async fn follow(events: &mut Events, missing: &mut &str) -> openai_rust_sdk::Result<()> {
     let (mut done, mut audio_ended) = (false, false);
     while !(done && audio_ended)
         && let Some(event) = events.recv().await
@@ -95,6 +104,7 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
                     return Ok(());
                 }
                 done = true;
+                *missing = AUDIO_END;
             }
             // The audio plays on after the response is complete.
             RealtimeServerEvent::OutputAudioBufferStopped(_)
@@ -103,15 +113,31 @@ async fn demo_conversation(session: &RealtimeSession) -> openai_rust_sdk::Result
             _ => {}
         }
     }
-    if !done {
-        return Err(OpenAIError::streaming(
-            "the connection closed before the response was done",
-        ));
-    }
-    if !audio_ended {
-        common::print_problem("⚠️ The connection closed before the audio ended.");
+    if !done || !audio_ended {
+        return Err(OpenAIError::streaming(format!(
+            "the connection closed without {missing}"
+        )));
     }
     Ok(())
+}
+
+/// Send a message, and follow the events for at most `limit`. An event that never comes would
+/// keep the call open otherwise.
+async fn demo_conversation(
+    greeting: impl Future<Output = openai_rust_sdk::Result<()>>,
+    events: &mut Events,
+    limit: Duration,
+) -> openai_rust_sdk::Result<()> {
+    let mut missing = RESPONSE_END;
+    let conversation = async {
+        greeting.await?;
+        follow(events, &mut missing).await
+    };
+    let result = tokio::time::timeout(limit, conversation).await;
+    result.unwrap_or_else(|_| {
+        let error = format!("{missing} didn't come within {} s", limit.as_secs_f32());
+        Err(OpenAIError::Timeout(error))
+    })
 }
 
 #[tokio::main]
@@ -147,7 +173,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     api.connect_webrtc(&session).await?;
     println!("Connected, call {}", common::show(session.call_id()));
     // The call is closed even if the conversation fails.
-    common::check_part("The conversation", demo_conversation(&session).await);
+    let mut events = session.event_stream().expect("taken once");
+    let conversation = demo_conversation(send_greeting(&session), &mut events, TIME_LIMIT);
+    common::check_part("The conversation", conversation.await);
 
     let stats = session.get_stats();
     println!(
@@ -161,4 +189,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("Heard {:.2} s of audio", listener.await?.as_secs_f64());
     }
     Ok(common::finish()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    /// What the demo says of a call that sends these events and then stays open
+    async fn outcome(events: &[Value]) -> Result<(), String> {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(8);
+        for event in events {
+            let event = RealtimeServerEvent::try_from(event.clone());
+            sender.send(event).await.unwrap();
+        }
+        let limit = Duration::from_millis(20);
+        let result = demo_conversation(async { Ok(()) }, &mut receiver, limit).await;
+        drop(sender);
+        result.map_err(|error| error.to_string())
+    }
+
+    #[tokio::test]
+    async fn a_missing_event_ends_the_conversation() {
+        let done = json!({"type": "response.done", "event_id": "e1", "response":
+            {"id": "resp_1", "object": "realtime.response", "status": "completed", "output": []}});
+        let stopped = json!({"type": "output_audio_buffer.stopped", "event_id": "e2",
+            "response_id": "resp_1"});
+        assert_eq!(outcome(&[done.clone(), stopped.clone()]).await, Ok(()));
+        let error = outcome(&[done]).await.unwrap_err();
+        assert!(error.contains(AUDIO_END), "{error}");
+        for events in [&[stopped][..], &[]] {
+            let error = outcome(events).await.unwrap_err();
+            assert!(error.contains(RESPONSE_END), "{error}");
+        }
+    }
 }

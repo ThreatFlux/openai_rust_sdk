@@ -22,7 +22,7 @@ use openai_rust_sdk::{
     client::OpenAIClient,
     models::{
         responses::{ResponseRequest, ResponseResult},
-        responses_v2::CreateResponseRequest,
+        responses_v2::{CreateResponseRequest, ResponseItem, ResponseObject},
         tools::{McpApproval, ToolBuilder, WebSearchContextSize},
     },
 };
@@ -264,34 +264,48 @@ async fn demo_image_generation(api: &OpenAIClient) {
 
     println!("🖼️ Generating image...");
     match api.create_response_v2(&image_request).await {
-        Ok(response) => {
-            let images = response.output.iter().filter(|item| {
-                let image = item.extra.get("result").and_then(|result| result.as_str());
-                item.item_type == "image_generation_call" && image.is_some_and(|i| !i.is_empty())
-            });
-            let count = images.count();
-            let is_whole = response.is_completed() && !response.has_partial_message();
-            if count == 0 || response.refusal().is_some() || !is_whole {
-                common::count_problem();
-            }
-            match count {
-                0 => println!("⚠️ No image was generated"),
-                count => println!("✅ Image Generation Response: {count} image(s)"),
-            }
-            println!("{}", response.output_text());
-            if let Some(refusal) = response.refusal() {
-                println!("(The model refused: {refusal})");
-            } else if response.is_completed() && !is_whole {
-                println!("(The answer was cut off)");
-            } else if !is_whole {
-                println!("(The answer isn't complete: {:?})", response.status);
-            }
-        }
+        Ok(response) => print_image_reply(&response),
         Err(e) => {
             common::print_problem(format_args!(
                 "⚠️ Image generation not available in this context: {e}"
             ));
         }
+    }
+}
+
+/// How many images a response holds, and how many it began but didn't finish
+fn count_images(response: &ResponseObject) -> (usize, usize) {
+    let calls = response.output.iter();
+    let calls = calls.filter(|item| item.item_type == "image_generation_call");
+    let (finished, unfinished): (Vec<_>, Vec<_>) =
+        calls.partition(|call| call.status.as_deref().is_none_or(|s| s == "completed"));
+    let has_image = |call: &&&ResponseItem| {
+        let image = call.extra.get("result").and_then(|result| result.as_str());
+        image.is_some_and(|image| !image.is_empty())
+    };
+    (finished.iter().filter(has_image).count(), unfinished.len())
+}
+
+fn print_image_reply(response: &ResponseObject) {
+    let (images, unfinished) = count_images(response);
+    let is_whole = response.is_completed() && !response.has_partial_message();
+    if images == 0 || unfinished > 0 || response.refusal().is_some() || !is_whole {
+        common::count_problem();
+    }
+    match images {
+        0 => println!("⚠️ No finished image in the response"),
+        count => println!("✅ Image Generation Response: {count} image(s)"),
+    }
+    if unfinished > 0 {
+        println!("⚠️ Not finished: {unfinished} image(s)");
+    }
+    println!("{}", response.output_text());
+    if let Some(refusal) = response.refusal() {
+        println!("(The model refused: {refusal})");
+    } else if response.is_completed() && !is_whole {
+        println!("(The answer was cut off)");
+    } else if !is_whole {
+        println!("(The answer isn't complete: {:?})", response.status);
     }
 }
 
@@ -342,4 +356,44 @@ fn print_summary() {
     println!("   • Multiple tools can be combined in one request");
     println!("   • Tool choice can be controlled explicitly");
     println!("   • Advanced tools like image generation and code interpreter extend capabilities");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    /// The problems that a completed response with these images counts
+    fn problems(images: &[Value], message: &str) -> (usize, (usize, usize)) {
+        let mut output = images.to_vec();
+        output.push(
+            json!({"type": "message", "role": "assistant", "status": message,
+            "content": [{"type": "output_text", "text": "Here it is."}]}),
+        );
+        let response = json!({"id": "resp_1", "object": "response", "created_at": 1,
+            "status": "completed", "model": "gpt-6-luna", "output": output});
+        let response = serde_json::from_value(response).unwrap();
+        let before = common::problems();
+        print_image_reply(&response);
+        (common::problems() - before, count_images(&response))
+    }
+
+    #[test]
+    fn only_finished_images_count() {
+        let _lock = common::PROBLEMS_LOCK.blocking_lock();
+        let image = |status: &str| {
+            json!({"type": "image_generation_call", "id": "ig_1", "status": status,
+                "result": "aW1n"})
+        };
+        let (whole, partial) = (image("completed"), image("incomplete"));
+        for (images, message, expected) in [
+            (vec![whole.clone()], "completed", (0, (1, 0))),
+            (vec![whole.clone()], "incomplete", (1, (1, 0))),
+            (vec![partial.clone()], "completed", (1, (0, 1))),
+            (vec![whole, partial], "completed", (1, (1, 1))),
+            (vec![], "completed", (1, (0, 0))),
+        ] {
+            assert_eq!(problems(&images, message), expected, "{images:?} {message}");
+        }
+    }
 }
