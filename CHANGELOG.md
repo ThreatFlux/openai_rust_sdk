@@ -1,5 +1,8 @@
 # Changelog
 
+Versions without an entry below are listed on the
+[GitHub Releases page](https://github.com/ThreatFlux/openai_rust_sdk/releases).
+
 ## [Unreleased]
 
 ## [4.0.0] - 2027-01-01
