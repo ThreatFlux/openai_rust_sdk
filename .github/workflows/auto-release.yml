@@ -48,12 +48,16 @@ jobs:
       actions: write
       contents: write
       pull-requests: write
-    uses: ThreatFlux/github_actions/.github/workflows/reusable-auto-release.yml@68e807e963b9ad8d5b026173f4960621b01c15d2 # v0.9.1
+    uses: ThreatFlux/github_actions/.github/workflows/reusable-auto-release.yml@354d17193cd5c03f77f194aa0e4b059f0031f4c8 # v0.10.0
     with:
       bump: ${{ github.event.inputs.version_bump || 'auto' }}
       # inputs.* is empty for workflow_run events, so automatic runs stay real.
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
       create-pr: true
+      changelog-file: CHANGELOG.md
+      release-pictures: |
+        openai_rust_sdk --version
+      release-pictures-build: --features yara --bin openai_rust_sdk
       # Explicit manual bumps own distinct reserved branches so an automatic
       # patch proposal cannot replace an open manual major/minor release PR.
       release-branch: >-
